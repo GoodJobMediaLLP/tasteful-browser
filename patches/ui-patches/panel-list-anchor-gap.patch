@@ -1,0 +1,20 @@
+Tasteful Browser: Add 6px breathing gap between anchored panel-list menus and their trigger buttons
+---
+--- a/toolkit/content/widgets/panel-list/panel-list.css
++++ b/toolkit/content/widgets/panel-list/panel-list.css
+@@ -15,6 +15,15 @@
+   padding: 6px;
+ }
+ 
++/* Clean 6px breathing gap between anchored popover menus and their trigger button */
++:host([valign="bottom"]:not([inxulpanel])) {
++  margin-block-start: 6px;
++}
++
++:host([valign="top"]:not([inxulpanel])) {
++  margin-block-start: -6px;
++}
++
+ :host([showing]) {
+   visibility: hidden;
+ }

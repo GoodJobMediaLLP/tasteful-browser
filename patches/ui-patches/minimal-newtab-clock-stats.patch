@@ -1,0 +1,448 @@
+Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and real ad-blocker & tracker protection stats
+---
+--- a/browser/actors/AboutNewTabParent.sys.mjs
++++ b/browser/actors/AboutNewTabParent.sys.mjs
+@@ -7,8 +7,121 @@
+ ChromeUtils.defineESModuleGetters(lazy, {
+   AboutNewTab: "resource:///modules/AboutNewTab.sys.mjs",
+   ASRouter: "resource:///modules/asrouter/ASRouter.sys.mjs",
++  ExtensionStorageIDB: "resource://gre/modules/ExtensionStorageIDB.sys.mjs",
++  XPCOMUtils: "resource://gre/modules/XPCOMUtils.sys.mjs",
+ });
+ 
++// Track live blocked network requests (e.g. uBlock Origin & content blockers)
++// alongside TrackingDBService & uBlock Origin's persistent blockedRequestCount.
++const TB_STATS_PREF = "tasteful.stats.networkBlocked";
++let gTastefulObserverRegistered = false;
++let gTastefulNetBlocked = 0;
++let gTastefulFlushTimer = null;
++
++function ensureTastefulStatsObserver() {
++  if (gTastefulObserverRegistered) {
++    return;
++  }
++  gTastefulObserverRegistered = true;
++  try {
++    gTastefulNetBlocked = Services.prefs.getIntPref(TB_STATS_PREF, 0);
++  } catch {
++    gTastefulNetBlocked = 0;
++  }
++  const observer = {
++    observe(subject, topic) {
++      if (topic !== "http-on-stop-request") {
++        return;
++      }
++      try {
++        const channel = subject.QueryInterface(Ci.nsIChannel);
++        const status = channel.status;
++        // Count requests blocked by content blockers / WebExtensions / ETP
++        if (
++          status === Cr.NS_ERROR_CONTENT_BLOCKED ||
++          status === Cr.NS_ERROR_TRACKING_URI ||
++          status === Cr.NS_ERROR_MALWARE_URI ||
++          status === Cr.NS_ERROR_PHISHING_URI
++        ) {
++          gTastefulNetBlocked++;
++          if (!gTastefulFlushTimer) {
++            gTastefulFlushTimer = Cc["@mozilla.org/timer;1"].createInstance(
++              Ci.nsITimer
++            );
++            gTastefulFlushTimer.initWithCallback(
++              () => {
++                gTastefulFlushTimer = null;
++                try {
++                  Services.prefs.setIntPref(TB_STATS_PREF, gTastefulNetBlocked);
++                } catch {}
++              },
++              2000,
++              Ci.nsITimer.TYPE_ONE_SHOT
++            );
++          }
++        }
++      } catch {}
++    },
++  };
++  try {
++    Services.obs.addObserver(observer, "http-on-stop-request");
++  } catch {}
++}
++
++async function getTastefulBlockerStats() {
++  ensureTastefulStatsObserver();
++  let etpBlocked = 0;
++  let uboBlocked = 0;
++
++  try {
++    const trackingDB = Cc[
++      "@mozilla.org/tracking-db-service;1"
++    ].getService(Ci.nsITrackingDBService);
++    const sum = await trackingDB.sumAllEvents();
++    if (typeof sum === "number" && Number.isFinite(sum)) {
++      etpBlocked = sum;
++    }
++  } catch {}
++
++  try {
++    const policy = WebExtensionPolicy.getByID("uBlock0@raymondhill.net");
++    if (policy?.extension) {
++      const principal = lazy.ExtensionStorageIDB.getStoragePrincipal(
++        policy.extension
++      );
++      const idbConn = await lazy.ExtensionStorageIDB.open(principal);
++      const result = await idbConn.get(["blockedRequestCount"]);
++      if (
++        typeof result?.blockedRequestCount === "number" &&
++        Number.isFinite(result.blockedRequestCount)
++      ) {
++        uboBlocked = result.blockedRequestCount;
++      }
++    }
++  } catch {}
++
++  const netBlocked = Math.max(uboBlocked, gTastefulNetBlocked);
++  if (uboBlocked > gTastefulNetBlocked) {
++    gTastefulNetBlocked = uboBlocked;
++    try {
++      Services.prefs.setIntPref(TB_STATS_PREF, gTastefulNetBlocked);
++    } catch {}
++  }
++
++  const totalBlocked = etpBlocked + netBlocked;
++  // Average ~14.2 KB payload & ~52 ms saved per blocked tracker/ad request
++  const bandwidthBytes = totalBlocked * 14540;
++  const timeSavedSeconds = Math.round(totalBlocked * 0.052);
++
++  return {
++    totalBlocked,
++    etpBlocked,
++    uboBlocked: netBlocked,
++    bandwidthBytes,
++    timeSavedSeconds,
++  };
++}
++
+ // A mapping of loaded new tab pages, where the mapping is:
+ //   browser -> { actor, browser, browsingContext, portID, url, loaded }
+ let gLoadedTabs = new Map();
+@@ -140,6 +253,10 @@
+         break;
+       }
+ 
++      case "Tasteful:GetStats": {
++        return getTastefulBlockerStats();
++      }
++
+       case "AssignRenderer": {
+         // This could have been called by the remote renderer host document
+         // early during startup, before we've had a chance to have
+--- a/browser/actors/AboutNewTabChild.sys.mjs
++++ b/browser/actors/AboutNewTabChild.sys.mjs
+@@ -50,8 +50,13 @@
+         let xrayedWin = Cu.waiveXrays(this.contentWindow);
+         xrayedWin.__REMOTE_RENDERER__ = true;
+       }
++
++      this.contentWindow.addEventListener("TastefulNewTab:RequestStats", () => {
++        this.#pushTastefulStats();
++      });
+     } else if (event.type == "load") {
+       this.sendAsyncMessage("Load");
++      this.#pushTastefulStats();
+     } else if (event.type == "DOMContentLoaded") {
+       if (!this.contentWindow.document.body.firstElementChild) {
+         return; // about:newtab is a blank page
+@@ -138,6 +143,7 @@
+       } else {
+         this.contentWindow.windowUtils.imageAnimationMode =
+           Ci.imgIContainer.kNormalAnimMode;
++        this.#pushTastefulStats();
+ 
+         // Don't show the notification in non-permanent private windows
+         // since it is expected to have very little opt-in here.
+@@ -159,6 +165,20 @@
+     }
+   }
+ 
++  async #pushTastefulStats() {
++    try {
++      const stats = await this.sendQuery("Tasteful:GetStats");
++      if (!stats || !this.contentWindow) {
++        return;
++      }
++      this.contentWindow.dispatchEvent(
++        new this.contentWindow.CustomEvent("TastefulNewTab:Stats", {
++          detail: Cu.cloneInto(stats, this.contentWindow),
++        })
++      );
++    } catch {}
++  }
++
+   observe(subject, topic) {
+     if (topic !== "intl:l10n-sources-changed") {
+       return;
+--- a/browser/extensions/newtab/data/content/newtab-render.js
++++ b/browser/extensions/newtab/data/content/newtab-render.js
+@@ -28,3 +28,263 @@
+   // exported by activity-stream.bundle.js
+   window.NewtabRenderUtils.renderWithoutState();
+ }
++
++/* ============================================================================
++ * Tasteful Browser: Minimal OLED New Tab — Local Clock & Live Ad-Blocker Stats
++ * ============================================================================ */
++(function initTastefulNewTabWidgets() {
++  if (document.getElementById("tb-newtab-clock")) {
++    return;
++  }
++
++  const style = document.createElement("style");
++  style.id = "tb-newtab-style";
++  style.textContent = `
++    #tb-newtab-clock {
++      position: fixed;
++      top: 26px;
++      inset-inline-start: 34px;
++      z-index: 4;
++      display: inline-flex;
++      align-items: flex-start;
++      user-select: none;
++      cursor: pointer;
++      color: light-dark(#141418, #ededed);
++      font-family: system-ui, -apple-system, sans-serif;
++      line-height: 1;
++      transition: opacity 160ms cubic-bezier(0.2, 0, 0, 1);
++    }
++    #tb-newtab-clock:hover {
++      opacity: 0.85;
++    }
++    #tb-newtab-clock .tb-clock-time {
++      font-size: 46px;
++      font-weight: 300;
++      letter-spacing: -0.03em;
++      font-variant-numeric: tabular-nums;
++    }
++    #tb-newtab-clock .tb-clock-period {
++      font-size: 13.5px;
++      font-weight: 400;
++      margin-inline-start: 3px;
++      margin-top: 6px;
++      opacity: 0.72;
++      text-transform: lowercase;
++    }
++
++    #tb-newtab-stats {
++      position: fixed;
++      bottom: 34px;
++      left: 50%;
++      transform: translateX(-50%);
++      z-index: 4;
++      display: flex;
++      flex-direction: column;
++      align-items: flex-start;
++      gap: 12px;
++      user-select: none;
++      font-family: system-ui, -apple-system, sans-serif;
++      max-width: calc(100vw - 48px);
++    }
++    #tb-newtab-stats .tb-stats-eyebrow {
++      font-size: 10.5px;
++      font-weight: 600;
++      letter-spacing: 0.08em;
++      text-transform: uppercase;
++      color: light-dark(#666672, #8c8c94);
++    }
++    #tb-newtab-stats .tb-stats-row {
++      display: flex;
++      align-items: flex-end;
++      gap: 56px;
++      flex-wrap: wrap;
++    }
++    #tb-newtab-stats .tb-stat-item {
++      display: flex;
++      flex-direction: column;
++      gap: 4px;
++    }
++    #tb-newtab-stats .tb-stat-value {
++      font-size: 22px;
++      font-weight: 450;
++      letter-spacing: -0.02em;
++      line-height: 1.1;
++      font-variant-numeric: tabular-nums;
++      display: inline-flex;
++      align-items: baseline;
++      gap: 4px;
++    }
++    #tb-newtab-stats .tb-stat-unit {
++      font-size: 13px;
++      font-weight: 500;
++      letter-spacing: 0;
++      opacity: 0.92;
++    }
++    #tb-newtab-stats .tb-stat-label {
++      font-size: 11.5px;
++      font-weight: 400;
++      color: light-dark(#666672, #8c8c94);
++    }
++    #tb-newtab-stats .tb-stat-blocked .tb-stat-value {
++      color: light-dark(#d94f21, #f07143);
++    }
++    #tb-newtab-stats .tb-stat-bandwidth .tb-stat-value {
++      color: light-dark(#3b6fe0, #7aa8ff);
++    }
++    #tb-newtab-stats .tb-stat-time .tb-stat-value {
++      color: light-dark(#141418, #ededed);
++    }
++
++    @media (max-width: 680px) {
++      #tb-newtab-clock {
++        top: 18px;
++        inset-inline-start: 20px;
++      }
++      #tb-newtab-clock .tb-clock-time {
++        font-size: 36px;
++      }
++      #tb-newtab-stats .tb-stats-row {
++        gap: 28px;
++      }
++    }
++  `;
++  document.head.appendChild(style);
++
++  // --- Top-Left Local Clock ---
++  const clockEl = document.createElement("div");
++  clockEl.id = "tb-newtab-clock";
++  clockEl.title = "Click to toggle 12-hour / 24-hour clock";
++  const timeSpan = document.createElement("span");
++  timeSpan.className = "tb-clock-time";
++  const periodSpan = document.createElement("span");
++  periodSpan.className = "tb-clock-period";
++  clockEl.append(timeSpan, periodSpan);
++  document.body.appendChild(clockEl);
++
++  let use24h = false;
++  try {
++    use24h = localStorage.getItem("tb.clock.24h") === "1";
++  } catch {}
++
++  function renderClock() {
++    const now = new Date();
++    let h = now.getHours();
++    const m = String(now.getMinutes()).padStart(2, "0");
++    if (use24h) {
++      timeSpan.textContent = `${String(h).padStart(2, "0")}:${m}`;
++      periodSpan.textContent = "";
++      periodSpan.hidden = true;
++    } else {
++      const period = h >= 12 ? "pm" : "am";
++      h = h % 12 || 12;
++      timeSpan.textContent = `${h}:${m}`;
++      periodSpan.textContent = period;
++      periodSpan.hidden = false;
++    }
++  }
++
++  clockEl.addEventListener("click", () => {
++    use24h = !use24h;
++    try {
++      localStorage.setItem("tb.clock.24h", use24h ? "1" : "0");
++    } catch {}
++    renderClock();
++  });
++
++  renderClock();
++  setInterval(renderClock, 1000);
++
++  // --- Bottom-Center Live Ad-Blocker & Tracker Stats ---
++  const statsEl = document.createElement("section");
++  statsEl.id = "tb-newtab-stats";
++  statsEl.setAttribute("aria-label", "Privacy and Ad-Blocker Statistics");
++
++  const eyebrow = document.createElement("div");
++  eyebrow.className = "tb-stats-eyebrow";
++  eyebrow.textContent = "STATS";
++
++  const row = document.createElement("div");
++  row.className = "tb-stats-row";
++
++  function makeStat(cls, labelText) {
++    const item = document.createElement("div");
++    item.className = `tb-stat-item ${cls}`;
++    const valWrap = document.createElement("div");
++    valWrap.className = "tb-stat-value";
++    const num = document.createElement("span");
++    num.className = "tb-stat-num";
++    num.textContent = "0";
++    const unit = document.createElement("span");
++    unit.className = "tb-stat-unit";
++    valWrap.append(num, unit);
++    const lbl = document.createElement("div");
++    lbl.className = "tb-stat-label";
++    lbl.textContent = labelText;
++    item.append(valWrap, lbl);
++    return { item, num, unit };
++  }
++
++  const blockedStat = makeStat("tb-stat-blocked", "Trackers & ads blocked");
++  const bwStat = makeStat("tb-stat-bandwidth", "Bandwidth saved");
++  const timeStat = makeStat("tb-stat-time", "Time saved");
++
++  row.append(blockedStat.item, bwStat.item, timeStat.item);
++  statsEl.append(eyebrow, row);
++  document.body.appendChild(statsEl);
++
++  function formatBandwidth(bytes) {
++    if (bytes >= 1024 * 1024 * 1024) {
++      return [(bytes / (1024 * 1024 * 1024)).toFixed(2), "GB"];
++    }
++    if (bytes >= 1024 * 1024) {
++      return [(bytes / (1024 * 1024)).toFixed(1), "MB"];
++    }
++    return [String(Math.round(bytes / 1024)), "KB"];
++  }
++
++  function formatDuration(seconds) {
++    if (seconds >= 3600) {
++      const hrs = (seconds / 3600).toFixed(1);
++      return [hrs, hrs === "1.0" ? "Hour" : "Hours"];
++    }
++    if (seconds >= 60) {
++      const mins = Math.round(seconds / 60);
++      return [String(mins), mins === 1 ? "Minute" : "Minutes"];
++    }
++    return [String(seconds), seconds === 1 ? "Second" : "Seconds"];
++  }
++
++  function applyStats(stats) {
++    if (!stats) {
++      return;
++    }
++    const total = Number(stats.totalBlocked) || 0;
++    blockedStat.num.textContent = total.toLocaleString();
++    blockedStat.unit.textContent = "";
++
++    const [bwNum, bwUnit] = formatBandwidth(Number(stats.bandwidthBytes) || 0);
++    bwStat.num.textContent = bwNum;
++    bwStat.unit.textContent = bwUnit;
++
++    const [tNum, tUnit] = formatDuration(Number(stats.timeSavedSeconds) || 0);
++    timeStat.num.textContent = tNum;
++    timeStat.unit.textContent = tUnit;
++
++    statsEl.title = `uBlock Origin & network blocks: ${(stats.uboBlocked || 0).toLocaleString()} · Enhanced Tracking Protection: ${(stats.etpBlocked || 0).toLocaleString()}`;
++  }
++
++  window.addEventListener("TastefulNewTab:Stats", ev => {
++    applyStats(ev.detail);
++  });
++
++  // Request live stats immediately and whenever tab regains focus
++  const requestStats = () => {
++    window.dispatchEvent(new CustomEvent("TastefulNewTab:RequestStats"));
++  };
++  requestStats();
++  document.addEventListener("visibilitychange", () => {
++    if (document.visibilityState === "visible") {
++      requestStats();
++    }
++  });
++})();

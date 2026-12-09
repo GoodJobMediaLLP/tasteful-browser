@@ -57,6 +57,10 @@ patches/ui-patches/fix-xul-selector-syntax.patch
 patches/ui-patches/unified-merged-topbar.patch
 patches/ui-patches/fix-active-tab-separator.patch
 patches/ui-patches/smooth-subview-slide.patch
+patches/ui-patches/minimal-newtab-clock-stats.patch
+patches/ui-patches/phosphor-icons-pack.patch
+patches/ui-patches/panel-list-anchor-gap.patch
+patches/ui-patches/monotone-light-mode.patch
 patches/ui-patches/pref-naming.patch
 patches/ui-patches/remove-branding.patch
 patches/ui-patches/settings-redesign.patch
