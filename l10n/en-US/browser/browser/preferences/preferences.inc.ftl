@@ -205,3 +205,17 @@ ai-control-copy-button =
 
 ai-control-copied-button =
     .label = Copied
+
+## Browser Layout
+
+tasteful-layout-heading =
+    .label = Layout
+
+tasteful-layout-classic =
+    .label = Classic
+
+tasteful-layout-dynamic =
+    .label = Dynamic
+
+tasteful-layout-compact =
+    .label = Compact

@@ -1,0 +1,1211 @@
+Tasteful Browser: Add Classic, Dynamic, and Compact browser layout modes,
+Appearance Layout preferences, and live Layout step in about:welcome onboarding.
+---
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -2363,6 +2363,7 @@
+ pref("sidebar.main.tools", "");
+ pref("sidebar.installed.extensions", "");
+ pref("sidebar.verticalTabs", false);
++pref("tasteful.browser.layout", "classic");
+ pref("sidebar.verticalTabs.dragToPinPromo.dismissed", false);
+ // One value per behavior, none shared across tab orientations. Vertical tabs:
+ // "always-show", "expand-on-hover", "hide-sidebar". Horizontal tabs:
+--- a/browser/components/tabbrowser/content/tab-bar-visibility.mjs
++++ b/browser/components/tabbrowser/content/tab-bar-visibility.mjs
+@@ -4,6 +4,19 @@
+ 
+ /* global CustomTitlebar, gBrowser, gNavToolbox */
+ 
++const VALID_LAYOUTS = new Set(["classic", "dynamic", "compact"]);
++
++function getEffectiveBrowserLayout(isSingleTabWindow) {
++  if (isSingleTabWindow) {
++    return "classic";
++  }
++  let prefLayout = Services.prefs.getStringPref(
++    "tasteful.browser.layout",
++    "classic"
++  );
++  return VALID_LAYOUTS.has(prefLayout) ? prefLayout : "classic";
++}
++
+ export const TabBarVisibility = {
+   _initialUpdateDone: false,
+ 
+@@ -13,18 +26,16 @@
+     let isMiniWindow = document.documentElement.hasAttribute("mini-window");
+     let isSingleTabWindow = isPopup || isTaskbarTab || isMiniWindow;
+ 
+-    let hasVerticalTabs =
+-      !isSingleTabWindow &&
+-      Services.prefs.getBoolPref("sidebar.verticalTabs", false);
++    let effectiveLayout = getEffectiveBrowserLayout(isSingleTabWindow);
++    document.documentElement.setAttribute("tb-layout", effectiveLayout);
+ 
+     // When `gBrowser` has not been initialized, we're opening a new window and
+     // assume only a single tab is loading.
+     let hasSingleTab = !gBrowser || gBrowser.visibleTabs.length == 1;
+ 
+     // To prevent tabs being lost, hiding the tabs toolbar should only work
+-    // when only a single tab is visible or tabs are displayed elsewhere.
+-    let hideTabsToolbar =
+-      (isSingleTabWindow && hasSingleTab) || hasVerticalTabs;
++    // when only a single tab is visible in a single-tab window.
++    let hideTabsToolbar = isSingleTabWindow && hasSingleTab;
+ 
+     // We only want a non-customized titlebar for popups. It should not be the
+     // case, but if a popup window contains more than one tab we re-enable
+@@ -39,9 +50,13 @@
+ 
+     gNavToolbox.toggleAttribute("tabs-hidden", hideTabsToolbar);
+     // Should the nav-bar and the toolbars underneath it look and function like
+-    // a titlebar? When the tabs toolbar is hidden they form the top edge of the
+-    // window, so they share the titlebar's background and inactive styling.
+-    let isTitlebar = CustomTitlebar.enabled && hideTabsToolbar;
++    // a titlebar? When the tabs toolbar is hidden or when nav-bar forms the top
++    // row (Dynamic / Compact layouts), it acts as the window titlebar.
++    let navBarIsTopRow =
++      hideTabsToolbar ||
++      effectiveLayout === "dynamic" ||
++      effectiveLayout === "compact";
++    let isTitlebar = CustomTitlebar.enabled && navBarIsTopRow;
+     let titlebarIds = Services.prefs.getBoolPref("browser.nova.enabled")
+       ? ["nav-bar", "PersonalToolbar"]
+       : ["nav-bar"];
+@@ -50,6 +65,10 @@
+         .getElementById(id)
+         .classList.toggle("browser-titlebar", isTitlebar);
+     }
++    tabsToolbar.classList.toggle(
++      "browser-titlebar",
++      CustomTitlebar.enabled && effectiveLayout === "classic"
++    );
+ 
+     if (
+       hideTabsToolbar == tabsToolbar.collapsed &&
+--- a/browser/base/content/navigator-toolbox.js
++++ b/browser/base/content/navigator-toolbox.js
+@@ -573,6 +573,144 @@
+     trackingProtectionIconContainer.addEventListener("mouseover", () => {
+       gProtectionsHandler.onTrackingProtectionIconHoveredOrFocused();
+     });
++
++    // Tasteful Browser: Multi-layout controller (classic, dynamic, compact)
++    (function initTastefulLayout() {
++      const LAYOUT_PREF = "tasteful.browser.layout";
++      const VERTICAL_TABS_PREF = "sidebar.verticalTabs";
++      const VALID_LAYOUTS = new Set(["classic", "dynamic", "compact"]);
++      const COMPACT_SLOT_ID = "tb-compact-tabs-slot";
++
++      let isCustomizing = false;
++
++      function isEligibleForCustomLayout() {
++        let root = document.documentElement;
++        return (
++          window.toolbar.visible &&
++          !root.hasAttribute("popup-window") &&
++          !root.hasAttribute("taskbartab") &&
++          !root.hasAttribute("mini-window")
++        );
++      }
++
++      function getLayoutPref() {
++        let val = Services.prefs.getStringPref(LAYOUT_PREF, "classic");
++        return VALID_LAYOUTS.has(val) ? val : "classic";
++      }
++
++      function restoreTabsToolbarToToolbox() {
++        let tabsToolbar = document.getElementById("TabsToolbar");
++        let menubar = document.getElementById("toolbar-menubar");
++        let navBar = document.getElementById("nav-bar");
++        let slot = document.getElementById(COMPACT_SLOT_ID);
++
++        if (tabsToolbar && tabsToolbar.parentElement !== navigatorToolbox) {
++          if (menubar && menubar.parentElement === navigatorToolbox) {
++            menubar.after(tabsToolbar);
++          } else if (navBar && navBar.parentElement === navigatorToolbox) {
++            navigatorToolbox.insertBefore(tabsToolbar, navBar);
++          } else {
++            navigatorToolbox.prepend(tabsToolbar);
++          }
++        }
++        if (slot) {
++          slot.remove();
++        }
++      }
++
++      function mountTabsToolbarIntoCompactSlot() {
++        let navTarget = document.getElementById("nav-bar-customization-target");
++        let urlbarContainer = document.getElementById("urlbar-container");
++        let tabsToolbar = document.getElementById("TabsToolbar");
++        if (!navTarget || !urlbarContainer || !tabsToolbar) {
++          return;
++        }
++
++        let slot = document.getElementById(COMPACT_SLOT_ID);
++        if (!slot) {
++          slot = document.createXULElement("hbox");
++          slot.id = COMPACT_SLOT_ID;
++          slot.setAttribute("skipintoolbarset", "true");
++          slot.setAttribute("overflows", "false");
++          slot.setAttribute("removable", "false");
++          slot.setAttribute("flex", "1");
++        }
++        if (
++          slot.parentElement !== navTarget ||
++          slot.previousElementSibling !== urlbarContainer
++        ) {
++          urlbarContainer.after(slot);
++        }
++        if (tabsToolbar.parentElement !== slot) {
++          slot.appendChild(tabsToolbar);
++        }
++      }
++
++      function applyLayout() {
++        if (Services.prefs.getBoolPref(VERTICAL_TABS_PREF, false)) {
++          Services.prefs.setBoolPref(VERTICAL_TABS_PREF, false);
++        }
++        let eligible = isEligibleForCustomLayout();
++        let layout = eligible ? getLayoutPref() : "classic";
++
++        document.documentElement.setAttribute("tb-layout", layout);
++
++        if (layout === "compact" && !isCustomizing) {
++          mountTabsToolbarIntoCompactSlot();
++        } else {
++          restoreTabsToolbarToToolbox();
++        }
++
++        if (typeof TabBarVisibility !== "undefined") {
++          TabBarVisibility.update(true);
++        }
++      }
++
++      const prefObserver = {
++        observe(_subject, _topic, data) {
++          if (data === LAYOUT_PREF) {
++            applyLayout();
++          }
++        },
++      };
++
++      Services.prefs.addObserver(LAYOUT_PREF, prefObserver);
++
++      const onCustomizationStarting = () => {
++        isCustomizing = true;
++        restoreTabsToolbarToToolbox();
++      };
++      const onAfterCustomization = () => {
++        isCustomizing = false;
++        applyLayout();
++      };
++      navigatorToolbox.addEventListener(
++        "customizationstarting",
++        onCustomizationStarting
++      );
++      navigatorToolbox.addEventListener(
++        "aftercustomization",
++        onAfterCustomization
++      );
++
++      window.addEventListener(
++        "unload",
++        () => {
++          Services.prefs.removeObserver(LAYOUT_PREF, prefObserver);
++          navigatorToolbox.removeEventListener(
++            "customizationstarting",
++            onCustomizationStarting
++          );
++          navigatorToolbox.removeEventListener(
++            "aftercustomization",
++            onAfterCustomization
++          );
++        },
++        { once: true }
++      );
++
++      applyLayout();
++    })();
+   },
+   { once: true }
+ );
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1913,8 +1913,8 @@
+   display: none !important;
+ }
+ 
+-/* Quiet vertical tab divider between inactive tabs only (hidden next to active or hovered tab) */
+-.tabbrowser-tab:not([selected], :hover, :last-of-type):not(:has(+ .tabbrowser-tab:is([selected], :hover)))::after {
++/* Quiet vertical tab divider between inactive horizontal tabs only (hidden next to active or hovered tab) */
++#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([selected], :hover, :last-of-type):not(:has(+ .tabbrowser-tab:is([selected], :hover)))::after {
+   content: "";
+   display: block;
+   position: absolute;
+@@ -2237,3 +2237,149 @@
+ .toolbarbutton-badge {
+   font-weight: 550;
+ }
++
++/* ============================================================================
++ * Tasteful Browser: Multi-Layout Modes (Classic, Dynamic, Compact)
++ * ============================================================================ */
++
++/* --- Shared titlebar control routing when nav-bar sits on the top row (Dynamic & Compact) --- */
++:root:is([tb-layout="dynamic"], [tb-layout="compact"]):not([customizing], [popup-window], [taskbartab], [mini-window]) {
++  #navigator-toolbox:not([tabs-hidden]) > #nav-bar > .titlebar-buttonbox-container {
++    display: flex;
++  }
++
++  /* Keep window controls hidden if menu bar is permanently shown */
++  &:not([inFullscreen]) #toolbar-menubar:not([autohide], [collapsed]) ~ #nav-bar > .titlebar-buttonbox-container {
++    display: none;
++  }
++
++  /* Respect non-customtitlebar windows */
++  &:not([customtitlebar], [inFullscreen]) #nav-bar > .titlebar-buttonbox-container {
++    display: none;
++  }
++
++  /* Hide duplicate window controls and spacers on TabsToolbar */
++  #TabsToolbar > :is(.titlebar-buttonbox-container, .titlebar-spacer, .private-browsing-indicator-button, .private-browsing-indicator-with-label, .content-analysis-indicator) {
++    display: none !important;
++  }
++
++  /* Show indicators on nav-bar when active */
++  &[privatebrowsingmode="temporary"] #navigator-toolbox:not([tabs-hidden]) #nav-bar > .private-browsing-indicator-with-label,
++  &[privatebrowsingmode="temporary"] #navigator-toolbox:not([tabs-hidden]) #nav-bar > .private-browsing-indicator-button {
++    display: flex;
++  }
++
++  &[contentanalysisactive] #navigator-toolbox:not([tabs-hidden]) > #nav-bar > .content-analysis-indicator {
++    display: flex;
++  }
++}
++
++/* --- Dynamic Layout: Address Bar on Top, Tabs Below --- */
++:root[tb-layout="dynamic"]:not([popup-window], [taskbartab], [mini-window]) {
++  #navigator-toolbox {
++    display: flex;
++    flex-direction: column;
++  }
++
++  #toolbar-menubar {
++    order: 0;
++  }
++
++  #nav-bar {
++    order: 1;
++    z-index: 2;
++    padding: 4px 5px 2px 5px !important;
++  }
++
++  #TabsToolbar {
++    order: 2;
++    z-index: 1;
++    padding: 1px 5px 4px 5px !important;
++  }
++
++  #PersonalToolbar {
++    order: 3;
++  }
++
++  #notifications-toolbar {
++    order: 4;
++  }
++}
++
++/* --- Compact Layout: Single-Row Unified Address Bar + Tabs --- */
++:root[tb-layout="compact"]:not([customizing], [popup-window], [taskbartab], [mini-window]) {
++  #nav-bar {
++    padding: 4px 5px 4px 5px !important;
++    align-items: center;
++  }
++
++  #nav-bar-customization-target {
++    align-items: center;
++    gap: 2px;
++  }
++
++  /* Remove flexible empty spacers flanking the URL bar so tabs sit flush next to it */
++  #nav-bar-customization-target > toolbarspring {
++    display: none !important;
++  }
++
++  #urlbar-container {
++    flex: 0 1 clamp(220px, 25vw, 360px) !important;
++    width: clamp(220px, 25vw, 360px) !important;
++    min-width: 180px !important;
++    max-width: 36vw !important;
++    margin-inline: 2px 4px !important;
++  }
++
++  /* Keep the compact URL bar uncluttered by showing only the identity icon */
++  #identity-icon-label {
++    display: none !important;
++  }
++
++  /* Keep the open URL bar dropdown spacious and legible over the single row */
++  #urlbar[open] > .urlbarView {
++    min-width: min(560px, calc(100vw - 48px));
++  }
++
++  #tb-compact-tabs-slot {
++    display: flex !important;
++    align-items: center !important;
++    flex: 1 1 0 !important;
++    min-width: 120px !important;
++    overflow: visible !important;
++    margin-inline: 2px 4px !important;
++  }
++
++  #tb-compact-tabs-slot > #TabsToolbar {
++    flex: 1 1 0 !important;
++    min-width: 0 !important;
++    width: 100% !important;
++    padding: 0 !important;
++    margin: 0 !important;
++    min-height: 32px !important;
++    align-items: center !important;
++    background-color: transparent !important;
++  }
++
++  #tb-compact-tabs-slot #TabsToolbar > .toolbar-items,
++  #tb-compact-tabs-slot #TabsToolbar-customization-target {
++    align-items: center !important;
++    min-width: 0 !important;
++  }
++
++  #tb-compact-tabs-slot #tabbrowser-tabs {
++    --tab-min-height: 30px;
++    --tab-margin-block: 1px;
++    min-height: 32px !important;
++    align-items: center;
++  }
++
++  #tb-compact-tabs-slot .tab-background {
++    margin-block: 1px !important;
++  }
++
++  /* Keep tab dragging interactive while TabsToolbar lives inside nav-bar */
++  #navigator-toolbox[movingtab] > #nav-bar {
++    pointer-events: auto !important;
++  }
++}
+--- a/browser/components/preferences/jar.mn
++++ b/browser/components/preferences/jar.mn
+@@ -15,6 +15,9 @@
+    content/browser/preferences/more-from-mozilla-qr-code-simple.svg
+    content/browser/preferences/browser-layout-horizontal.svg
+    content/browser/preferences/browser-layout-vertical.svg
++   content/browser/preferences/browser-layout-classic.svg
++   content/browser/preferences/browser-layout-dynamic.svg
++   content/browser/preferences/browser-layout-compact.svg
+    content/browser/preferences/web-appearance-dark.svg
+    content/browser/preferences/web-appearance-light.svg
+    content/browser/preferences/etp-toggle-promo.svg
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -271,6 +271,7 @@
+   appearance: {
+     l10nId: "preferences-appearance-header",
+     groupIds: [
++      "browserLayout",
+       "appearance",
+       "browserTheme",
+       "browserIconEntry",
+@@ -501,7 +502,6 @@
+   tabsBrowsing: {
+     l10nId: "tabs-browsing-section",
+     groupIds: [
+-      "browserLayout",
+       "tabs",
+       "pageNavigation",
+       "mouse",
+--- a/browser/components/preferences/config/appearance.mjs
++++ b/browser/components/preferences/config/appearance.mjs
+@@ -61,6 +61,7 @@
+   { id: "browser.touchmode.auto", type: "bool" },
+   { id: "toolkit.legacyUserProfileCustomizations.stylesheets", type: "bool" },
+   { id: "browser.nova.enabled", type: "bool" },
++  { id: "tasteful.browser.layout", type: "string" },
+ ]);
+ 
+ Preferences.addSetting({
+@@ -140,7 +141,7 @@
+   id: "related-settings-tabs-browsing-link",
+   onUserClick: e => {
+     e.preventDefault();
+-    window.gotoPref("paneTabsBrowsing-layout");
++    window.gotoPref("paneTabsBrowsing");
+   },
+ });
+ 
+@@ -292,7 +293,74 @@
+   },
+ });
+ 
++const VALID_BROWSER_LAYOUTS = new Set(["classic", "dynamic", "compact"]);
++
++Preferences.addSetting({
++  id: "browserLayoutRadioGroup",
++  pref: "tasteful.browser.layout",
++  get(prefVal) {
++    return VALID_BROWSER_LAYOUTS.has(prefVal) ? prefVal : "classic";
++  },
++  set(value) {
++    const next = VALID_BROWSER_LAYOUTS.has(value) ? value : "classic";
++    if (Services.prefs.getBoolPref("sidebar.verticalTabs", false)) {
++      Services.prefs.setBoolPref("sidebar.verticalTabs", false);
++    }
++    return next;
++  },
++});
++
+ SettingGroupManager.registerGroups({
++  browserLayout: {
++    subcategory: "layout",
++    l10nId: "tasteful-layout-heading",
++    iconSrc: "chrome://browser/skin/sidebar-expanded.svg",
++    headingLevel: 2,
++    items: [
++      {
++        id: "browserLayoutRadioGroup",
++        control: "moz-visual-picker",
++        controlAttrs: {
++          class: "tb-layout-picker",
++        },
++        options: [
++          {
++            id: "browserLayoutClassic",
++            value: "classic",
++            l10nId: "tasteful-layout-classic",
++            controlAttrs: {
++              class: "tb-layout-picker-item",
++              labelposition: "outside",
++              imagesrc:
++                "chrome://browser/content/preferences/browser-layout-classic.svg",
++            },
++          },
++          {
++            id: "browserLayoutDynamic",
++            value: "dynamic",
++            l10nId: "tasteful-layout-dynamic",
++            controlAttrs: {
++              class: "tb-layout-picker-item",
++              labelposition: "outside",
++              imagesrc:
++                "chrome://browser/content/preferences/browser-layout-dynamic.svg",
++            },
++          },
++          {
++            id: "browserLayoutCompact",
++            value: "compact",
++            l10nId: "tasteful-layout-compact",
++            controlAttrs: {
++              class: "tb-layout-picker-item",
++              labelposition: "outside",
++              imagesrc:
++                "chrome://browser/content/preferences/browser-layout-compact.svg",
++            },
++          },
++        ],
++      },
++    ],
++  },
+   appearance: {
+     l10nId: "appearance-group2",
+     iconSrc: "chrome://global/skin/icons/defaultFavicon.svg",
+--- a/browser/components/preferences/config/tabs-browsing.mjs
++++ b/browser/components/preferences/config/tabs-browsing.mjs
+@@ -107,9 +107,6 @@
+     type: "bool",
+   },
+ 
+-  // Browser layout
+-  { id: "sidebar.verticalTabs", type: "bool" },
+-
+   // Clipboard autocopy/paste
+   { id: "clipboard.autocopy", type: "bool" },
+   { id: "middlemouse.paste", type: "bool" },
+@@ -704,49 +701,7 @@
+   },
+ });
+ 
+-// Browser layout settings
+-Preferences.addSetting({
+-  id: "browserLayoutRadioGroup",
+-  pref: "sidebar.verticalTabs",
+-  get: prefValue => (prefValue ? "true" : "false"),
+-  set: value => value === "true",
+-});
+-
+ SettingGroupManager.registerGroups({
+-  browserLayout: {
+-    subcategory: "layout",
+-    l10nId: "browser-layout-header2",
+-    iconSrc: "chrome://browser/skin/sidebar-expanded.svg",
+-    headingLevel: 2,
+-    items: [
+-      {
+-        id: "browserLayoutRadioGroup",
+-        control: "moz-visual-picker",
+-        options: [
+-          {
+-            id: "browserLayoutHorizontalTabs",
+-            value: "false",
+-            l10nId: "browser-layout-horizontal-tabs2",
+-            controlAttrs: {
+-              class: "setting-chooser-item",
+-              imagesrc:
+-                "chrome://browser/content/preferences/browser-layout-horizontal.svg",
+-            },
+-          },
+-          {
+-            id: "browserLayoutVerticalTabs",
+-            value: "true",
+-            l10nId: "browser-layout-vertical-tabs2",
+-            controlAttrs: {
+-              class: "setting-chooser-item",
+-              imagesrc:
+-                "chrome://browser/content/preferences/browser-layout-vertical.svg",
+-            },
+-          },
+-        ],
+-      },
+-    ],
+-  },
+   tabs: {
+     l10nId: "tabs-group-header2",
+     headingLevel: 2,
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -1159,3 +1159,14 @@
+ #aiControlConnectGroup moz-button {
+   white-space: nowrap;
+ }
++
++/* Tasteful Browser: Appearance -> Layout picker */
++setting-group[groupid="browserLayout"] {
++  --fieldset-gap-column: 14px;
++  --fieldset-gap-row: 14px;
++}
++
++setting-group[groupid="browserLayout"] .tb-layout-picker {
++  width: 100%;
++  padding-block: 4px 6px;
++}
+--- a/toolkit/content/widgets/moz-visual-picker/moz-visual-picker-item.css
++++ b/toolkit/content/widgets/moz-visual-picker/moz-visual-picker-item.css
+@@ -175,3 +175,90 @@
+     color: var(--button-text-color-active);
+   }
+ }
++
++/* Tasteful Browser: 4-card Layout Visual Picker (preview frame + outside label + radio dot) */
++:host(.tb-layout-picker-item) {
++  flex: 1 1 0;
++  min-width: 118px;
++  gap: 0;
++}
++
++:host(.tb-layout-picker-item) .picker-item {
++  width: 100%;
++  padding: 0;
++  border-radius: 10px;
++  corner-shape: squircle;
++  background-color: transparent;
++  overflow: hidden;
++}
++
++:host(.tb-layout-picker-item) .picker-item::after {
++  inset: 0;
++  border-radius: 10px;
++  corner-shape: squircle;
++  box-shadow: inset 0 0 0 1px light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.1));
++  opacity: 1;
++  transform: none;
++}
++
++:host(.tb-layout-picker-item) .picker-item:hover::after {
++  box-shadow: inset 0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.28), rgba(255, 255, 255, 0.26));
++}
++
++:host(.tb-layout-picker-item) .picker-item[checked]::after {
++  box-shadow: inset 0 0 0 2px light-dark(#1a1a1f, #a8b7ff);
++}
++
++:host(.tb-layout-picker-item) .picker-item img {
++  display: block;
++  width: 100%;
++  height: auto;
++  aspect-ratio: 136 / 86;
++  border-radius: 10px;
++  corner-shape: squircle;
++}
++
++:host(.tb-layout-picker-item) .text-content {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 9px;
++  padding: 10px 4px 2px;
++  text-align: center;
++}
++
++:host(.tb-layout-picker-item) .label {
++  font-size: 13px;
++  font-weight: 450;
++  color: var(--text-color);
++  cursor: pointer;
++}
++
++:host(.tb-layout-picker-item[checked]) .label {
++  font-weight: 500;
++}
++
++:host(.tb-layout-picker-item) .text-content::after {
++  content: "";
++  display: block;
++  width: 17px;
++  height: 17px;
++  border-radius: 999px;
++  box-sizing: border-box;
++  border: 1.5px solid light-dark(rgba(0, 0, 0, 0.34), rgba(255, 255, 255, 0.38));
++  background: transparent;
++  transition:
++    border-color 160ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1),
++    background-color 160ms cubic-bezier(0.2, 0, 0, 1);
++}
++
++:host(.tb-layout-picker-item[checked]) .text-content::after {
++  border-color: light-dark(#1a1a1f, #a8b7ff);
++  background: radial-gradient(
++    circle,
++    light-dark(#1a1a1f, #a8b7ff) 0%,
++    light-dark(#1a1a1f, #a8b7ff) 42%,
++    transparent 48%
++  );
++}
+--- a/browser/components/aboutwelcome/actors/AboutWelcomeParent.sys.mjs
++++ b/browser/components/aboutwelcome/actors/AboutWelcomeParent.sys.mjs
+@@ -72,6 +72,8 @@
+ 
+ const TB_CLOCK_24H_PREF = "tasteful.newtab.clock24h";
+ const TB_ONBOARDING_DONE_PREF = "tasteful.onboarding.completed";
++const TB_LAYOUT_PREF = "tasteful.browser.layout";
++const TB_VALID_LAYOUTS = new Set(["classic", "dynamic", "compact"]);
+ 
+ let nimbusReadyPromise = null;
+ 
+@@ -474,6 +476,11 @@
+         }
+ 
+         const clock24h = Services.prefs.getBoolPref(TB_CLOCK_24H_PREF, false);
++        const rawLayout = Services.prefs.getStringPref(
++          TB_LAYOUT_PREF,
++          "classic"
++        );
++        const layout = TB_VALID_LAYOUTS.has(rawLayout) ? rawLayout : "classic";
+         const activeAddons = await lazy.AddonManager.getActiveAddons();
+         const installedAddonIds = activeAddons.addons.map(a => a.id);
+ 
+@@ -483,6 +490,7 @@
+           clearHistoryOnExit: Boolean(sanitizeOnShutdown && clearHist),
+           theme,
+           clock24h,
++          layout,
+           installedAddonIds,
+         };
+       }
+@@ -543,6 +551,16 @@
+         Services.prefs.setBoolPref(TB_CLOCK_24H_PREF, clock24h);
+         return { ok: true, clock24h };
+       }
++      case "TBWelcome:SET_LAYOUT": {
++        const next = TB_VALID_LAYOUTS.has(data?.layout)
++          ? data.layout
++          : "classic";
++        Services.prefs.setStringPref(TB_LAYOUT_PREF, next);
++        if (Services.prefs.getBoolPref("sidebar.verticalTabs", false)) {
++          Services.prefs.setBoolPref("sidebar.verticalTabs", false);
++        }
++        return { ok: true, layout: next };
++      }
+       case "TBWelcome:INSTALL_ADDON": {
+         const { guid, slug } = data || {};
+         if (!slug) {
+--- a/browser/components/aboutwelcome/content/tasteful-welcome.js
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.js
+@@ -7,6 +7,7 @@
+ 
+   const STEPS = [
+     { id: "appearance", label: "Appearance" },
++    { id: "layout", label: "Layout" },
+     { id: "search", label: "Search & History" },
+     { id: "extensions", label: "Extensions" },
+     { id: "done", label: "Ready" },
+@@ -278,6 +279,7 @@
+     step: 0,
+     theme: "system",
+     clock24h: false,
++    layout: "classic",
+     clearHistoryOnExit: false,
+     defaultEngineName: "",
+     engines: [],
+@@ -362,6 +364,20 @@
+     showToast(use24h ? "Clock set to 24-hour" : "Clock set to 12-hour (AM/PM)");
+   }
+ 
++  async function selectLayout(layout) {
++    state.layout = layout;
++    render();
++    const res = await callParent("SET_LAYOUT", { layout });
++    if (res?.ok) {
++      const names = {
++        classic: "Classic",
++        dynamic: "Dynamic",
++        compact: "Compact",
++      };
++      showToast(`Switched layout to ${names[layout] || layout}`);
++    }
++  }
++
+   async function selectSearchEngine(engine) {
+     state.defaultEngineName = engine.name;
+     render();
+@@ -552,7 +568,7 @@
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Set your appearance, default search, history rules, and favorite extensions in under a minute."
++          "Set your theme, browser layout, default search, history rules, and favorite extensions in under a minute."
+         )
+       ),
+       el(
+@@ -675,6 +691,124 @@
+     );
+   }
+ 
++  function buildLayoutWireframe(id) {
++    if (id === "classic") {
++      return el(
++        "div",
++        { class: "tb-layout-wireframe is-classic", "aria-hidden": "true" },
++        el(
++          "div",
++          { class: "tb-wf-row" },
++          el("span", { class: "tb-wf-pill is-tab is-active" }),
++          el("span", { class: "tb-wf-pill is-tab" }),
++          el("span", { class: "tb-wf-pill is-tab" })
++        ),
++        el(
++          "div",
++          { class: "tb-wf-row" },
++          el("span", { class: "tb-wf-pill is-url-full" })
++        ),
++        el("div", { class: "tb-wf-canvas" })
++      );
++    }
++    if (id === "dynamic") {
++      return el(
++        "div",
++        { class: "tb-layout-wireframe is-dynamic", "aria-hidden": "true" },
++        el(
++          "div",
++          { class: "tb-wf-row" },
++          el("span", { class: "tb-wf-pill is-url-full" })
++        ),
++        el(
++          "div",
++          { class: "tb-wf-row" },
++          el("span", { class: "tb-wf-pill is-tab is-active" }),
++          el("span", { class: "tb-wf-pill is-tab" }),
++          el("span", { class: "tb-wf-pill is-tab" })
++        ),
++        el("div", { class: "tb-wf-canvas" })
++      );
++    }
++    return el(
++      "div",
++      { class: "tb-layout-wireframe is-compact", "aria-hidden": "true" },
++      el(
++        "div",
++        { class: "tb-wf-row" },
++        el("span", { class: "tb-wf-pill is-url-compact" }),
++        el("span", { class: "tb-wf-pill is-tab-sm is-active" }),
++        el("span", { class: "tb-wf-pill is-tab-sm" }),
++        el("span", { class: "tb-wf-pill is-tab-sm" })
++      ),
++      el("div", { class: "tb-wf-canvas" })
++    );
++  }
++
++  function renderLayoutStep() {
++    const layoutOptions = [
++      { id: "classic", label: "Classic" },
++      { id: "dynamic", label: "Dynamic" },
++      { id: "compact", label: "Compact" },
++    ];
++
++    return el(
++      "section",
++      { class: "tb-stage" },
++      el(
++        "div",
++        { class: "tb-hero" },
++        el("h1", { class: "tb-title" }, "Choose your layout"),
++        el(
++          "p",
++          { class: "tb-subtitle" },
++          "Pick how your tabs and address bar are arranged. Changes apply live — you can switch anytime in Settings → Appearance."
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-section" },
++        el(
++          "div",
++          { class: "tb-section-head" },
++          el("h2", { class: "tb-section-title" }, "Layout"),
++          el("span", { class: "tb-section-hint" }, "Applies immediately")
++        ),
++        el(
++          "div",
++          { class: "tb-layout-panel" },
++          el(
++            "div",
++            {
++              class: "tb-layout-grid",
++              role: "radiogroup",
++              "aria-label": "Browser layout",
++            },
++            layoutOptions.map(opt => {
++              const selected = state.layout === opt.id;
++              return el(
++                "button",
++                {
++                  type: "button",
++                  role: "radio",
++                  class: "tb-layout-card",
++                  "aria-checked": String(selected),
++                  onClick: () => selectLayout(opt.id),
++                },
++                buildLayoutWireframe(opt.id),
++                el("span", { class: "tb-layout-label" }, opt.label),
++                el("span", {
++                  class: "tb-layout-radio",
++                  "aria-hidden": "true",
++                })
++              );
++            })
++          )
++        )
++      )
++    );
++  }
++
+   function renderSearchHistoryStep() {
+     const engines = buildSearchOptions();
+     return el(
+@@ -956,6 +1090,12 @@
+ 
+   function renderDoneStep() {
+     const themeNames = { system: "System", dark: "Dark (OLED)", light: "Light" };
++    const layoutNames = {
++      classic: "Classic",
++      dynamic: "Dynamic",
++      compact: "Compact",
++    };
++    const layoutSummary = layoutNames[state.layout] || "Classic";
+     const allItems = EXTENSION_GROUPS.flatMap(g => g.items);
+     const installedNames = allItems
+       .filter(it => state.installedIds.has(it.guid))
+@@ -968,6 +1108,11 @@
+         stepIdx: 0,
+       },
+       {
++        label: "Layout",
++        value: layoutSummary,
++        stepIdx: 1,
++      },
++      {
+         label: "New Tab Clock",
+         value: state.clock24h ? "24-hour clock" : "12-hour (AM / PM)",
+         stepIdx: 0,
+@@ -975,14 +1120,14 @@
+       {
+         label: "Default Search",
+         value: state.defaultEngineName || "Default",
+-        stepIdx: 1,
++        stepIdx: 2,
+       },
+       {
+         label: "Browsing History",
+         value: state.clearHistoryOnExit
+           ? "Clear history on exit"
+           : "Keep browsing history",
+-        stepIdx: 1,
++        stepIdx: 2,
+       },
+     ];
+ 
+@@ -1048,7 +1193,7 @@
+             type: "button",
+             class: "tb-summary-edit",
+             onClick: () => {
+-              state.step = 2;
++              state.step = 3;
+               render();
+             },
+           },
+@@ -1118,8 +1263,10 @@
+     if (state.step === 0) {
+       root.appendChild(renderAppearanceStep());
+     } else if (state.step === 1) {
+-      root.appendChild(renderSearchHistoryStep());
++      root.appendChild(renderLayoutStep());
+     } else if (state.step === 2) {
++      root.appendChild(renderSearchHistoryStep());
++    } else if (state.step === 3) {
+       root.appendChild(renderExtensionsStep());
+     } else {
+       root.appendChild(renderDoneStep());
+@@ -1152,6 +1299,7 @@
+         state.clearHistoryOnExit = Boolean(data.clearHistoryOnExit);
+         state.theme = data.theme || "system";
+         state.clock24h = Boolean(data.clock24h);
++        state.layout = data.layout || "classic";
+         state.installedIds = new Set(data.installedAddonIds || []);
+         render();
+       }
+--- a/browser/components/aboutwelcome/content/tasteful-welcome.css
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.css
+@@ -919,8 +919,138 @@
+   transform: translateX(-50%) translateY(0);
+ }
+ 
++/* --- Layout Picker Step --- */
++.tb-layout-panel {
++  background: var(--tb-surface);
++  border-radius: var(--tb-r-outer);
++  corner-shape: squircle;
++  padding: 20px;
++  display: flex;
++  flex-direction: column;
++  gap: 16px;
++}
++
++.tb-layout-grid {
++  display: grid;
++  grid-template-columns: repeat(3, minmax(0, 1fr));
++  gap: 16px;
++}
++
++.tb-layout-card {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 10px;
++  padding: 0;
++  background: transparent;
++  border: none;
++  cursor: pointer;
++  color: var(--tb-fg);
++}
++
++.tb-layout-wireframe {
++  width: 100%;
++  aspect-ratio: 136 / 86;
++  padding: 7px;
++  border-radius: 11px;
++  corner-shape: squircle;
++  background: light-dark(#ebebf0, #19191d);
++  box-shadow: inset 0 0 0 1px light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.1));
++  display: flex;
++  flex-direction: column;
++  gap: 5px;
++  transition: box-shadow 170ms var(--tb-ease), transform 170ms var(--tb-spring), background-color 160ms var(--tb-ease);
++}
++
++.tb-layout-card:hover .tb-layout-wireframe {
++  box-shadow: inset 0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.28), rgba(255, 255, 255, 0.28));
++}
++
++.tb-layout-card:active .tb-layout-wireframe {
++  transform: scale(0.98);
++}
++
++.tb-layout-card[aria-checked="true"] .tb-layout-wireframe {
++  box-shadow: inset 0 0 0 2px light-dark(#141418, #a8b7ff);
++}
++
++.tb-wf-row {
++  display: flex;
++  align-items: center;
++  gap: 4px;
++  height: 8px;
++  flex-shrink: 0;
++}
++
++.tb-wf-pill {
++  height: 100%;
++  border-radius: 2.5px;
++  background: light-dark(#babac4, #63636c);
++  display: block;
++}
++
++.tb-wf-pill.is-active {
++  background: light-dark(#8e8e9a, #7f7f8a);
++}
++
++.tb-wf-pill.is-tab {
++  width: 24%;
++}
++
++.tb-wf-pill.is-url-full {
++  width: 100%;
++}
++
++.tb-wf-pill.is-url-compact {
++  width: 38%;
++  margin-inline-end: 2px;
++}
++
++.tb-wf-pill.is-tab-sm {
++  flex: 1;
++}
++
++.tb-wf-canvas {
++  flex: 1;
++  min-height: 0;
++  border-radius: 5px;
++  background: light-dark(#ffffff, #0e0e10);
++}
++
++.tb-layout-label {
++  font-size: 13px;
++  font-weight: 450;
++  color: var(--tb-fg);
++}
++
++.tb-layout-card[aria-checked="true"] .tb-layout-label {
++  font-weight: 550;
++}
++
++.tb-layout-radio {
++  width: 18px;
++  height: 18px;
++  border-radius: 999px;
++  box-sizing: border-box;
++  border: 1.5px solid light-dark(rgba(0, 0, 0, 0.34), rgba(255, 255, 255, 0.38));
++  background: transparent;
++  transition: border-color 160ms var(--tb-ease), background-color 160ms var(--tb-ease), transform 200ms var(--tb-spring);
++}
++
++.tb-layout-card[aria-checked="true"] .tb-layout-radio {
++  border-color: light-dark(#141418, #a8b7ff);
++  background: radial-gradient(
++    circle,
++    light-dark(#141418, #a8b7ff) 0%,
++    light-dark(#141418, #a8b7ff) 42%,
++    transparent 48%
++  );
++  transform: scale(1.04);
++}
++
+ @media (max-width: 740px) {
+   .tb-theme-grid,
++  .tb-layout-grid,
+   .tb-search-grid,
+   .tb-ext-grid,
+   .tb-summary-grid,
+--- /dev/null
++++ b/browser/components/preferences/browser-layout-classic.svg
+@@ -0,0 +1,26 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
++<svg width="136" height="86" viewBox="0 0 136 86" fill="none" xmlns="http://www.w3.org/2000/svg">
++  <style>
++    .frame { fill: #f2f2f5; }
++    .canvas { fill: #ffffff; }
++    .bar { fill: #b8b8c2; }
++    .bar-active { fill: #8c8c98; }
++    @media (prefers-color-scheme: dark) {
++      .frame { fill: #1b1b1e; }
++      .canvas { fill: #111113; }
++      .bar { fill: #63636c; }
++      .bar-active { fill: #7c7c86; }
++    }
++  </style>
++  <rect class="frame" width="136" height="86" rx="8"/>
++  <!-- Top row: Tabs -->
++  <rect class="bar-active" x="7" y="7" width="32" height="7" rx="2.5"/>
++  <rect class="bar" x="43" y="7" width="30" height="7" rx="2.5"/>
++  <rect class="bar" x="77" y="7" width="30" height="7" rx="2.5"/>
++  <!-- Second row: Address bar -->
++  <rect class="bar" x="7" y="18" width="122" height="7" rx="2.5"/>
++  <!-- Content canvas -->
++  <rect class="canvas" x="5" y="29" width="126" height="52" rx="4"/>
++</svg>
+--- /dev/null
++++ b/browser/components/preferences/browser-layout-dynamic.svg
+@@ -0,0 +1,26 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
++<svg width="136" height="86" viewBox="0 0 136 86" fill="none" xmlns="http://www.w3.org/2000/svg">
++  <style>
++    .frame { fill: #f2f2f5; }
++    .canvas { fill: #ffffff; }
++    .bar { fill: #b8b8c2; }
++    .bar-active { fill: #8c8c98; }
++    @media (prefers-color-scheme: dark) {
++      .frame { fill: #1b1b1e; }
++      .canvas { fill: #111113; }
++      .bar { fill: #63636c; }
++      .bar-active { fill: #7c7c86; }
++    }
++  </style>
++  <rect class="frame" width="136" height="86" rx="8"/>
++  <!-- Top row: Address bar -->
++  <rect class="bar" x="7" y="7" width="122" height="7" rx="2.5"/>
++  <!-- Second row: Tabs -->
++  <rect class="bar-active" x="7" y="18" width="32" height="7" rx="2.5"/>
++  <rect class="bar" x="43" y="18" width="30" height="7" rx="2.5"/>
++  <rect class="bar" x="77" y="18" width="30" height="7" rx="2.5"/>
++  <!-- Content canvas -->
++  <rect class="canvas" x="5" y="29" width="126" height="52" rx="4"/>
++</svg>
+--- /dev/null
++++ b/browser/components/preferences/browser-layout-compact.svg
+@@ -0,0 +1,25 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
++<svg width="136" height="86" viewBox="0 0 136 86" fill="none" xmlns="http://www.w3.org/2000/svg">
++  <style>
++    .frame { fill: #f2f2f5; }
++    .canvas { fill: #ffffff; }
++    .bar { fill: #b8b8c2; }
++    .bar-active { fill: #8c8c98; }
++    @media (prefers-color-scheme: dark) {
++      .frame { fill: #1b1b1e; }
++      .canvas { fill: #111113; }
++      .bar { fill: #63636c; }
++      .bar-active { fill: #7c7c86; }
++    }
++  </style>
++  <rect class="frame" width="136" height="86" rx="8"/>
++  <!-- Single unified row: Compact Address Bar + Inline Tabs -->
++  <rect class="bar" x="7" y="7" width="46" height="7" rx="2.5"/>
++  <rect class="bar-active" x="59" y="7" width="21" height="7" rx="2.5"/>
++  <rect class="bar" x="84" y="7" width="20" height="7" rx="2.5"/>
++  <rect class="bar" x="108" y="7" width="21" height="7" rx="2.5"/>
++  <!-- Taller content canvas -->
++  <rect class="canvas" x="5" y="18" width="126" height="63" rx="4"/>
++</svg>
