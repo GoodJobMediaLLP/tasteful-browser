@@ -2,17 +2,22 @@ Tasteful Browser: High-FPS GPU-only PanelMultiView submenu slide and CSP-safe ch
 ---
 --- a/browser/themes/shared/customizableui/panelUI-shared.css
 +++ b/browser/themes/shared/customizableui/panelUI-shared.css
-@@ -6,7 +6,8 @@
+@@ -6,7 +6,13 @@
  @import url("chrome://global/content/elements/moz-promo.tokens.css");
  
  :root {
 -  --panelui-subview-transition-duration: 150ms;
-+  --panelui-subview-transition-duration: 240ms;
-+  --panelui-subview-transition-easing: cubic-bezier(0.28, 0.11, 0.16, 1);
++  --panelui-subview-transition-duration: 360ms;
++  --panelui-subview-transition-easing: linear(
++    0, 0.0349, 0.1215, 0.2369, 0.3641, 0.4908, 0.6089, 0.7136,
++    0.8024, 0.8747, 0.9314, 0.9737, 1.0038, 1.0237, 1.0355, 1.041,
++    1.042, 1.04, 1.036, 1.0309, 1.0255, 1.0203, 1.0154, 1.0111,
++    1.0076, 1.0047, 1.0024, 1.0008, 1
++  );
  
    --panel-banner-item-color: var(--button-text-color);
    --panel-banner-item-background-color: var(--button-background-color);
-@@ -201,11 +202,11 @@
+@@ -201,11 +207,11 @@
    min-height: 0;
    max-height: 100%;
  
@@ -28,7 +33,7 @@ Tasteful Browser: High-FPS GPU-only PanelMultiView submenu slide and CSP-safe ch
    }
  
    &.offscreen {
-@@ -215,7 +216,8 @@
+@@ -215,7 +221,8 @@
  
  .panel-viewstack {
    overflow: visible;
