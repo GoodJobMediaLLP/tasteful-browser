@@ -1,0 +1,66 @@
+Tasteful Browser: Fix XUL panel/tooltip animation to avoid transform interference with PanelMultiView/GTK popup geometry
+---
+--- a/toolkit/themes/shared/popup.css
++++ b/toolkit/themes/shared/popup.css
+@@ -94,16 +94,11 @@
+     overflow: clip; /* Don't let panel content overflow the border */
+   }
+ 
+-  /* Tasteful Browser: Snappy, GPU-composited enter animation for all popups & menu dropdowns */
++  /* Safe opacity-only fade for plain menupopups (no transform on XUL popup windows
++     so PanelMultiView & GTK/Wayland popup geometry are never disturbed). */
+   @media (prefers-reduced-motion: no-preference) {
+-    &[panelopen]::part(content) {
+-      animation: tb-popup-enter 125ms cubic-bezier(0.2, 0.9, 0.25, 1);
+-      transform-origin: top center;
+-    }
+-
+-    &[panelopen][side="bottom"]::part(content) {
+-      animation: tb-popup-enter-up 125ms cubic-bezier(0.2, 0.9, 0.25, 1);
+-      transform-origin: bottom center;
++    &:where(menupopup[panelopen])::part(content) {
++      animation: tb-menupopup-fade 105ms cubic-bezier(0.2, 0, 0, 1);
+     }
+   }
+ 
+@@ -119,25 +114,12 @@
+   }
+ }
+ 
+-@keyframes tb-popup-enter {
+-  from {
+-    opacity: 0;
+-    transform: translateY(-4px) scale(0.975);
+-  }
+-  to {
+-    opacity: 1;
+-    transform: translateY(0) scale(1);
+-  }
+-}
+-
+-@keyframes tb-popup-enter-up {
++@keyframes tb-menupopup-fade {
+   from {
+     opacity: 0;
+-    transform: translateY(4px) scale(0.975);
+   }
+   to {
+     opacity: 1;
+-    transform: translateY(0) scale(1);
+   }
+ }
+ 
+--- a/toolkit/content/xul.css
++++ b/toolkit/content/xul.css
+@@ -342,11 +342,9 @@
+ @keyframes tb-tooltip-enter {
+   from {
+     opacity: 0;
+-    transform: translateY(-2px) scale(0.98);
+   }
+   to {
+     opacity: 1;
+-    transform: translateY(0) scale(1);
+   }
+ }
+ 
