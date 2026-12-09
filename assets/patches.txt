@@ -70,6 +70,9 @@ patches/ui-patches/remove-branding.patch
 patches/ui-patches/settings-redesign.patch
 patches/ui-patches/ai-agent-remote-control.patch
 patches/ui-patches/browser-layout-modes.patch
+patches/ui-patches/full-width-urlbar.patch
+patches/ui-patches/compact-urlbar-tab-height.patch
+patches/ui-patches/tab-symmetric-padding.patch
 patches/ui-patches/tasteful-ai-mode.patch
 patches/ui-patches/tasteful-welcome-restrained-ui.patch
 patches/tasteful-parallel-downloads.patch

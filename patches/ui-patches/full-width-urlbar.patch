@@ -1,0 +1,48 @@
+Tasteful Browser: Make the URL bar take full width by removing flanking flexible spaces
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1985,6 +1985,11 @@
+   padding-inline-start: 0 !important;
+   border-inline-start: none !important;
+ }
++
++/* Full-width URL bar: collapse flexible spaces flanking the address bar */
++#nav-bar:not([customizing]) #nav-bar-customization-target > toolbarspring:not(#vertical-spacer) {
++  display: none !important;
++}
+ 
+ /* Sleek compact URL bar: exact 32px height, 3px uniform inset -> 26px inner pills */
+ #urlbar,
+--- a/browser/components/customizableui/CustomizableUI.sys.mjs
++++ b/browser/components/customizableui/CustomizableUI.sys.mjs
+@@ -366,10 +366,8 @@
+       Services.policies.isAllowed("removeHomeButtonByDefault")
+         ? null
+         : "home-button",
+-      "spring",
+       "vertical-spacer",
+       "urlbar-container",
+-      "spring",
+       "downloads-button",
+       AppConstants.MOZ_DEV_EDITION ? "developer-button" : null,
+       lazy.ippEnabled ? "ipprotection-button" : null,
+--- a/browser/base/content/navigator-toolbox.inc.xhtml
++++ b/browser/base/content/navigator-toolbox.inc.xhtml
+@@ -151,7 +151,6 @@
+                        command="Browser:Stop"
+                        tooltip="dynamic-shortcut-tooltip"/>
+       </toolbaritem>
+-      <toolbarspring cui-areatype="toolbar" class="chromeclass-toolbar-additional"/>
+       <toolbarspring cui-areatype="toolbar"
+                    class="chromeclass-toolbar-additional titlebar-spacer"
+                    id="vertical-spacer"
+@@ -440,8 +439,6 @@
+         <toolbartabstop/>
+       </toolbaritem>
+ 
+-      <toolbarspring cui-areatype="toolbar" class="chromeclass-toolbar-additional"/>
+-
+       <toolbarbutton id="downloads-button"
+                      class="toolbarbutton-1 chromeclass-toolbar-additional"
+                      delegatesanchor="true"

@@ -1,0 +1,13 @@
+Tasteful Browser: Make tab left and right inline padding symmetric
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1936,7 +1936,7 @@
+ }
+ 
+ .tab-content {
+-  padding-inline: 9px 5px !important;
++  padding-inline: 9px !important;
+ }
+ 
+ .tabbrowser-tab:not([selected]) {

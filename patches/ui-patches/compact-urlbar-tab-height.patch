@@ -1,0 +1,74 @@
+Tasteful Browser: Fix URL bar vertical height bloat and match tab height in Compact layout
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -2008,7 +2008,7 @@
+ 
+ #urlbar > .urlbar-input-container,
+ .urlbar > .urlbar-input-container {
+-  padding-block: 3px !important;
++  padding-block: 0 !important;
+   padding-inline: 3px !important;
+   border: none !important;
+   border-radius: 9px !important;
+@@ -2334,6 +2334,14 @@
+     min-width: 180px !important;
+     max-width: 36vw !important;
+     margin-inline: 2px 4px !important;
++    padding-block: 0 !important;
++    min-height: 32px !important;
++    height: 32px !important;
++  }
++
++  #urlbar {
++    min-height: 32px !important;
++    height: 32px !important;
+   }
+ 
+   /* Keep the compact URL bar uncluttered by showing only the identity icon */
+@@ -2353,6 +2361,8 @@
+     min-width: 120px !important;
+     overflow: visible !important;
+     margin-inline: 2px 4px !important;
++    min-height: 32px !important;
++    height: 32px !important;
+   }
+ 
+   #tb-compact-tabs-slot > #TabsToolbar {
+@@ -2362,6 +2372,7 @@
+     padding: 0 !important;
+     margin: 0 !important;
+     min-height: 32px !important;
++    height: 32px !important;
+     align-items: center !important;
+     background-color: transparent !important;
+   }
+@@ -2373,14 +2384,25 @@
+   }
+ 
+   #tb-compact-tabs-slot #tabbrowser-tabs {
+-    --tab-min-height: 30px;
+-    --tab-margin-block: 1px;
++    --tab-min-height: 32px;
++    --tab-margin-block: 0px;
++    --tabstrip-min-height: 32px;
+     min-height: 32px !important;
++    height: 32px !important;
+     align-items: center;
+   }
+ 
++  #tb-compact-tabs-slot .tabbrowser-tab,
++  #tb-compact-tabs-slot .tab-stack {
++    min-height: 32px !important;
++    height: 32px !important;
++  }
++
+   #tb-compact-tabs-slot .tab-background {
+-    margin-block: 1px !important;
++    margin-block: 0 !important;
++    min-height: 32px !important;
++    height: 32px !important;
++    border-radius: 9px !important;
+   }
+ 
+   /* Keep tab dragging interactive while TabsToolbar lives inside nav-bar */
