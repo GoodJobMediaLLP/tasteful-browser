@@ -73,6 +73,7 @@ patches/ui-patches/browser-layout-modes.patch
 patches/ui-patches/tasteful-ai-mode.patch
 patches/ui-patches/tasteful-welcome-restrained-ui.patch
 patches/tasteful-parallel-downloads.patch
+patches/tasteful-anti-banding.patch
 patches/ui-patches/trustpanel.patch
 patches/ui-patches/wallpapers.patch
 patches/remote-debugging-package-name.patch
