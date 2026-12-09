@@ -62,6 +62,7 @@ patches/ui-patches/phosphor-icons-pack.patch
 patches/ui-patches/panel-list-anchor-gap.patch
 patches/ui-patches/monotone-light-mode.patch
 patches/ui-patches/tasteful-welcome-onboarding.patch
+patches/ui-patches/extensions-pinned-by-default.patch
 patches/ui-patches/pref-naming.patch
 patches/ui-patches/remove-branding.patch
 patches/ui-patches/settings-redesign.patch
