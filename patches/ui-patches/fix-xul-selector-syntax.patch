@@ -1,0 +1,22 @@
+Tasteful Browser: Move @keyframes tb-tooltip-enter outside menupopup/panel/tooltip selector list in xul.css
+---
+--- a/toolkit/content/xul.css
++++ b/toolkit/content/xul.css
+@@ -337,8 +337,6 @@
+ 
+ /********* menupopup, panel, & tooltip ***********/
+ 
+-menupopup,
+-panel,
+ @keyframes tb-tooltip-enter {
+   from {
+     opacity: 0;
+@@ -348,6 +346,8 @@
+   }
+ }
+ 
++menupopup,
++panel,
+ tooltip {
+   position: fixed;
+   -moz-top-layer: auto;
