@@ -1,0 +1,666 @@
+Tasteful Browser: Add 4x4 SSAA with luminance-aware coverage for rounded borders and edge-band 4x RGSS for WebRender clips
+---
+--- a/gfx/wr/webrender/res/shared.glsl
++++ b/gfx/wr/webrender/res/shared.glsl
+@@ -188,6 +188,26 @@
+         return clamp(0.5 - dist, 0.0, 1.0);
+     }
+ 
++    /// Luminance-aware perceptual AA coverage for sRGB-blended thin strokes and borders.
++    /// Prevents gamma-induced dark beading on light-on-dark curves and thickening on
++    /// dark-on-light curves while preserving 0.0 and 1.0 bit-exactly on straight edges.
++    float perceptual_aa_coverage(float alpha, vec4 premul_color) {
++        if (alpha <= 0.0 || alpha >= 1.0) {
++            return alpha;
++        }
++        float a = clamp(premul_color.a, 0.0, 1.0);
++        if (a <= 1.0e-4) {
++            return alpha;
++        }
++        vec3 straight = clamp(premul_color.rgb / a, 0.0, 1.0);
++        float luma = dot(straight, vec3(0.2126, 0.7152, 0.0722));
++        float t = (2.0 * luma - 1.0) * a;
++        if (t >= 0.0) {
++            return mix(alpha, pow(alpha, 0.62), t);
++        }
++        return mix(alpha, 1.0 - pow(1.0 - alpha, 0.62), -t);
++    }
++
+     /// Component-wise selection.
+     ///
+     /// The idea of using this is to ensure both potential branches are executed before
+--- a/gfx/wr/webrender/res/cs_border_solid.glsl
++++ b/gfx/wr/webrender/res/cs_border_solid.glsl
+@@ -143,25 +143,11 @@
+ #endif
+ 
+ #ifdef WR_FRAGMENT_SHADER
+-void main(void) {
+-    BorderInstanceGpuData data = fetch_gpu_data(vGpuDataAddress.x);
+-
+-    float aa_range = compute_aa_range(vPos);
+-    bool do_aa = vMixColors.x != MIX_NO_AA;
+-
+-    float mix_factor = 0.0;
+-    if (vMixColors.x != DONT_MIX) {
+-        float d_line = distance_to_line(vColorLine.xy, vColorLine.zw, vPos);
+-        if (do_aa) {
+-            mix_factor = distance_aa(aa_range, -d_line);
+-        } else {
+-            mix_factor = d_line + EPSILON >= 0. ? 1.0 : 0.0;
+-        }
+-    }
+-
++float eval_border_solid_sdf(vec2 pos, BorderInstanceGpuData data) {
+     // Check if inside main corner clip-region
+-    vec2 clip_relative_pos = vPos - vClipCenter_Sign.xy;
+-    bool in_clip_region = all(lessThan(vClipCenter_Sign.zw * clip_relative_pos, vec2(0.0)));
++    vec2 clip_relative_pos = pos - vClipCenter_Sign.xy;
++    vec2 signed_rel = vClipCenter_Sign.zw * clip_relative_pos;
++    bool in_clip_region = all(lessThan(signed_rel, vec2(0.0)));
+ 
+     float d = -1.0;
+     if (in_clip_region) {
+@@ -175,37 +161,108 @@
+             d_radii_b = distance_to_ellipse(clip_relative_pos, vClipRadii.zw);
+ #ifdef WR_FEATURE_SUPERELLIPSE
+         } else {
+-            clip_relative_pos = abs(clip_relative_pos) - data.shape_offset;
+-            d_radii_a = distance_to_superellipse(clip_relative_pos - vClipOffsets.xy, vClipRadii.xy, data.shape);
+-            d_radii_b = distance_to_superellipse(clip_relative_pos - vClipOffsets.zw, vClipRadii.zw, data.shape);
++            vec2 se_pos = abs(clip_relative_pos) - data.shape_offset;
++            d_radii_a = distance_to_superellipse(se_pos - vClipOffsets.xy, vClipRadii.xy, data.shape);
++            d_radii_b = distance_to_superellipse(se_pos - vClipOffsets.zw, vClipRadii.zw, data.shape);
+ 
+             // exclude the straight border part from the subtracted region
+-            vec2 included_region = data.radii - data.widths - clip_relative_pos;
++            vec2 included_region = data.radii - data.widths - se_pos;
+             d_radii_b = max(d_radii_b, -min(included_region.x, included_region.y));
+         }
+ #endif
+ 
+         d = max(d_radii_a, -d_radii_b);
++    } else if (vMixColors.x != DONT_MIX) {
++        // Exact SDF for the straight border continuations adjacent to a rounded corner,
++        // so subpixels straddling the corner-to-edge tangent integrate seamlessly.
++        vec2 dist_from_outer = vClipCenter_Sign.zw * (pos - vColorLine.xy);
++        float dx = max(-dist_from_outer.x, dist_from_outer.x - data.widths.x);
++        float dy = max(-dist_from_outer.y, dist_from_outer.y - data.widths.y);
++        if (signed_rel.x >= 0.0 && signed_rel.y < 0.0) {
++            d = dy;
++        } else if (signed_rel.y >= 0.0 && signed_rel.x < 0.0) {
++            d = dx;
++        } else {
++            d = min(dx, dy);
++        }
+     }
+ 
+     // And again for horizontally-adjacent corner
+-    clip_relative_pos = vPos - vHorizontalClipCenter_Sign.xy;
+-    in_clip_region = all(lessThan(vHorizontalClipCenter_Sign.zw * clip_relative_pos, vec2(0.0)));
+-    if (in_clip_region) {
++    clip_relative_pos = pos - vHorizontalClipCenter_Sign.xy;
++    if (all(lessThan(vHorizontalClipCenter_Sign.zw * clip_relative_pos, vec2(0.0)))) {
+         float d_radii = distance_to_ellipse(clip_relative_pos, vHorizontalClipRadii.xy);
+         d = max(d_radii, d);
+     }
+ 
+     // And finally for vertically-adjacent corner
+-    clip_relative_pos = vPos - vVerticalClipCenter_Sign.xy;
+-    in_clip_region = all(lessThan(vVerticalClipCenter_Sign.zw * clip_relative_pos, vec2(0.0)));
+-    if (in_clip_region) {
++    clip_relative_pos = pos - vVerticalClipCenter_Sign.xy;
++    if (all(lessThan(vVerticalClipCenter_Sign.zw * clip_relative_pos, vec2(0.0)))) {
+         float d_radii = distance_to_ellipse(clip_relative_pos, vVerticalClipRadii.xy);
+         d = max(d_radii, d);
+     }
+ 
+-    float alpha = do_aa ? distance_aa(aa_range, d) : 1.0;
++    return d;
++}
++
++void main(void) {
++    BorderInstanceGpuData data = fetch_gpu_data(vGpuDataAddress.x);
++
++    float aa_range = compute_aa_range(vPos);
++#if !defined(SWGL) && __VERSION__ != 100
++    vec2 dpdx = dFdx(vPos);
++    vec2 dpdy = dFdy(vPos);
++#endif
++    bool do_aa = vMixColors.x != MIX_NO_AA;
++
++    float mix_factor = 0.0;
++    if (vMixColors.x != DONT_MIX) {
++        float d_line = distance_to_line(vColorLine.xy, vColorLine.zw, vPos);
++        if (do_aa) {
++            mix_factor = distance_aa(aa_range, -d_line);
++        } else {
++            mix_factor = d_line + EPSILON >= 0. ? 1.0 : 0.0;
++        }
++    }
++
+     vec4 color = mix(vColor0, vColor1, mix_factor);
++    float alpha = 1.0;
++
++    if (do_aa) {
++        bool has_curve =
++            any(greaterThan(vClipRadii.xy, vec2(0.0))) ||
++            any(greaterThan(vHorizontalClipRadii.xy, vec2(0.0))) ||
++            any(greaterThan(vVerticalClipRadii.xy, vec2(0.0)));
++
++        if (vMixColors.x != DONT_MIX && has_curve) {
++            float d_center = eval_border_solid_sdf(vPos, data);
++#if !defined(SWGL) && __VERSION__ != 100
++            if (abs(d_center * aa_range) < 1.5) {
++                // 4x4 stratified subpixel analytical SSAA over the pixel footprint.
++                // Border corners are cached render tasks, so this eliminates aliasing
++                // on thin rounded/squircle borders at virtually zero per-frame cost.
++                float sub_aa = aa_range * 4.0;
++                float cov = 0.0;
++                for (int iy = 0; iy < 4; ++iy) {
++                    float oy = (float(iy) - 1.5) * 0.25;
++                    for (int ix = 0; ix < 4; ++ix) {
++                        float ox = (float(ix) - 1.5) * 0.25;
++                        vec2 sp = vPos + ox * dpdx + oy * dpdy;
++                        cov += distance_aa(sub_aa, eval_border_solid_sdf(sp, data));
++                    }
++                }
++                alpha = perceptual_aa_coverage(cov * (1.0 / 16.0), color);
++            } else {
++                alpha = d_center < 0.0 ? 1.0 : 0.0;
++            }
++#else
++            alpha = perceptual_aa_coverage(distance_aa(aa_range, d_center), color);
++#endif
++        } else {
++            float d = eval_border_solid_sdf(vPos, data);
++            alpha = distance_aa(aa_range, d);
++        }
++    }
++
+     oFragColor = color * alpha;
+ }
+ #endif
+--- a/gfx/wr/webrender/res/cs_border_segment.glsl
++++ b/gfx/wr/webrender/res/cs_border_segment.glsl
+@@ -391,64 +391,40 @@
+     return color0;
+ }
+ 
+-void main(void) {
+-    float aa_range = compute_aa_range(vPos);
+-    vec4 color0, color1;
+-
+-    int segment = int(vSegment_ClipMode_DataAddress.x);
+-    int clip_mode = int(vSegment_ClipMode_DataAddress.y);
+-    int data_address = int(vSegment_ClipMode_DataAddress.z);
+-    ivec2 style = ivec2(int(vStyleEdgeAxis.x), int(vStyleEdgeAxis.y));
+-    ivec2 edge_axis = ivec2(int(vStyleEdgeAxis.z), int(vStyleEdgeAxis.w));
+-
+-    BorderInstanceGpuData data = fetch_gpu_data(data_address);
+-
+-    float mix_factor = 0.0;
+-    if (edge_axis.x != edge_axis.y) {
+-        float d_line = distance_to_line(vColorLine.xy, vColorLine.zw, vPos);
+-        mix_factor = distance_aa(aa_range, -d_line);
+-    }
+-
+-    // Check if inside corner clip-region
+-    vec2 clip_relative_pos = vPos - vClipCenter_Sign.xy;
+-    bool in_clip_region = all(lessThan(vClipCenter_Sign.zw * clip_relative_pos, vec2(0.0)));
++float eval_border_segment_sdf(
++    vec2 pos,
++    BorderInstanceGpuData data,
++    int clip_mode,
++    bool is_corner
++) {
++    vec2 clip_relative_pos = pos - vClipCenter_Sign.xy;
++    vec2 signed_rel = vClipCenter_Sign.zw * clip_relative_pos;
++    bool in_clip_region = all(lessThan(signed_rel, vec2(0.0)));
+     float d = -1.0;
+ 
+     switch (clip_mode) {
+         case CLIP_DOT: {
+-            // Set clip distance based or dot position and radius.
+             if (vClipParams1.w != 0.0) {
+-                // Square dots are pixel aligned and drawn without AA.
+-                vec2 offset = abs(vPos - vClipParams1.xy);
++                vec2 offset = abs(pos - vClipParams1.xy);
+                 d = max(offset.x, offset.y) < vClipParams1.z ? -1.0 : 1.0;
+             } else {
+-                d = distance(vClipParams1.xy, vPos) - vClipParams1.z;
++                d = distance(vClipParams1.xy, pos) - vClipParams1.z;
+             }
+             break;
+         }
+         case CLIP_DASH_EDGE: {
+             bool is_vertical = vClipParams1.x == 0.;
+             float half_dash = is_vertical ? vClipParams1.y : vClipParams1.x;
+-            // We want to draw something like:
+-            // +---+---+---+---+
+-            // |xxx|   |   |xxx|
+-            // +---+---+---+---+
+-            float pos = is_vertical ? vPos.y : vPos.x;
+-            bool in_dash = pos < half_dash || pos > 3.0 * half_dash;
++            float p = is_vertical ? pos.y : pos.x;
++            bool in_dash = p < half_dash || p > 3.0 * half_dash;
+             if (!in_dash) {
+                 d = 1.;
+             }
+             break;
+         }
+         case CLIP_DASH_CORNER: {
+-            // Get SDF for the two line/tangent clip lines,
+-            // do SDF subtract to get clip distance.
+-            float d0 = distance_to_line(vClipParams1.xy,
+-                                        vClipParams1.zw,
+-                                        vPos);
+-            float d1 = distance_to_line(vClipParams2.xy,
+-                                        vClipParams2.zw,
+-                                        vPos);
++            float d0 = distance_to_line(vClipParams1.xy, vClipParams1.zw, pos);
++            float d1 = distance_to_line(vClipParams2.xy, vClipParams2.zw, pos);
+             d = max(d0, -d1);
+             break;
+         }
+@@ -468,22 +444,72 @@
+             d_radii_b = distance_to_ellipse(clip_relative_pos, vClipRadii.zw);
+ #ifdef WR_FEATURE_SUPERELLIPSE
+         } else {
+-            clip_relative_pos = abs(clip_relative_pos) - data.shape_offset;
+-            d_radii_a = distance_to_superellipse(clip_relative_pos - vClipOffsets.xy, vClipRadii.xy, data.shape);
+-            d_radii_b = distance_to_superellipse(clip_relative_pos - vClipOffsets.zw, vClipRadii.zw, data.shape);
++            vec2 se_pos = abs(clip_relative_pos) - data.shape_offset;
++            d_radii_a = distance_to_superellipse(se_pos - vClipOffsets.xy, vClipRadii.xy, data.shape);
++            d_radii_b = distance_to_superellipse(se_pos - vClipOffsets.zw, vClipRadii.zw, data.shape);
+ 
+-            // exclude the straight border part from the subtracted region
+-            vec2 included_region = data.radii - data.widths - clip_relative_pos;
++            vec2 included_region = data.radii - data.widths - se_pos;
+             d_radii_b = max(d_radii_b, -min(included_region.x, included_region.y));
+         }
+ #endif
+ 
+         float d_radii = max(d_radii_a, -d_radii_b);
+         d = max(d, d_radii);
+-        
++    } else if (is_corner) {
++        vec2 dist_from_outer = vClipCenter_Sign.zw * (pos - vColorLine.xy);
++        float dx = max(-dist_from_outer.x, dist_from_outer.x - data.widths.x);
++        float dy = max(-dist_from_outer.y, dist_from_outer.y - data.widths.y);
++        float d_edge;
++        if (signed_rel.x >= 0.0 && signed_rel.y < 0.0) {
++            d_edge = dy;
++        } else if (signed_rel.y >= 0.0 && signed_rel.x < 0.0) {
++            d_edge = dx;
++        } else {
++            d_edge = min(dx, dy);
++        }
++        d = max(d, d_edge);
++    }
++
++    return d;
++}
++
++void main(void) {
++    float aa_range = compute_aa_range(vPos);
++#if !defined(SWGL) && __VERSION__ != 100
++    vec2 dpdx = dFdx(vPos);
++    vec2 dpdy = dFdy(vPos);
++#endif
++    vec4 color0, color1;
++
++    int segment = int(vSegment_ClipMode_DataAddress.x);
++    int clip_mode = int(vSegment_ClipMode_DataAddress.y);
++    int data_address = int(vSegment_ClipMode_DataAddress.z);
++    ivec2 style = ivec2(int(vStyleEdgeAxis.x), int(vStyleEdgeAxis.y));
++    ivec2 edge_axis = ivec2(int(vStyleEdgeAxis.z), int(vStyleEdgeAxis.w));
++
++    BorderInstanceGpuData data = fetch_gpu_data(data_address);
++
++    bool is_corner = edge_axis.x != edge_axis.y;
++    float mix_factor = 0.0;
++    if (is_corner) {
++        float d_line = distance_to_line(vColorLine.xy, vColorLine.zw, vPos);
++        mix_factor = distance_aa(aa_range, -d_line);
++    }
++
++    // Check if inside corner clip-region
++    vec2 clip_relative_pos = vPos - vClipCenter_Sign.xy;
++    bool in_clip_region = all(lessThan(vClipCenter_Sign.zw * clip_relative_pos, vec2(0.0)));
++
++    if (in_clip_region) {
++        vec2 style_pos = clip_relative_pos;
++#ifdef WR_FEATURE_SUPERELLIPSE
++        if (data.shape != 1.0) {
++            style_pos = abs(clip_relative_pos) - data.shape_offset;
++        }
++#endif
+         color0 = evaluate_color_for_style_in_corner(
+             data,
+-            clip_relative_pos,
++            style_pos,
+             style.x,
+             vColor00,
+             vColor01,
+@@ -494,7 +520,7 @@
+         );
+         color1 = evaluate_color_for_style_in_corner(
+             data,
+-            clip_relative_pos,
++            style_pos,
+             style.y,
+             vColor10,
+             vColor11,
+@@ -522,8 +548,39 @@
+         );
+     }
+ 
+-    float alpha = distance_aa(aa_range, d);
+     vec4 color = mix(color0, color1, mix_factor);
++    float d = eval_border_segment_sdf(vPos, data, clip_mode, is_corner);
++    bool needs_ssaa =
++        (is_corner && any(greaterThan(vClipRadii.xy, vec2(0.0)))) ||
++        (clip_mode == CLIP_DOT && vClipParams1.w == 0.0) ||
++        clip_mode == CLIP_DASH_CORNER;
++
++    float alpha;
++#if !defined(SWGL) && __VERSION__ != 100
++    if (needs_ssaa && abs(d * aa_range) < 1.5) {
++        float sub_aa = aa_range * 4.0;
++        float cov = 0.0;
++        for (int iy = 0; iy < 4; ++iy) {
++            float oy = (float(iy) - 1.5) * 0.25;
++            for (int ix = 0; ix < 4; ++ix) {
++                float ox = (float(ix) - 1.5) * 0.25;
++                vec2 sp = vPos + ox * dpdx + oy * dpdy;
++                cov += distance_aa(sub_aa, eval_border_segment_sdf(sp, data, clip_mode, is_corner));
++            }
++        }
++        alpha = perceptual_aa_coverage(cov * (1.0 / 16.0), color);
++    } else if (needs_ssaa) {
++        alpha = d < 0.0 ? 1.0 : 0.0;
++    } else {
++        alpha = distance_aa(aa_range, d);
++    }
++#else
++    alpha = distance_aa(aa_range, d);
++    if (needs_ssaa) {
++        alpha = perceptual_aa_coverage(alpha, color);
++    }
++#endif
++
+     oFragColor = color * alpha;
+ }
+ #endif
+--- a/gfx/wr/webrender/res/ps_quad_mask.glsl
++++ b/gfx/wr/webrender/res/ps_quad_mask.glsl
+@@ -216,24 +216,20 @@
+ }
+ #endif
+ 
+-vec4 pattern_fragment(vec4 _base_color) {
+-    vec2 clip_local_pos = vClipLocalPos.xy / vClipLocalPos.w;
+-    float aa_range = compute_aa_range(clip_local_pos);
+-
++float eval_mask_sdf(vec2 pos) {
+ #ifdef WR_FEATURE_FAST_PATH
+-    float dist = sd_round_box(clip_local_pos, v_clip_size, v_clip_radii);
++    return sd_round_box(pos, v_clip_size, v_clip_radii);
+ #else
+     vec3 plane_tl = vec3(vClipPlane_A.x, vClipPlane_A.y, vClipPlane_A.z);
+     vec3 plane_tr = vec3(vClipPlane_A.w, vClipPlane_B.x, vClipPlane_B.y);
+     vec3 plane_br = vec3(vClipPlane_B.z, vClipPlane_B.w, vClipPlane_C.x);
+     vec3 plane_bl = vec3(vClipPlane_C.y, vClipPlane_C.z, vClipPlane_C.w);
+ 
+-    float dist;
+ #ifdef WR_FEATURE_SUPERELLIPSE
+     if (vClipShape == vec4(1.0)) {
+ #endif
+-        dist = distance_to_rounded_rect(
+-            clip_local_pos,
++        return distance_to_rounded_rect(
++            pos,
+             plane_tl,
+             vClipCenter_Radius_TL,
+             plane_tr,
+@@ -246,8 +242,8 @@
+         );
+ #ifdef WR_FEATURE_SUPERELLIPSE
+     } else {
+-        dist = distance_to_shaped_rect(
+-            clip_local_pos,
++        return distance_to_shaped_rect(
++            pos,
+             vClipCenter_Radius_TL,
+             vClipCenter_Radius_TR,
+             vClipCenter_Radius_BR,
+@@ -259,9 +255,36 @@
+     }
+ #endif
+ #endif
++}
+ 
+-    // Compute AA for the given dist and range.
+-    float alpha = distance_aa(aa_range, dist);
++vec4 pattern_fragment(vec4 _base_color) {
++    vec2 clip_local_pos = vClipLocalPos.xy / vClipLocalPos.w;
++    float aa_range = compute_aa_range(clip_local_pos);
++#if !defined(SWGL) && __VERSION__ != 100
++    vec2 dpdx = dFdx(clip_local_pos);
++    vec2 dpdy = dFdy(clip_local_pos);
++#endif
++
++    float dist = eval_mask_sdf(clip_local_pos);
++
++    // Compute AA for the given dist and range, using 4x Rotated Grid Super-Sampling
++    // on the 1.5px edge band for smooth rounded corners and squircles.
++    float alpha;
++#if !defined(SWGL) && __VERSION__ != 100
++    if (abs(dist * aa_range) < 1.5) {
++        float sub_aa = aa_range * 2.0;
++        float cov = 0.0;
++        cov += distance_aa(sub_aa, eval_mask_sdf(clip_local_pos +  0.125 * dpdx - 0.375 * dpdy));
++        cov += distance_aa(sub_aa, eval_mask_sdf(clip_local_pos -  0.125 * dpdx + 0.375 * dpdy));
++        cov += distance_aa(sub_aa, eval_mask_sdf(clip_local_pos +  0.375 * dpdx + 0.125 * dpdy));
++        cov += distance_aa(sub_aa, eval_mask_sdf(clip_local_pos -  0.375 * dpdx - 0.125 * dpdy));
++        alpha = cov * 0.25;
++    } else {
++        alpha = dist < 0.0 ? 1.0 : 0.0;
++    }
++#else
++    alpha = distance_aa(aa_range, dist);
++#endif
+ 
+     // Select alpha or inverse alpha depending on clip in/out.
+     float final_alpha = mix(alpha, 1.0 - alpha, vClipMode.x);
+--- a/gfx/wr/webrender/res/ps_quad.glsl
++++ b/gfx/wr/webrender/res/ps_quad.glsl
+@@ -464,15 +464,32 @@
+     return v_rounded_clip_radius.y != 0.0;
+ }
+ 
++float eval_rounded_clip_sdf(vec2 p, float radius) {
++    vec2 q = abs(p - v_rounded_clip.xy) - v_rounded_clip.zw;
++    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
++}
++
+ float rounded_clip_fragment() {
+     // Signed distance to a rounded box centered on the origin, see
+     // https://www.shadertoy.com/view/4llXD7
+     // The position is in device pixels, so the AA range is one.
+     float radius = v_rounded_clip_radius.x;
+-    vec2 q = abs(gl_FragCoord.xy - v_rounded_clip.xy) - v_rounded_clip.zw;
+-    float dist = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
++    vec2 p = gl_FragCoord.xy;
++    float dist = eval_rounded_clip_sdf(p, radius);
+ 
++#ifndef SWGL
++    if (abs(dist) < 1.5) {
++        float cov = 0.0;
++        cov += distance_aa(2.0, eval_rounded_clip_sdf(p + vec2( 0.125, -0.375), radius));
++        cov += distance_aa(2.0, eval_rounded_clip_sdf(p + vec2(-0.125,  0.375), radius));
++        cov += distance_aa(2.0, eval_rounded_clip_sdf(p + vec2( 0.375,  0.125), radius));
++        cov += distance_aa(2.0, eval_rounded_clip_sdf(p + vec2(-0.375, -0.125), radius));
++        return cov * 0.25;
++    }
++    return dist < 0.0 ? 1.0 : 0.0;
++#else
+     return distance_aa(1.0, dist);
++#endif
+ }
+ #endif
+ 
+--- a/gfx/wr/webrender/res/ps_quad_box_shadow.glsl
++++ b/gfx/wr/webrender/res/ps_quad_box_shadow.glsl
+@@ -151,6 +151,10 @@
+     // distance_to_rounded_rect returns negative inside the element rect, positive outside.
+     // distance_aa returns 1 when dist < 0 (inside) and 0 when dist > 0 (outside).
+     float aa_range = compute_aa_range(local_pos);
++#if !defined(SWGL) && __VERSION__ != 100
++    vec2 dpdx = dFdx(local_pos);
++    vec2 dpdy = dFdy(local_pos);
++#endif
+ 
+     vec2 c_tl = vElemCenter_Radius_TL.xy;
+     vec2 c_tr = vElemCenter_Radius_TR.xy;
+@@ -179,37 +183,86 @@
+     // Reconstruct the element rect bounds from the TL and BR corner data.
+     vec4 elem_bounds = vec4(c_tl - r_tl, c_br + r_br);
+ 
+-    float elem_dist;
++    vec4 cr_tl = vec4(c_tl, inverse_radii_squared(r_tl));
++    vec4 cr_tr = vec4(c_tr, inverse_radii_squared(r_tr));
++    vec4 cr_br = vec4(c_br, inverse_radii_squared(r_br));
++    vec4 cr_bl = vec4(c_bl, inverse_radii_squared(r_bl));
+ #ifdef WR_FEATURE_SUPERELLIPSE
+     vec4 elem_shape = vElemShape;
+-    if (elem_shape == vec4(1.0)) {
++    bool is_round = elem_shape == vec4(1.0);
++    vec4 scr_tl = vec4(c_tl, elem_shape.x == 1.0 ? cr_tl.zw : inverse_radii(r_tl));
++    vec4 scr_tr = vec4(c_tr, elem_shape.y == 1.0 ? cr_tr.zw : inverse_radii(r_tr));
++    vec4 scr_br = vec4(c_br, elem_shape.z == 1.0 ? cr_br.zw : inverse_radii(r_br));
++    vec4 scr_bl = vec4(c_bl, elem_shape.w == 1.0 ? cr_bl.zw : inverse_radii(r_bl));
++#endif
++
++    float elem_dist;
++#ifdef WR_FEATURE_SUPERELLIPSE
++    if (is_round) {
+ #endif
+         elem_dist = distance_to_rounded_rect(
+             local_pos,
+-            elem_plane_tl, vec4(c_tl, inverse_radii_squared(r_tl)),
+-            elem_plane_tr, vec4(c_tr, inverse_radii_squared(r_tr)),
+-            elem_plane_br, vec4(c_br, inverse_radii_squared(r_br)),
+-            elem_plane_bl, vec4(c_bl, inverse_radii_squared(r_bl)),
++            elem_plane_tl, cr_tl,
++            elem_plane_tr, cr_tr,
++            elem_plane_br, cr_br,
++            elem_plane_bl, cr_bl,
+             elem_bounds
+         );
+ #ifdef WR_FEATURE_SUPERELLIPSE
+     } else {
+         elem_dist = distance_to_shaped_rect(
+             local_pos,
+-            vec4(c_tl, elem_shape.x == 1.0 ? inverse_radii_squared(r_tl) : inverse_radii(r_tl)),
+-            vec4(c_tr, elem_shape.y == 1.0 ? inverse_radii_squared(r_tr) : inverse_radii(r_tr)),
+-            vec4(c_br, elem_shape.z == 1.0 ? inverse_radii_squared(r_br) : inverse_radii(r_br)),
+-            vec4(c_bl, elem_shape.w == 1.0 ? inverse_radii_squared(r_bl) : inverse_radii(r_bl)),
+-            elem_bounds,
+-            elem_shape,
+-            vec4(0.0)
++            scr_tl, scr_tr, scr_br, scr_bl,
++            elem_bounds, elem_shape, vec4(0.0)
+         );
+     }
+ #endif
+ 
+     // Outset (inset=0): dist < 0 = inside element → should be clipped out → use -elem_dist.
+     // Inset (inset=1): dist < 0 = inside element → should be kept → use elem_dist.
+-    float element_clip = distance_aa(aa_range, mix(-elem_dist, elem_dist, inset));
++    float element_clip;
++#if !defined(SWGL) && __VERSION__ != 100
++    if (abs(elem_dist * aa_range) < 1.5) {
++        float sub_aa = aa_range * 2.0;
++        float cov = 0.0;
++        vec2 offsets[4];
++        offsets[0] =  0.125 * dpdx - 0.375 * dpdy;
++        offsets[1] = -0.125 * dpdx + 0.375 * dpdy;
++        offsets[2] =  0.375 * dpdx + 0.125 * dpdy;
++        offsets[3] = -0.375 * dpdx - 0.125 * dpdy;
++        for (int i = 0; i < 4; ++i) {
++            vec2 sp = local_pos + offsets[i];
++            float sd;
++#ifdef WR_FEATURE_SUPERELLIPSE
++            if (is_round) {
++#endif
++                sd = distance_to_rounded_rect(
++                    sp,
++                    elem_plane_tl, cr_tl,
++                    elem_plane_tr, cr_tr,
++                    elem_plane_br, cr_br,
++                    elem_plane_bl, cr_bl,
++                    elem_bounds
++                );
++#ifdef WR_FEATURE_SUPERELLIPSE
++            } else {
++                sd = distance_to_shaped_rect(
++                    sp,
++                    scr_tl, scr_tr, scr_br, scr_bl,
++                    elem_bounds, elem_shape, vec4(0.0)
++                );
++            }
++#endif
++            cov += distance_aa(sub_aa, mix(-sd, sd, inset));
++        }
++        element_clip = cov * 0.25;
++    } else {
++        float signed_d = mix(-elem_dist, elem_dist, inset);
++        element_clip = signed_d < 0.0 ? 1.0 : 0.0;
++    }
++#else
++    element_clip = distance_aa(aa_range, mix(-elem_dist, elem_dist, inset));
++#endif
+ 
+     return dither(base_color * alpha * element_clip);
+ }
+--- a/gfx/wr/webrender/res/composite.glsl
++++ b/gfx/wr/webrender/res/composite.glsl
+@@ -228,6 +228,10 @@
+ #ifndef WR_FEATURE_FAST_PATH
+     // Apply compositor clip
+     float aa_range = compute_aa_range(vNormalizedDevicePos);
++#if !defined(SWGL) && __VERSION__ != 100
++    vec2 clip_dpdx = dFdx(vNormalizedDevicePos);
++    vec2 clip_dpdy = dFdy(vNormalizedDevicePos);
++#endif
+ 
+     float dist = sd_round_box(
+         vNormalizedDevicePos,
+@@ -235,8 +239,23 @@
+         vRoundedClipRadii
+     );
+ 
+-    // Compute AA for the given dist and range.
+-    float clip_alpha =  distance_aa(aa_range, dist);
++    // Compute AA for the given dist and range (4x RGSS on edge band).
++    float clip_alpha;
++#if !defined(SWGL) && __VERSION__ != 100
++    if (abs(dist * aa_range) < 1.5) {
++        float sub_aa = aa_range * 2.0;
++        float cov = 0.0;
++        cov += distance_aa(sub_aa, sd_round_box(vNormalizedDevicePos + 0.125 * clip_dpdx - 0.375 * clip_dpdy, vRoundedClipParams, vRoundedClipRadii));
++        cov += distance_aa(sub_aa, sd_round_box(vNormalizedDevicePos - 0.125 * clip_dpdx + 0.375 * clip_dpdy, vRoundedClipParams, vRoundedClipRadii));
++        cov += distance_aa(sub_aa, sd_round_box(vNormalizedDevicePos + 0.375 * clip_dpdx + 0.125 * clip_dpdy, vRoundedClipParams, vRoundedClipRadii));
++        cov += distance_aa(sub_aa, sd_round_box(vNormalizedDevicePos - 0.375 * clip_dpdx - 0.125 * clip_dpdy, vRoundedClipParams, vRoundedClipRadii));
++        clip_alpha = cov * 0.25;
++    } else {
++        clip_alpha = dist < 0.0 ? 1.0 : 0.0;
++    }
++#else
++    clip_alpha = distance_aa(aa_range, dist);
++#endif
+ 
+     // Apply clip alpha
+     color *= clip_alpha;

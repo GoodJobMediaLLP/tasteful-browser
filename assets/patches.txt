@@ -107,3 +107,5 @@ patches/tasteful-media-controller-position.patch
 patches/tasteful-lto-pgo-configure.patch
 patches/ui-patches/flush-window-chrome-edges.patch
 patches/ui-patches/contained-urlbar-and-flush-viewport.patch
+patches/ui-patches/unified-radios-and-monotone-accents.patch
+patches/tasteful-webrender-supersampled-aa.patch

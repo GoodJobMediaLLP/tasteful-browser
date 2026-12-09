@@ -1,0 +1,532 @@
+Tasteful Browser: Replace remaining default radio styles with custom radio design and remove bluish-purple accents
+---
+--- a/toolkit/content/widgets/moz-visual-picker/moz-visual-picker-item.css
++++ b/toolkit/content/widgets/moz-visual-picker/moz-visual-picker-item.css
+@@ -206,7 +206,7 @@
+ }
+ 
+ :host(.tb-layout-picker-item) .picker-item[checked]::after {
+-  box-shadow: inset 0 0 0 2px light-dark(#1a1a1f, #a8b7ff);
++  box-shadow: inset 0 0 0 2px #4a94fb;
+ }
+ 
+ :host(.tb-layout-picker-item) .picker-item img {
+@@ -238,27 +238,64 @@
+   font-weight: 500;
+ }
+ 
++@keyframes tb-layout-radio-spring {
++  0% {
++    transform: scale(0.86);
++    background-size: 6px 6px;
++  }
++  55% {
++    transform: scale(1.06);
++    background-size: 20px 20px;
++  }
++  100% {
++    transform: scale(1);
++    background-size: 18px 18px;
++  }
++}
++
+ :host(.tb-layout-picker-item) .text-content::after {
+   content: "";
+   display: block;
+-  width: 17px;
+-  height: 17px;
+-  border-radius: 999px;
++  width: 18px;
++  height: 18px;
++  border-radius: 50%;
++  border: none;
+   box-sizing: border-box;
+-  border: 1.5px solid light-dark(rgba(0, 0, 0, 0.34), rgba(255, 255, 255, 0.38));
+-  background: transparent;
++  background-color: light-dark(#d2d5df, #26262a);
++  box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+   transition:
+-    border-color 160ms cubic-bezier(0.2, 0, 0, 1),
+-    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1),
+-    background-color 160ms cubic-bezier(0.2, 0, 0, 1);
++    background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++    transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
++}
++
++:host(.tb-layout-picker-item:hover) .text-content::after {
++  background-color: light-dark(#c7cbd7, #303036);
+ }
+ 
+ :host(.tb-layout-picker-item[checked]) .text-content::after {
+-  border-color: light-dark(#1a1a1f, #a8b7ff);
+-  background: radial-gradient(
++  background-color: #4a94fb;
++  background-image: radial-gradient(
+     circle,
+-    light-dark(#1a1a1f, #a8b7ff) 0%,
+-    light-dark(#1a1a1f, #a8b7ff) 42%,
+-    transparent 48%
++    #ffffff 0%,
++    #ffffff 37%,
++    rgba(8, 35, 92, 0.28) 44%,
++    transparent 56%
+   );
++  background-position: center;
++  background-repeat: no-repeat;
++  background-size: 18px 18px;
++  box-shadow:
++    inset 0 1px 0 rgba(255, 255, 255, 0.16),
++    inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  :host(.tb-layout-picker-item[checked]) .text-content::after {
++    animation: tb-layout-radio-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
++  }
++}
++
++:host(.tb-layout-picker-item[checked]:hover) .text-content::after {
++  background-color: #589eff;
+ }
+--- a/browser/components/aboutwelcome/content/tasteful-welcome.css
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.css
+@@ -196,25 +196,65 @@
+   color: var(--tb-fg);
+ }
+ 
+-/* --- Shared Radio Indicator --- */
++/* --- Shared Radio Indicator (matches Tasteful Browser radio design) --- */
++@keyframes tb-welcome-radio-spring {
++  0% {
++    transform: scale(0.86);
++    background-size: 6px 6px;
++  }
++  55% {
++    transform: scale(1.06);
++    background-size: 20px 20px;
++  }
++  100% {
++    transform: scale(1);
++    background-size: 18px 18px;
++  }
++}
++
+ .tb-radio-dot {
+-  width: 15px;
+-  height: 15px;
+-  border-radius: 999px;
++  width: 18px;
++  height: 18px;
++  border-radius: 50%;
+   flex-shrink: 0;
+-  border: 1.5px solid var(--tb-border-hover);
+-  background: transparent;
+-  transition: border-color 140ms var(--tb-ease), background-color 140ms var(--tb-ease);
++  border: none;
++  background-color: light-dark(#d2d5df, #26262a);
++  box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
++  transition:
++    background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++    transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
++}
++
++button:hover .tb-radio-dot {
++  background-color: light-dark(#c7cbd7, #303036);
+ }
+ 
+ [aria-checked="true"] .tb-radio-dot {
+-  border-color: var(--tb-ring-strong);
+-  background: radial-gradient(
++  background-color: #4a94fb;
++  background-image: radial-gradient(
+     circle,
+-    var(--tb-ring-strong) 0%,
+-    var(--tb-ring-strong) 42%,
+-    transparent 48%
++    #ffffff 0%,
++    #ffffff 37%,
++    rgba(8, 35, 92, 0.28) 44%,
++    transparent 56%
+   );
++  background-position: center;
++  background-repeat: no-repeat;
++  background-size: 18px 18px;
++  box-shadow:
++    inset 0 1px 0 rgba(255, 255, 255, 0.16),
++    inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  [aria-checked="true"] .tb-radio-dot {
++    animation: tb-welcome-radio-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
++  }
++}
++
++button[aria-checked="true"]:hover .tb-radio-dot {
++  background-color: #589eff;
+ }
+ 
+ .tb-option-label-row {
+@@ -236,7 +276,7 @@
+ .tb-option-desc {
+   font-size: 12px;
+   color: var(--tb-fg-muted);
+-  padding-inline-start: 23px;
++  padding-inline-start: 26px;
+ }
+ 
+ /* --- Visual Preview Options (Theme & Layout) --- */
+--- a/browser/themes/shared/customizableui/panelUI-shared.css
++++ b/browser/themes/shared/customizableui/panelUI-shared.css
+@@ -2091,20 +2091,44 @@
+ 
+   > .radio-check {
+     appearance: none;
+-    width: var(--size-item-small);
+-    height: var(--size-item-small);
+-    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-    border: var(--border-width) solid rgba(110, 110, 110, 0.4);
+-    border-radius: var(--border-radius-circle);
++    -moz-default-appearance: none;
++    width: 18px;
++    height: 18px;
++    border: none;
++    border-radius: 50%;
+     margin: var(--space-xxsmall) var(--space-xsmall);
+-    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-    background-color: rgba(150, 150, 150, 0.2);
++    background-color: light-dark(#d2d5df, #26262a);
++    box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
++    transition:
++      background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++      transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
++  }
++
++  &:hover > .radio-check {
++    background-color: light-dark(#c7cbd7, #303036);
+   }
+ 
+   > .radio-check[selected] {
+-    background-color: light-dark(white, transparent);
+-    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-    border: 4px solid light-dark(#177ee6, #00ddff);
++    border: none;
++    background-color: #4a94fb;
++    background-image: radial-gradient(
++      circle,
++      #ffffff 0%,
++      #ffffff 37%,
++      rgba(8, 35, 92, 0.28) 44%,
++      transparent 56%
++    );
++    background-position: center;
++    background-repeat: no-repeat;
++    background-size: 18px 18px;
++    box-shadow:
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++  }
++
++  &:hover > .radio-check[selected] {
++    background-color: #589eff;
+   }
+ }
+ 
+--- a/toolkit/themes/shared/radio.css
++++ b/toolkit/themes/shared/radio.css
+@@ -54,24 +54,32 @@
+       inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ 
++  radio:not([disabled="true"]):hover > & {
++    background-color: light-dark(#c7cbd7, #303036);
++  }
++
++  radio:not([disabled="true"]):hover > &[selected="true"] {
++    background-color: #589eff;
++  }
++
+   radiogroup:focus-visible radio[focused] > & {
+     outline-style: auto;
+   }
+ 
+   @media (-moz-platform: windows) {
+-    width: 13px;
+-    height: 13px;
++    width: 18px;
++    height: 18px;
+   }
+ 
+   @media (-moz-platform: linux) {
+-    width: 1.3em;
+-    height: 1.3em;
++    width: 18px;
++    height: 18px;
+     margin: 2px;
+   }
+ 
+   @media (-moz-platform: macos) {
+-    width: 1.3em;
+-    height: 1.3em;
++    width: 18px;
++    height: 18px;
+     margin: 0 1px 1px;
+     /* vertical-align tells native theming where to snap to. However, this
+      * doesn't always work reliably because of bug 503833. */
+--- a/toolkit/themes/shared/menu.css
++++ b/toolkit/themes/shared/menu.css
+@@ -406,18 +406,64 @@
+ 
+ /* checkbox / radio rendering */
+ 
+-/* On linux, we use regular checkboxes and radio buttons */
++/* On linux, use Tasteful Browser custom checkboxes and radio buttons */
+ @media (-moz-platform: linux) {
+-  menuitem:is([type="checkbox"], [checked]) > .menu-icon {
++  menuitem:is([type="checkbox"], [checked]):not([type="radio"]) > .menu-icon {
+     visibility: inherit;
+-    appearance: auto;
+-    -moz-default-appearance: checkbox;
++    appearance: none;
++    -moz-default-appearance: none;
++    width: 16px;
++    height: 16px;
++    border: none;
++    border-radius: 5px;
++    corner-shape: squircle;
++    background-color: light-dark(#d2d5df, #26262a);
++    box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
++    content: "";
++  }
++
++  menuitem[type="checkbox"][checked="true"] > .menu-icon,
++  menuitem[checked="true"]:not([type="radio"]) > .menu-icon {
++    background-color: #4a94fb;
++    background-image: url("chrome://global/skin/icons/check.svg");
++    -moz-context-properties: fill;
++    fill: #ffffff;
++    background-position: center;
++    background-repeat: no-repeat;
++    background-size: 11px 11px;
++    box-shadow:
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ 
+   menuitem[type="radio"] > .menu-icon {
+     visibility: inherit;
+-    appearance: auto;
+-    -moz-default-appearance: radio;
++    appearance: none;
++    -moz-default-appearance: none;
++    width: 16px;
++    height: 16px;
++    border: none;
++    border-radius: 50%;
++    background-color: light-dark(#d2d5df, #26262a);
++    box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
++    content: "";
++  }
++
++  menuitem[type="radio"][checked="true"] > .menu-icon {
++    background-color: #4a94fb;
++    background-image: radial-gradient(
++      circle,
++      #ffffff 0%,
++      #ffffff 37%,
++      rgba(8, 35, 92, 0.28) 44%,
++      transparent 56%
++    );
++    background-position: center;
++    background-repeat: no-repeat;
++    background-size: 16px 16px;
++    box-shadow:
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ }
+ 
+--- a/toolkit/components/pdfjs/content/web/viewer.css
++++ b/toolkit/components/pdfjs/content/web/viewer.css
+@@ -509,9 +509,72 @@
+       align-self: flex-end;
+     }
+     input:is([type="checkbox"], [type="radio"]) {
+-      accent-color: var(--color-accent-primary, light-dark(#0060df, #0df));
+-      width: var(--checkbox-size, 16px);
+-      height: var(--checkbox-size, 16px);
++      appearance: none;
++      width: 18px;
++      height: 18px;
++      min-width: 18px;
++      min-height: 18px;
++      border: none;
++      background-color: light-dark(#d2d5df, #26262a);
++      box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
++      cursor: pointer;
++      transition:
++        background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++        box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++        transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
++
++      &:hover:not(:disabled) {
++        background-color: light-dark(#c7cbd7, #303036);
++      }
++
++      &:active:not(:disabled) {
++        transform: scale(0.88);
++      }
++    }
++
++    input[type="checkbox"] {
++      border-radius: 5px;
++      corner-shape: squircle;
++
++      &:checked {
++        background-color: #4a94fb;
++        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5 6.5 11.5 12.5 5'/%3E%3C/svg%3E");
++        background-position: center;
++        background-repeat: no-repeat;
++        background-size: 13px 13px;
++        box-shadow:
++          inset 0 1px 0 rgba(255, 255, 255, 0.16),
++          inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++
++        &:hover:not(:disabled) {
++          background-color: #589eff;
++        }
++      }
++    }
++
++    input[type="radio"] {
++      border-radius: 50%;
++
++      &:checked {
++        background-color: #4a94fb;
++        background-image: radial-gradient(
++          circle,
++          #ffffff 0%,
++          #ffffff 37%,
++          rgba(8, 35, 92, 0.28) 44%,
++          transparent 56%
++        );
++        background-position: center;
++        background-repeat: no-repeat;
++        background-size: 18px 18px;
++        box-shadow:
++          inset 0 1px 0 rgba(255, 255, 255, 0.16),
++          inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++
++        &:hover:not(:disabled) {
++          background-color: #589eff;
++        }
++      }
+     }
+ 
+     .radio {
+--- a/browser/components/extensions/extension.css
++++ b/browser/components/extensions/extension.css
+@@ -152,55 +152,66 @@
+   /* Radio Buttons */
+   .browser-style > input[type="radio"] {
+     appearance: none;
+-    background-color: #fff;
++    background-color: light-dark(#d2d5df, #26262a);
+     background-position: center;
+-    border: 1px solid #b1b1b1;
++    background-repeat: no-repeat;
++    border: none;
+     border-radius: 50%;
++    box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+     content: "";
+     display: inline-block;
+-    height: 16px;
++    height: 18px;
+     margin-inline-end: 6px;
+     vertical-align: text-top;
+-    width: 16px;
++    width: 18px;
++    transition:
++      background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++      transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+   }
+ 
+   .browser-style > input[type="radio"]:hover,
+   .browser-style.hover > input[type="radio"]:not(:active) {
+-    background-color: #fbfbfb;
+-    border-color: #b1b1b1;
++    background-color: light-dark(#c7cbd7, #303036);
+   }
+ 
+   .browser-style > input[type="radio"]:hover:active,
+   .browser-style.pressed > input[type="radio"]:not(:active) {
+-    background-color: #ebebeb;
+-    border-color: #858585;
++    transform: scale(0.88);
+   }
+ 
+   .browser-style > input[type="radio"]:checked {
+-    background-color: #0996f8;
+-    background-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij4KICA8Y2lyY2xlIGN4PSI4IiBjeT0iOCIgcj0iNCIgZmlsbD0iI2ZmZiIgLz4KPC9zdmc+Cg==);
+-    border-color: #0670cc;
++    background-color: #4a94fb;
++    background-image: radial-gradient(
++      circle,
++      #ffffff 0%,
++      #ffffff 37%,
++      rgba(8, 35, 92, 0.28) 44%,
++      transparent 56%
++    );
++    background-size: 18px 18px;
++    box-shadow:
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ 
+   .browser-style > input[type="radio"]:checked:hover,
+   .browser-style.hover > input[type="radio"]:checked:not(:active) {
+-    background-color: #0670cc;
+-    border-color: #005bab;
++    background-color: #589eff;
+   }
+ 
+   .browser-style > input[type="radio"]:checked:hover:active,
+   .browser-style.pressed > input[type="radio"]:checked:not(:active) {
+-    background-color: #005bab;
+-    border-color: #004480;
++    background-color: #3d85ee;
+   }
+ 
+   .browser-style.focused > input[type="radio"] {
+-    border-color: #0996f8;
+-    box-shadow: 0 0 0 2px rgba(97, 181, 255, 0.75);
++    outline: 2px solid #4a94fb;
++    outline-offset: 2px;
+   }
+ 
+   .browser-style.focused > input[type="radio"]:checked {
+-    border-color: #fff;
++    outline-color: #4a94fb;
+   }
+ 
+   /* Checkboxes */
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -1072,10 +1072,10 @@
+ /** SRD Enhanced Tracking Protection START **/
+ #etpBannerEl {
+   border-radius: var(--border-radius-large);
++  corner-shape: squircle;
+   background-clip: content-box;
+-  background-image:
+-    url("chrome://browser/content/preferences/etp-advanced-banner.svg"),
+-    radial-gradient(151.822% 149.985% at 50% -42.53%, rgba(174, 73, 236, 1), rgba(33, 3, 64, 1));
++  background-color: light-dark(#ededf1, #141417);
++  background-image: url("chrome://browser/content/preferences/etp-advanced-banner.svg");
+   background-repeat: no-repeat;
+   background-position: center;
+   height: 128px;
