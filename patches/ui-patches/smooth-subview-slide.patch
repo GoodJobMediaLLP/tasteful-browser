@@ -1,0 +1,183 @@
+Tasteful Browser: High-FPS GPU-only PanelMultiView submenu slide and CSP-safe checkbox/radio markers
+---
+--- a/browser/themes/shared/customizableui/panelUI-shared.css
++++ b/browser/themes/shared/customizableui/panelUI-shared.css
+@@ -6,7 +6,7 @@
+ @import url("chrome://global/content/elements/moz-promo.tokens.css");
+ 
+ :root {
+-  --panelui-subview-transition-duration: 150ms;
++  --panelui-subview-transition-duration: 180ms;
+ 
+   --panel-banner-item-color: var(--button-text-color);
+   --panel-banner-item-background-color: var(--button-background-color);
+@@ -201,11 +201,11 @@
+   min-height: 0;
+   max-height: 100%;
+ 
++  /* Avoid per-frame height reflow & GTK/Wayland popup surface resizing during
++     subview slides so the GPU-composited translateX slide runs at full native FPS. */
+   &[panelopen] {
+-    transition-property: height;
+-    transition-timing-function: var(--animation-easing-function);
+-    transition-duration: var(--panelui-subview-transition-duration);
+-    will-change: height;
++    transition-property: none;
++    will-change: auto;
+   }
+ 
+   &.offscreen {
+@@ -215,7 +215,8 @@
+ 
+ .panel-viewstack {
+   overflow: visible;
+-  transition: height var(--panelui-subview-transition-duration);
++  transition-timing-function: cubic-bezier(0.2, 0.9, 0.2, 1) !important;
++  backface-visibility: hidden;
+ }
+ 
+ .panel-subview-body {
+--- a/toolkit/content/widgets/moz-input-common.css
++++ b/toolkit/content/widgets/moz-input-common.css
+@@ -137,15 +137,15 @@
+   @keyframes tb-check-spring {
+     0% {
+       transform: scale(0.86);
+-      background-size: 6px 6px;
++      background-size: 4px 4px;
+     }
+     55% {
+       transform: scale(1.06);
+-      background-size: 18px 18px;
++      background-size: 14px 14px;
+     }
+     100% {
+       transform: scale(1);
+-      background-size: 16px 16px;
++      background-size: 12px 12px;
+     }
+   }
+ 
+@@ -206,10 +206,12 @@
+ 
+       &:checked {
+         background-color: #4a94fb;
+-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
++        background-image: url("chrome://global/skin/icons/check.svg");
++        -moz-context-properties: fill;
++        fill: #ffffff;
+         background-position: center;
+         background-repeat: no-repeat;
+-        background-size: 16px 16px;
++        background-size: 12px 12px;
+         box-shadow:
+           inset 0 1px 0 rgba(255, 255, 255, 0.16),
+           inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+@@ -225,10 +227,10 @@
+ 
+       &:indeterminate {
+         background-color: #4a94fb;
+-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
++        background-image: linear-gradient(#ffffff, #ffffff);
+         background-position: center;
+         background-repeat: no-repeat;
+-        background-size: 16px 16px;
++        background-size: 10px 2px;
+         box-shadow:
+           inset 0 1px 0 rgba(255, 255, 255, 0.16),
+           inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+@@ -244,7 +246,7 @@
+ 
+       &:checked {
+         background-color: #4a94fb;
+-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='0.9' flood-color='%2308235c' flood-opacity='0.3'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E");
++        background-image: radial-gradient(circle, #ffffff 0%, #ffffff 37%, rgba(8, 35, 92, 0.28) 44%, transparent 56%);
+         background-position: center;
+         background-repeat: no-repeat;
+         background-size: 18px 18px;
+--- a/toolkit/themes/shared/checkbox.css
++++ b/toolkit/themes/shared/checkbox.css
+@@ -56,10 +56,12 @@
+ 
+   &:not([native])[checked="true"] {
+     background-color: #4a94fb;
+-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
++    background-image: url("chrome://global/skin/icons/check.svg");
++    -moz-context-properties: fill;
++    fill: #ffffff;
+     background-position: center;
+     background-repeat: no-repeat;
+-    background-size: 16px 16px;
++    background-size: 12px 12px;
+     box-shadow:
+       inset 0 1px 0 rgba(255, 255, 255, 0.16),
+       inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1304,15 +1304,15 @@
+ @keyframes tb-check-spring {
+   0% {
+     transform: scale(0.86);
+-    background-size: 6px 6px;
++    background-size: 4px 4px;
+   }
+   55% {
+     transform: scale(1.06);
+-    background-size: 18px 18px;
++    background-size: 14px 14px;
+   }
+   100% {
+     transform: scale(1);
+-    background-size: 16px 16px;
++    background-size: 12px 12px;
+   }
+ }
+ 
+@@ -1368,10 +1368,12 @@
+   xul|*.checkbox-check[checked="true"]:not([native]),
+   html|input[type="checkbox"]:checked {
+     background-color: #4a94fb !important;
+-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
++    background-image: url("chrome://global/skin/icons/check.svg") !important;
++    -moz-context-properties: fill;
++    fill: #ffffff;
+     background-position: center !important;
+     background-repeat: no-repeat !important;
+-    background-size: 16px 16px !important;
++    background-size: 12px 12px !important;
+     box-shadow:
+       inset 0 1px 0 rgba(255, 255, 255, 0.16),
+       inset 0 -1px 1.5px rgba(10, 55, 140, 0.14) !important;
+@@ -1379,10 +1381,10 @@
+ 
+   html|input[type="checkbox"]:indeterminate {
+     background-color: #4a94fb !important;
+-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") !important;
++    background-image: linear-gradient(#ffffff, #ffffff) !important;
+     background-position: center !important;
+     background-repeat: no-repeat !important;
+-    background-size: 16px 16px !important;
++    background-size: 10px 2px !important;
+     box-shadow:
+       inset 0 1px 0 rgba(255, 255, 255, 0.16),
+       inset 0 -1px 1.5px rgba(10, 55, 140, 0.14) !important;
+@@ -1396,7 +1398,7 @@
+   xul|*.radio-check[selected="true"]:not([native]),
+   html|input[type="radio"]:checked {
+     background-color: #4a94fb !important;
+-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='0.9' flood-color='%2308235c' flood-opacity='0.3'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E") !important;
++    background-image: radial-gradient(circle, #ffffff 0%, #ffffff 37%, rgba(8, 35, 92, 0.28) 44%, transparent 56%) !important;
+     background-position: center !important;
+     background-repeat: no-repeat !important;
+     background-size: 18px 18px !important;
+--- a/toolkit/themes/shared/radio.css
++++ b/toolkit/themes/shared/radio.css
+@@ -45,7 +45,7 @@
+ 
+   &[selected="true"] {
+     background-color: #4a94fb;
+-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='0.9' flood-color='%2308235c' flood-opacity='0.3'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E");
++    background-image: radial-gradient(circle, #ffffff 0%, #ffffff 37%, rgba(8, 35, 92, 0.28) 44%, transparent 56%);
+     background-position: center;
+     background-repeat: no-repeat;
+     background-size: 18px 18px;

@@ -1,0 +1,20 @@
+Tasteful Browser: Hide tab separator on the left side of the active/hovered tab and remove stray left tabstrip border
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1893,8 +1893,13 @@
+   position: relative;
+ }
+ 
+-/* Quiet vertical tab divider between inactive tabs (hides next to active/hovered tab) */
+-.tabbrowser-tab:not([selected], :hover, [beforeselected-visible], [beforehovered], :last-of-type)::after {
++/* Remove Firefox's stray left-edge border before the first tab */
++#tabbrowser-tabs[orient="horizontal"]::before {
++  display: none !important;
++}
++
++/* Quiet vertical tab divider between inactive tabs only (hidden next to active or hovered tab) */
++.tabbrowser-tab:not([selected], :hover, :last-of-type):not(:has(+ .tabbrowser-tab:is([selected], :hover)))::after {
+   content: "";
+   display: block;
+   position: absolute;
