@@ -133,7 +133,17 @@ pane-ai-control-title = AI control
   .title = AI control
 preferences-ai-control-header =
     .heading = AI control
-    .description = Let external AI agents control pages in { -brand-short-name } over localhost.
+    .description = Let external AI agents control pages in { -brand-short-name } over localhost, or keep AI features completely off.
+
+ai-master-toggle =
+    .label = Enable AI control
+    .description = Turns on the top-bar AI control icon and local MCP, WebDriver BiDi, and Marionette agent connections. Turning this off disconnects any active AI agent and hides all AI UI.
+
+ai-master-disabled-notice =
+    .message = AI control is disabled. The top-bar AI button and local agent connections are hidden and turned off. Flip the switch above anytime if you change your mind.
+
+ai-control-agents-heading =
+    .label = Local agent session & toolbar
 
 ai-control-status-stopped =
     .message = AI control is off.

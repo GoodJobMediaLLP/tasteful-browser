@@ -1,0 +1,927 @@
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -2364,6 +2364,7 @@
+ pref("sidebar.installed.extensions", "");
+ pref("sidebar.verticalTabs", false);
+ pref("tasteful.browser.layout", "classic");
++pref("tasteful.ai.enabled", false);
+ pref("sidebar.verticalTabs.dragToPinPromo.dismissed", false);
+ // One value per behavior, none shared across tab orientations. Vertical tabs:
+ // "always-show", "expand-on-hover", "hide-sidebar". Horizontal tabs:
+--- a/browser/components/remotecontrol/moz.build
++++ b/browser/components/remotecontrol/moz.build
+@@ -9,6 +9,7 @@
+     "RemoteControlPanel.sys.mjs",
+     "RemoteControlServers.sys.mjs",
+     "RemoteControlTabManager.sys.mjs",
++    "TastefulAI.sys.mjs",
+ ]
+ 
+ with Files("**"):
+--- a/browser/components/aboutwelcome/actors/AboutWelcomeParent.sys.mjs
++++ b/browser/components/aboutwelcome/actors/AboutWelcomeParent.sys.mjs
+@@ -26,6 +26,8 @@
+   ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
+   SpecialMessageActions:
+     "resource://messaging-system/lib/SpecialMessageActions.sys.mjs",
++  TastefulAI:
++    "moz-src:///browser/components/remotecontrol/TastefulAI.sys.mjs",
+   setTimeout: "resource://gre/modules/Timer.sys.mjs",
+   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+ });
+@@ -481,6 +483,7 @@
+           "classic"
+         );
+         const layout = TB_VALID_LAYOUTS.has(rawLayout) ? rawLayout : "classic";
++        const aiEnabled = lazy.TastefulAI.isEnabled;
+         const activeAddons = await lazy.AddonManager.getActiveAddons();
+         const installedAddonIds = activeAddons.addons.map(a => a.id);
+ 
+@@ -491,6 +494,7 @@
+           theme,
+           clock24h,
+           layout,
++          aiEnabled,
+           installedAddonIds,
+         };
+       }
+@@ -561,6 +565,12 @@
+         }
+         return { ok: true, layout: next };
+       }
++      case "TBWelcome:SET_AI_MODE": {
++        const aiEnabled = await lazy.TastefulAI.setEnabled(
++          Boolean(data?.enabled)
++        );
++        return { ok: true, aiEnabled };
++      }
+       case "TBWelcome:INSTALL_ADDON": {
+         const { guid, slug } = data || {};
+         if (!slug) {
+--- a/browser/components/aboutwelcome/content/tasteful-welcome.js
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.js
+@@ -8,6 +8,7 @@
+   const STEPS = [
+     { id: "appearance", label: "Appearance" },
+     { id: "layout", label: "Layout" },
++    { id: "ai", label: "AI" },
+     { id: "search", label: "Search & History" },
+     { id: "extensions", label: "Extensions" },
+     { id: "done", label: "Ready" },
+@@ -230,6 +231,14 @@
+       '<circle cx="8.5" cy="15.5" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11.5 12.5L20 4m-3 3l2.5 2.5M14.5 9.5L17 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+     package:
+       '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
++    aiOff:
++      '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.64 5.64l12.72 12.72" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
++    aiOn:
++      '<path d="M12 3l2.1 6.4L20.5 11.5l-6.4 2.1L12 20l-2.1-6.4L3.5 11.5l6.4-2.1L12 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M19 3v3m-1.5-1.5h3M5 17v2.5M3.75 18.25h2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
++    bulletCheck:
++      '<path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
++    bulletMinus:
++      '<path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+   };
+ 
+   function makeSvg(name, size = 18) {
+@@ -280,6 +289,7 @@
+     theme: "system",
+     clock24h: false,
+     layout: "classic",
++    aiEnabled: false,
+     clearHistoryOnExit: false,
+     defaultEngineName: "",
+     engines: [],
+@@ -378,6 +388,22 @@
+     }
+   }
+ 
++  async function selectAiMode(enabled) {
++    const next = Boolean(enabled);
++    state.aiEnabled = next;
++    render();
++    const res = await callParent("SET_AI_MODE", { enabled: next });
++    if (res?.ok) {
++      state.aiEnabled = Boolean(res.aiEnabled);
++      showToast(
++        state.aiEnabled
++          ? "AI Control enabled for local MCP & browser agents"
++          : "AI Control disabled — browser is AI-free"
++      );
++      render();
++    }
++  }
++
+   async function selectSearchEngine(engine) {
+     state.defaultEngineName = engine.name;
+     render();
+@@ -568,7 +594,7 @@
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Set your theme, browser layout, default search, history rules, and favorite extensions in under a minute."
++          "Set your theme, browser layout, AI preference, default search, history rules, and favorite extensions in under a minute."
+         )
+       ),
+       el(
+@@ -809,6 +835,122 @@
+     );
+   }
+ 
++  function renderAiStep() {
++    const aiChoices = [
++      {
++        enabled: false,
++        eyebrow: "Zero AI · Pure Browser",
++        title: "I hate AI",
++        tagline:
++          "Turn off all AI integrations and keep Tasteful Browser completely AI-free.",
++        icon: "aiOff",
++        bulletIcon: "bulletMinus",
++        points: [
++          "Hides the top-bar AI Control icon and dropdown",
++          "Disables local MCP, WebDriver BiDi & Marionette agent connections",
++          "Keeps all built-in browser AI permanently blocked",
++        ],
++        footnote:
++          "Changed your mind later? Turn it on anytime in Settings → AI control.",
++      },
++      {
++        enabled: true,
++        eyebrow: "Local Control · Agents Ready",
++        title: "I love AI",
++        tagline:
++          "Enable local AI agent control for coding harnesses, MCP servers, and browser automation.",
++        icon: "aiOn",
++        bulletIcon: "bulletCheck",
++        points: [
++          "Shows the top-bar AI Control icon for one-click agent connections",
++          "Enables local MCP, WebDriver BiDi & Marionette debugging",
++          "Groups AI-controlled tabs automatically with safety prompts & banners",
++        ],
++        footnote:
++          "Configure ports, prompts, and autostart anytime in Settings → AI control.",
++      },
++    ];
++
++    return el(
++      "section",
++      { class: "tb-stage" },
++      el(
++        "div",
++        { class: "tb-hero" },
++        el("h1", { class: "tb-title" }, "How do you feel about AI?"),
++        el(
++          "p",
++          { class: "tb-subtitle" },
++          "Tasteful Browser is built for both crowds. Pick your side — it applies live with no restart, and you can switch anytime in Settings → AI control."
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-section" },
++        el(
++          "div",
++          { class: "tb-section-head" },
++          el("h2", { class: "tb-section-title" }, "AI Preference"),
++          el(
++            "span",
++            { class: "tb-section-hint" },
++            state.aiEnabled
++              ? "Active: Local AI Control enabled"
++              : "Active: AI-free mode"
++          )
++        ),
++        el(
++          "div",
++          {
++            class: "tb-ai-grid",
++            role: "radiogroup",
++            "aria-label": "AI preference",
++          },
++          aiChoices.map(choice => {
++            const selected = state.aiEnabled === choice.enabled;
++            return el(
++              "button",
++              {
++                type: "button",
++                role: "radio",
++                class: "tb-option-card tb-ai-card",
++                "aria-checked": String(selected),
++                "aria-pressed": String(selected),
++                onClick: () => selectAiMode(choice.enabled),
++              },
++              el(
++                "div",
++                { class: "tb-ai-card-head" },
++                el("span", { class: "tb-ai-icon" }, makeSvg(choice.icon, 22)),
++                el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++              ),
++              el(
++                "div",
++                { class: "tb-ai-copy" },
++                el("div", { class: "tb-ai-eyebrow" }, choice.eyebrow),
++                el("div", { class: "tb-ai-title" }, choice.title),
++                el("div", { class: "tb-ai-tagline" }, choice.tagline)
++              ),
++              el(
++                "ul",
++                { class: "tb-ai-list" },
++                choice.points.map(pt =>
++                  el(
++                    "li",
++                    { class: "tb-ai-list-item" },
++                    el("span", { class: "tb-ai-bullet" }, makeSvg(choice.bulletIcon, 13)),
++                    el("span", {}, pt)
++                  )
++                )
++              ),
++              el("div", { class: "tb-ai-footnote" }, choice.footnote)
++            );
++          })
++        )
++      )
++    );
++  }
++
+   function renderSearchHistoryStep() {
+     const engines = buildSearchOptions();
+     return el(
+@@ -1113,6 +1255,11 @@
+         stepIdx: 1,
+       },
+       {
++        label: "AI Control",
++        value: state.aiEnabled ? "Enabled (Love AI)" : "Disabled (AI-free)",
++        stepIdx: 2,
++      },
++      {
+         label: "New Tab Clock",
+         value: state.clock24h ? "24-hour clock" : "12-hour (AM / PM)",
+         stepIdx: 0,
+@@ -1120,14 +1267,14 @@
+       {
+         label: "Default Search",
+         value: state.defaultEngineName || "Default",
+-        stepIdx: 2,
++        stepIdx: 3,
+       },
+       {
+         label: "Browsing History",
+         value: state.clearHistoryOnExit
+           ? "Clear history on exit"
+           : "Keep browsing history",
+-        stepIdx: 2,
++        stepIdx: 3,
+       },
+     ];
+ 
+@@ -1193,7 +1340,7 @@
+             type: "button",
+             class: "tb-summary-edit",
+             onClick: () => {
+-              state.step = 3;
++              state.step = 4;
+               render();
+             },
+           },
+@@ -1265,8 +1412,10 @@
+     } else if (state.step === 1) {
+       root.appendChild(renderLayoutStep());
+     } else if (state.step === 2) {
+-      root.appendChild(renderSearchHistoryStep());
++      root.appendChild(renderAiStep());
+     } else if (state.step === 3) {
++      root.appendChild(renderSearchHistoryStep());
++    } else if (state.step === 4) {
+       root.appendChild(renderExtensionsStep());
+     } else {
+       root.appendChild(renderDoneStep());
+@@ -1300,6 +1449,7 @@
+         state.theme = data.theme || "system";
+         state.clock24h = Boolean(data.clock24h);
+         state.layout = data.layout || "classic";
++        state.aiEnabled = Boolean(data.aiEnabled);
+         state.installedIds = new Set(data.installedAddonIds || []);
+         render();
+       }
+--- a/browser/components/aboutwelcome/content/tasteful-welcome.css
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.css
+@@ -73,7 +73,7 @@
+ 
+ /* --- Main Shell --- */
+ .tb-shell {
+-  max-width: 920px;
++  max-width: 960px;
+   min-height: 100vh;
+   margin: 0 auto;
+   padding: 20px 28px 24px;
+@@ -1048,9 +1048,114 @@
+   transform: scale(1.04);
+ }
+ 
++/* --- AI Preference Step --- */
++.tb-ai-grid {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 14px;
++}
++
++.tb-ai-card {
++  padding: 20px;
++  gap: 16px;
++  justify-content: space-between;
++}
++
++.tb-ai-card-head {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++}
++
++.tb-ai-icon {
++  width: 42px;
++  height: 42px;
++  border-radius: 12px;
++  corner-shape: squircle;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  background: var(--tb-surface-elevated);
++  color: var(--tb-fg);
++  transition: background-color 160ms var(--tb-ease), color 160ms var(--tb-ease);
++}
++
++.tb-ai-card[aria-pressed="true"] .tb-ai-icon {
++  background: var(--tb-surface-active);
++  color: var(--tb-surface-active-fg);
++}
++
++.tb-ai-copy {
++  display: flex;
++  flex-direction: column;
++  gap: 5px;
++}
++
++.tb-ai-eyebrow {
++  font-size: 11px;
++  font-weight: 600;
++  letter-spacing: 0.06em;
++  text-transform: uppercase;
++  color: var(--tb-fg-subtle);
++}
++
++.tb-ai-title {
++  font-size: 22px;
++  font-weight: 350;
++  letter-spacing: -0.025em;
++  line-height: 1.15;
++  color: var(--tb-fg);
++}
++
++.tb-ai-tagline {
++  font-size: 13px;
++  line-height: 1.48;
++  color: var(--tb-fg-muted);
++}
++
++.tb-ai-list {
++  list-style: none;
++  margin: 0;
++  padding: 12px 0 0;
++  border-top: 1px solid var(--tb-divider);
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.tb-ai-list-item {
++  display: flex;
++  align-items: flex-start;
++  gap: 8px;
++  font-size: 12.5px;
++  line-height: 1.4;
++  color: var(--tb-fg);
++}
++
++.tb-ai-bullet {
++  flex-shrink: 0;
++  margin-top: 2px;
++  color: var(--tb-fg-muted);
++  display: inline-flex;
++}
++
++.tb-ai-card[aria-pressed="true"] .tb-ai-bullet {
++  color: var(--tb-fg);
++}
++
++.tb-ai-footnote {
++  font-size: 11.5px;
++  line-height: 1.4;
++  color: var(--tb-fg-subtle);
++  padding-top: 10px;
++  border-top: 1px solid var(--tb-divider);
++}
++
+ @media (max-width: 740px) {
+   .tb-theme-grid,
+   .tb-layout-grid,
++  .tb-ai-grid,
+   .tb-search-grid,
+   .tb-ext-grid,
+   .tb-summary-grid,
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -286,6 +286,7 @@
+     l10nId: "preferences-ai-control-header",
+     iconSrc: "chrome://browser/skin/remote-control.svg",
+     groupIds: [
++      "aiMasterControl",
+       "aiControlOverview",
+       "aiControlSafety",
+       "aiControlProtocols",
+--- a/browser/components/preferences/config/aiControl.mjs
++++ b/browser/components/preferences/config/aiControl.mjs
+@@ -9,10 +9,13 @@
+ ChromeUtils.defineESModuleGetters(lazy, {
+   RemoteControlServers:
+     "moz-src:///browser/components/remotecontrol/RemoteControlServers.sys.mjs",
++  TastefulAI:
++    "moz-src:///browser/components/remotecontrol/TastefulAI.sys.mjs",
+   setTimeout: "resource://gre/modules/Timer.sys.mjs",
+   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+ });
+ 
++const PREF_TASTEFUL_AI_ENABLED = "tasteful.ai.enabled";
+ const PREF_DYNAMIC_START_ENABLED = "remote.experimental.dynamicstart.enabled";
+ const PREF_AUTOSTART = "remote.experimental.dynamicstart.autostart";
+ const PREF_TOOLBAR_BUTTON = "remote.experimental.dynamicstart.toolbarButton";
+@@ -25,6 +28,7 @@
+ const PREF_MARIONETTE_PORT = "marionette.port";
+ 
+ Preferences.addAll([
++  { id: PREF_TASTEFUL_AI_ENABLED, type: "bool" },
+   { id: PREF_DYNAMIC_START_ENABLED, type: "bool" },
+   { id: PREF_AUTOSTART, type: "bool" },
+   { id: PREF_TOOLBAR_BUTTON, type: "bool" },
+@@ -68,10 +72,8 @@
+       };
+     },
+     getControlConfig(config) {
+-      return {
+-        ...config,
+-        l10nId: copied ? "ai-control-copied-button" : defaultL10nId,
+-      };
++      config.l10nId = copied ? "ai-control-copied-button" : defaultL10nId;
++      return config;
+     },
+     onUserClick() {
+       try {
+@@ -93,24 +95,101 @@
+   });
+ }
+ 
+-Preferences.addSetting({ id: "aiControlSessionBox" });
++const isMasterAiEnabled = ({ tastefulAiEnabled }) =>
++  Boolean(tastefulAiEnabled.value);
++
++Preferences.addSetting({ id: "tastefulAiMasterBox" });
++
++Preferences.addSetting({
++  id: "tastefulAiEnabled",
++  pref: PREF_TASTEFUL_AI_ENABLED,
++  onUserChange(val) {
++    lazy.TastefulAI.setEnabled(Boolean(val)).catch(e => {
++      console.error("Failed to toggle Tasteful AI mode:", e);
++    });
++  },
++});
++
++Preferences.addSetting({
++  id: "tastefulAiDisabledNotice",
++  deps: ["tastefulAiEnabled"],
++  visible: ({ tastefulAiEnabled }) => !tastefulAiEnabled.value,
++});
++
++Preferences.addSetting({
++  id: "aiControlFeatureEnabled",
++  pref: PREF_DYNAMIC_START_ENABLED,
++  deps: ["tastefulAiEnabled"],
++  visible: isMasterAiEnabled,
++  onUserChange(val) {
++    if (!val && lazy.RemoteControlServers.runningDynamically) {
++      lazy.RemoteControlServers.stop().catch(e => {
++        console.error("Failed to stop AI Control servers:", e);
++      });
++    }
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlBiDiPort",
++  pref: PREF_BIDI_PORT,
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++  get(val) {
++    return String(val ?? 9222);
++  },
++  set(val) {
++    const parsed = Number.parseInt(val, 10);
++    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 65535) {
++      return 9222;
++    }
++    return parsed;
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlMarionettePort",
++  pref: PREF_MARIONETTE_PORT,
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++  get(val) {
++    return String(val ?? 2828);
++  },
++  set(val) {
++    const parsed = Number.parseInt(val, 10);
++    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 65535) {
++      return 2828;
++    }
++    return parsed;
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlSessionBox",
++  deps: ["tastefulAiEnabled"],
++  visible: isMasterAiEnabled,
++});
+ 
+ Preferences.addSetting({
+   id: "aiControlStatusBar",
+-  deps: ["aiControlFeatureEnabled", "aiControlBiDiPort", "aiControlMarionettePort"],
++  deps: [
++    "tastefulAiEnabled",
++    "aiControlFeatureEnabled",
++    "aiControlBiDiPort",
++    "aiControlMarionettePort",
++  ],
++  visible: isMasterAiEnabled,
+   setup: subscribeToServerState,
+   getControlConfig(config) {
++    config.controlAttrs = config.controlAttrs || {};
+     const lastError = lazy.RemoteControlServers.lastError;
+     if (lastError) {
+-      return {
+-        ...config,
+-        l10nId: "ai-control-status-error",
+-        l10nArgs: { error: lastError },
+-        controlAttrs: {
+-          ...config.controlAttrs,
+-          type: "error",
+-        },
+-      };
++      config.l10nId = "ai-control-status-error";
++      config.l10nArgs = { error: lastError };
++      config.controlAttrs.type = "error";
++      return config;
+     }
+ 
+     const isRunning = lazy.RemoteControlServers.runningDynamically;
+@@ -118,43 +197,29 @@
+       isRunning && lazy.RemoteControlServers.hasActiveSession;
+ 
+     if (isConnected) {
+-      return {
+-        ...config,
+-        l10nId: "ai-control-status-connected",
+-        l10nArgs: {
+-          bidiPort: lazy.RemoteControlServers.bidiPort,
+-          marionettePort: lazy.RemoteControlServers.marionettePort,
+-        },
+-        controlAttrs: {
+-          ...config.controlAttrs,
+-          type: "warning",
+-        },
++      config.l10nId = "ai-control-status-connected";
++      config.l10nArgs = {
++        bidiPort: lazy.RemoteControlServers.bidiPort,
++        marionettePort: lazy.RemoteControlServers.marionettePort,
+       };
++      config.controlAttrs.type = "warning";
++      return config;
+     }
+ 
+     if (isRunning) {
+-      return {
+-        ...config,
+-        l10nId: "ai-control-status-running",
+-        l10nArgs: {
+-          bidiPort: lazy.RemoteControlServers.bidiPort,
+-          marionettePort: lazy.RemoteControlServers.marionettePort,
+-        },
+-        controlAttrs: {
+-          ...config.controlAttrs,
+-          type: "success",
+-        },
++      config.l10nId = "ai-control-status-running";
++      config.l10nArgs = {
++        bidiPort: lazy.RemoteControlServers.bidiPort,
++        marionettePort: lazy.RemoteControlServers.marionettePort,
+       };
++      config.controlAttrs.type = "success";
++      return config;
+     }
+ 
+-    return {
+-      ...config,
+-      l10nId: "ai-control-status-stopped",
+-      controlAttrs: {
+-        ...config.controlAttrs,
+-        type: "info",
+-      },
+-    };
++    config.l10nId = "ai-control-status-stopped";
++    delete config.l10nArgs;
++    config.controlAttrs.type = "info";
++    return config;
+   },
+ });
+ 
+@@ -166,7 +231,7 @@
+     return lazy.RemoteControlServers.runningDynamically;
+   },
+   disabled({ aiControlFeatureEnabled }) {
+-    return gTogglingServers || !aiControlFeatureEnabled.value;
++    return gTogglingServers || !aiControlFeatureEnabled?.value;
+   },
+   set(pressed, _deps, setting) {
+     if (gTogglingServers) {
+@@ -191,95 +256,59 @@
+ });
+ 
+ Preferences.addSetting({
+-  id: "aiControlFeatureEnabled",
+-  pref: PREF_DYNAMIC_START_ENABLED,
+-  onUserChange(val) {
+-    if (!val && lazy.RemoteControlServers.runningDynamically) {
+-      lazy.RemoteControlServers.stop().catch(e => {
+-        console.error("Failed to stop AI Control servers:", e);
+-      });
+-    }
+-  },
+-});
+-
+-Preferences.addSetting({
+   id: "aiControlAutostart",
+   pref: PREF_AUTOSTART,
+-  deps: ["aiControlFeatureEnabled"],
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
+   disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+ });
+ 
+ Preferences.addSetting({
+   id: "aiControlToolbarButton",
+   pref: PREF_TOOLBAR_BUTTON,
+-  deps: ["aiControlFeatureEnabled"],
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
+   disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+ });
+ 
+ Preferences.addSetting({
+   id: "aiControlPrompt",
+   pref: PREF_PROMPT_ENABLED,
+-  deps: ["aiControlFeatureEnabled"],
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
+   disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+ });
+ 
+ Preferences.addSetting({
+   id: "aiControlBanner",
+   pref: PREF_BANNER_ENABLED,
+-  deps: ["aiControlFeatureEnabled"],
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
+   disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+ });
+ 
+ Preferences.addSetting({
+   id: "aiControlConnectionBanner",
+   pref: PREF_CONNECTION_BANNER_ENABLED,
+-  deps: ["aiControlFeatureEnabled"],
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
+   disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+ });
+ 
+ Preferences.addSetting({
+   id: "aiControlExperimentalBiDi",
+   pref: PREF_EXPERIMENTAL_BIDI,
+-  deps: ["aiControlFeatureEnabled"],
+-  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+-});
+-
+-Preferences.addSetting({
+-  id: "aiControlBiDiPort",
+-  pref: PREF_BIDI_PORT,
+-  deps: ["aiControlFeatureEnabled"],
++  deps: ["tastefulAiEnabled", "aiControlFeatureEnabled"],
++  visible: isMasterAiEnabled,
+   disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+-  get(val) {
+-    return String(val ?? 9222);
+-  },
+-  set(val) {
+-    const parsed = Number.parseInt(val, 10);
+-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 65535) {
+-      return 9222;
+-    }
+-    return parsed;
+-  },
+ });
+ 
+ Preferences.addSetting({
+-  id: "aiControlMarionettePort",
+-  pref: PREF_MARIONETTE_PORT,
+-  deps: ["aiControlFeatureEnabled"],
+-  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
+-  get(val) {
+-    return String(val ?? 2828);
+-  },
+-  set(val) {
+-    const parsed = Number.parseInt(val, 10);
+-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 65535) {
+-      return 2828;
+-    }
+-    return parsed;
+-  },
++  id: "aiControlConnectGroup",
++  deps: ["tastefulAiEnabled"],
++  visible: isMasterAiEnabled,
+ });
+ 
+-Preferences.addSetting({ id: "aiControlConnectGroup" });
+-
+ Preferences.addSetting({ id: "aiControlConnectMcpItem" });
+ 
+ Preferences.addSetting({
+@@ -287,10 +316,8 @@
+   deps: ["aiControlBiDiPort"],
+   setup: subscribeToServerState,
+   getControlConfig(config) {
+-    return {
+-      ...config,
+-      l10nArgs: { url: lazy.RemoteControlServers.bidiUrl },
+-    };
++    config.l10nArgs = { url: lazy.RemoteControlServers.bidiUrl };
++    return config;
+   },
+ });
+ 
+@@ -299,12 +326,10 @@
+   deps: ["aiControlMarionettePort"],
+   setup: subscribeToServerState,
+   getControlConfig(config) {
+-    return {
+-      ...config,
+-      l10nArgs: {
+-        address: `localhost:${lazy.RemoteControlServers.marionettePort}`,
+-      },
++    config.l10nArgs = {
++      address: `localhost:${lazy.RemoteControlServers.marionettePort}`,
+     };
++    return config;
+   },
+ });
+ 
+@@ -327,7 +352,38 @@
+ );
+ 
+ SettingGroupManager.registerGroups({
++  aiMasterControl: {
++    card: "always",
++    items: [
++      {
++        id: "tastefulAiMasterBox",
++        control: "moz-box-item",
++        items: [
++          {
++            id: "tastefulAiEnabled",
++            l10nId: "ai-master-toggle",
++            control: "moz-toggle",
++            headingLevel: 3,
++            controlAttrs: {
++              inputlayout: "inline-end",
++            },
++          },
++        ],
++      },
++      {
++        id: "tastefulAiDisabledNotice",
++        control: "moz-message-bar",
++        l10nId: "ai-master-disabled-notice",
++        controlAttrs: {
++          role: "status",
++          type: "info",
++        },
++      },
++    ],
++  },
+   aiControlOverview: {
++    l10nId: "ai-control-agents-heading",
++    headingLevel: 2,
+     card: "always",
+     items: [
+       {
+@@ -355,10 +411,6 @@
+         ],
+       },
+       {
+-        id: "aiControlFeatureEnabled",
+-        l10nId: "ai-control-feature-enabled",
+-      },
+-      {
+         id: "aiControlAutostart",
+         l10nId: "ai-control-autostart",
+       },
+--- /dev/null
++++ b/browser/components/remotecontrol/TastefulAI.sys.mjs
+@@ -0,0 +1,73 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++const lazy = {};
++
++ChromeUtils.defineESModuleGetters(lazy, {
++  RemoteControlServers:
++    "moz-src:///browser/components/remotecontrol/RemoteControlServers.sys.mjs",
++});
++
++export const TASTEFUL_AI_ENABLED_PREF = "tasteful.ai.enabled";
++export const TASTEFUL_AI_MODE_TOPIC = "tasteful-ai-mode-changed";
++
++function safeSetBool(pref, value) {
++  try {
++    if (!Services.prefs.prefIsLocked(pref)) {
++      Services.prefs.setBoolPref(pref, Boolean(value));
++    }
++  } catch (e) {
++    console.error(`TastefulAI: failed setting bool pref ${pref}:`, e);
++  }
++}
++
++/**
++ * Centralized controller for Tasteful Browser's AI preference
++ * ("I hate AI" vs "I love AI"). Strictly controls Tasteful Browser's local
++ * external AI agent remote control (top-bar AI Control button, MCP, WebDriver
++ * BiDi, and Marionette) while leaving Mozilla's built-in AI/ML features
++ * permanently disabled and locked.
++ */
++export const TastefulAI = {
++  get isEnabled() {
++    return Services.prefs.getBoolPref(TASTEFUL_AI_ENABLED_PREF, false);
++  },
++
++  /**
++   * Enable or disable Tasteful Browser's AI agent remote control features.
++   *
++   * @param {boolean} enabled
++   * @returns {Promise<boolean>}
++   */
++  async setEnabled(enabled) {
++    const next = Boolean(enabled);
++    safeSetBool(TASTEFUL_AI_ENABLED_PREF, next);
++
++    if (next) {
++      safeSetBool("remote.experimental.dynamicstart.enabled", true);
++      safeSetBool("remote.experimental.dynamicstart.toolbarButton", true);
++      safeSetBool("remote.experimental.enabled", true);
++    } else {
++      try {
++        if (lazy.RemoteControlServers.runningDynamically) {
++          await lazy.RemoteControlServers.stop();
++        }
++      } catch (e) {
++        console.error("TastefulAI: failed stopping remote control servers:", e);
++      }
++
++      safeSetBool("remote.experimental.dynamicstart.enabled", false);
++      safeSetBool("remote.experimental.dynamicstart.autostart", false);
++      safeSetBool("remote.experimental.dynamicstart.toolbarButton", false);
++    }
++
++    Services.obs.notifyObservers(
++      null,
++      TASTEFUL_AI_MODE_TOPIC,
++      next ? "enabled" : "disabled"
++    );
++
++    return next;
++  },
++};

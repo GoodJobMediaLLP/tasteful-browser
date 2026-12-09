@@ -1,0 +1,2939 @@
+Tasteful Browser: Restrained welcome tour UI (remove decorative chrome, eyebrows, telemetry, and marketing copy)
+---
+--- a/browser/components/aboutwelcome/content/tasteful-welcome.css
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.css
+@@ -1,26 +1,25 @@
+-/* Tasteful Browser — First-Run Onboarding (about:welcome)
+- * Pure monotone OLED Dark & pure white Light palette, tightened concentric squircles,
+- * inverse size-to-weight optical typography, restrained matte depth, soft-gel toggles. */
++/* Tasteful Browser — Welcome Setup (about:welcome)
++ * Monotone OLED dark & white light palette, whitespace and hairline hierarchy,
++ * zero decorative chrome. */
+ 
+ :root {
+   color-scheme: light dark;
+ 
+   --tb-bg: light-dark(#ffffff, #000000);
+-  --tb-surface: light-dark(#f4f4f6, #0d0d0f);
+-  --tb-surface-hover: light-dark(#ececef, #151518);
+-  --tb-surface-elevated: light-dark(#e7e7ec, #1b1b1f);
+-  --tb-surface-active: light-dark(#141418, #f2f2f4);
++  --tb-surface: light-dark(#f6f6f8, #0c0c0e);
++  --tb-surface-hover: light-dark(#efeff2, #141417);
++  --tb-surface-active: light-dark(#111114, #f2f2f4);
+   --tb-surface-active-fg: light-dark(#ffffff, #0a0a0c);
+ 
+   --tb-fg: light-dark(#111114, #f0f0f2);
+-  --tb-fg-muted: light-dark(#5c5c66, #8e8e98);
+-  --tb-fg-subtle: light-dark(#787884, #686872);
++  --tb-fg-muted: light-dark(#595963, #8f8f99);
++  --tb-fg-subtle: light-dark(#767682, #6b6b76);
+ 
+-  --tb-ring: light-dark(rgba(17, 17, 20, 0.14), rgba(255, 255, 255, 0.14));
+-  --tb-ring-strong: light-dark(rgba(17, 17, 20, 0.72), rgba(255, 255, 255, 0.62));
+-  --tb-divider: light-dark(rgba(17, 17, 20, 0.08), rgba(255, 255, 255, 0.08));
++  --tb-border: light-dark(rgba(17, 17, 20, 0.12), rgba(255, 255, 255, 0.12));
++  --tb-border-hover: light-dark(rgba(17, 17, 20, 0.28), rgba(255, 255, 255, 0.28));
++  --tb-ring-strong: light-dark(#111114, #f0f0f2);
++  --tb-divider: light-dark(rgba(17, 17, 20, 0.09), rgba(255, 255, 255, 0.09));
+ 
+-  --tb-gel-blue: #4a94fb;
+   --tb-gel-blue-top: #65a6ff;
+   --tb-gel-blue-bot: #327ef0;
+   --tb-gel-off: light-dark(#d6d6dc, #26262c);
+@@ -30,13 +29,9 @@
+   --tb-err-bg: light-dark(#fdecec, #2b1214);
+   --tb-err-fg: light-dark(#991b1b, #fca5a5);
+ 
+-  --tb-r-outer: 18px;
+-  --tb-r-card: 14px;
+-  --tb-r-control: 10px;
+-  --tb-r-pill: 999px;
+-
++  --tb-r-preview: 10px;
++  --tb-r-control: 9px;
+   --tb-ease: cubic-bezier(0.22, 1, 0.36, 1);
+-  --tb-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+ }
+ 
+ *,
+@@ -71,222 +66,242 @@
+   outline-offset: 2px;
+ }
+ 
+-/* --- Main Shell --- */
++/* --- Shell --- */
+ .tb-shell {
+-  max-width: 960px;
++  max-width: 780px;
+   min-height: 100vh;
+   margin: 0 auto;
+-  padding: 20px 28px 24px;
++  padding: 24px 28px 28px;
+   display: flex;
+   flex-direction: column;
+   justify-content: space-between;
+-  gap: 18px;
++  gap: 28px;
+ }
+ 
+-/* --- Top Header / Stepper --- */
++/* --- Top Header & Flat Step Navigation --- */
+ .tb-topbar {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+-  gap: 16px;
++  gap: 20px;
+   flex-wrap: wrap;
++  padding-bottom: 14px;
++  border-bottom: 1px solid var(--tb-divider);
+ }
+ 
+ .tb-brand {
+   display: inline-flex;
+   align-items: center;
+-  gap: 10px;
++  gap: 9px;
+ }
+ 
+ .tb-brand img {
+-  width: 26px;
+-  height: 26px;
+-  border-radius: 7px;
++  width: 22px;
++  height: 22px;
++  border-radius: 6px;
+   corner-shape: squircle;
+ }
+ 
+ .tb-brand-name {
+-  font-size: 14px;
++  font-size: 13.5px;
+   font-weight: 500;
+   letter-spacing: -0.01em;
+   color: var(--tb-fg);
+ }
+ 
+-.tb-stepper {
++.tb-nav {
+   display: inline-flex;
+   align-items: center;
+-  gap: 4px;
+-  padding: 4px;
+-  background: var(--tb-surface);
+-  border-radius: 14px;
+-  corner-shape: squircle;
++  gap: 18px;
++  flex-wrap: wrap;
+ }
+ 
+-.tb-step-pill {
+-  display: inline-flex;
+-  align-items: center;
+-  gap: 6px;
+-  padding: 6px 12px;
+-  border-radius: 10px;
+-  corner-shape: squircle;
+-  font-size: 12.5px;
+-  font-weight: 500;
++.tb-nav-item {
++  position: relative;
++  padding: 4px 0;
++  font-size: 13px;
++  font-weight: 450;
+   color: var(--tb-fg-muted);
+-  transition: background-color 160ms var(--tb-ease), color 160ms var(--tb-ease);
++  transition: color 140ms var(--tb-ease);
+ }
+ 
+-.tb-step-pill:hover {
++.tb-nav-item:hover {
+   color: var(--tb-fg);
+-  background: var(--tb-surface-hover);
+-}
+-
+-.tb-step-pill[aria-current="step"] {
+-  background: var(--tb-surface-active);
+-  color: var(--tb-surface-active-fg);
+ }
+ 
+-.tb-step-num {
+-  width: 17px;
+-  height: 17px;
+-  border-radius: 999px;
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  font-size: 10.5px;
+-  font-weight: 600;
+-  background: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
++.tb-nav-item[aria-current="step"] {
++  color: var(--tb-fg);
++  font-weight: 500;
+ }
+ 
+-.tb-step-pill[aria-current="step"] .tb-step-num {
+-  background: light-dark(rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.16));
++.tb-nav-item[aria-current="step"]::after {
++  content: "";
++  position: absolute;
++  left: 0;
++  right: 0;
++  bottom: -2px;
++  height: 1.5px;
++  background: var(--tb-fg);
+ }
+ 
+-/* --- Stage / Step Animation --- */
++/* --- Stage --- */
+ .tb-stage {
+   flex: 1;
+   min-height: 0;
+   display: flex;
+   flex-direction: column;
+   justify-content: center;
+-  gap: 20px;
+-  padding: 4px 0;
+-  animation: tbStepIn 240ms var(--tb-ease) both;
++  gap: 26px;
++  padding: 6px 0;
+ }
+ 
+-@keyframes tbStepIn {
+-  from {
+-    opacity: 0;
+-    transform: translateY(10px);
+-  }
+-  to {
+-    opacity: 1;
+-    transform: translateY(0);
+-  }
+-}
+-
+-/* Inverse size-to-weight optical typography */
+ .tb-hero {
+   display: flex;
+   flex-direction: column;
+-  gap: 8px;
++  gap: 6px;
+ }
+ 
+ .tb-title {
+   margin: 0;
+-  font-size: 32px;
++  font-size: 28px;
+   font-weight: 300;
+-  letter-spacing: -0.03em;
+-  line-height: 1.12;
++  letter-spacing: -0.025em;
++  line-height: 1.15;
+ }
+ 
+ .tb-subtitle {
+   margin: 0;
+-  font-size: 14.5px;
++  font-size: 14px;
+   font-weight: 400;
+   color: var(--tb-fg-muted);
+-  max-width: 620px;
+   line-height: 1.5;
+ }
+ 
+ .tb-section {
+   display: flex;
+   flex-direction: column;
+-  gap: 12px;
++  gap: 14px;
+ }
+ 
+-.tb-section-head {
+-  display: flex;
+-  align-items: baseline;
+-  justify-content: space-between;
+-  gap: 12px;
++.tb-section-divided {
++  padding-top: 22px;
++  border-top: 1px solid var(--tb-divider);
+ }
+ 
+ .tb-section-title {
+   margin: 0;
+-  font-size: 16px;
+-  font-weight: 450;
+-  letter-spacing: -0.015em;
++  font-size: 14px;
++  font-weight: 500;
++  letter-spacing: -0.01em;
++  color: var(--tb-fg);
+ }
+ 
+-.tb-section-hint {
+-  font-size: 12.5px;
++/* --- Shared Radio Indicator --- */
++.tb-radio-dot {
++  width: 15px;
++  height: 15px;
++  border-radius: 999px;
++  flex-shrink: 0;
++  border: 1.5px solid var(--tb-border-hover);
++  background: transparent;
++  transition: border-color 140ms var(--tb-ease), background-color 140ms var(--tb-ease);
++}
++
++[aria-checked="true"] .tb-radio-dot {
++  border-color: var(--tb-ring-strong);
++  background: radial-gradient(
++    circle,
++    var(--tb-ring-strong) 0%,
++    var(--tb-ring-strong) 42%,
++    transparent 48%
++  );
++}
++
++.tb-option-label-row {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++}
++
++.tb-option-label {
++  font-size: 13.5px;
+   font-weight: 450;
++  color: var(--tb-fg);
++}
++
++[aria-checked="true"] .tb-option-label {
++  font-weight: 550;
++}
++
++.tb-option-desc {
++  font-size: 12px;
+   color: var(--tb-fg-muted);
++  padding-inline-start: 23px;
+ }
+ 
+-/* --- Theme Picker Cards --- */
+-.tb-theme-grid {
++/* --- Visual Preview Options (Theme & Layout) --- */
++.tb-theme-grid,
++.tb-layout-grid {
+   display: grid;
+   grid-template-columns: repeat(3, minmax(0, 1fr));
+-  gap: 12px;
++  gap: 18px;
+ }
+ 
+-.tb-option-card {
+-  position: relative;
++.tb-visual-option {
+   display: flex;
+   flex-direction: column;
+-  gap: 12px;
+-  padding: 12px;
+-  background: var(--tb-surface);
+-  border-radius: var(--tb-r-outer);
+-  corner-shape: squircle;
++  align-items: flex-start;
++  gap: 9px;
++  padding: 0;
+   text-align: left;
+-  box-shadow: inset 0 0 0 1.5px transparent;
+-  transition: background-color 160ms var(--tb-ease), box-shadow 180ms var(--tb-ease), transform 180ms var(--tb-ease);
+-}
+-
+-.tb-option-card:hover {
+-  background: var(--tb-surface-hover);
+-}
+-
+-.tb-option-card[aria-pressed="true"] {
+-  background: var(--tb-surface-hover);
+-  box-shadow: inset 0 0 0 1.5px var(--tb-ring-strong);
+ }
+ 
+ .tb-theme-preview {
+-  height: 70px;
+-  border-radius: 10px;
++  position: relative;
++  width: 100%;
++  height: 82px;
++  border-radius: var(--tb-r-preview);
+   corner-shape: squircle;
+   overflow: hidden;
+   display: flex;
+   flex-direction: column;
+-  position: relative;
++}
++
++.tb-theme-preview::after {
++  content: "";
++  position: absolute;
++  inset: 0;
++  border-radius: inherit;
++  corner-shape: inherit;
++  pointer-events: none;
++  box-shadow: inset 0 0 0 1px var(--tb-border);
++  transition: box-shadow 150ms var(--tb-ease);
++}
++
++.tb-visual-option:hover .tb-theme-preview::after {
++  box-shadow: inset 0 0 0 1px var(--tb-border-hover);
++}
++
++.tb-visual-option[aria-checked="true"] .tb-theme-preview::after {
++  box-shadow: inset 0 0 0 2px var(--tb-ring-strong);
+ }
+ 
+ .tb-theme-preview.is-dark {
+   background: #000000;
+-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+ }
+ 
+ .tb-theme-preview.is-light {
+   background: #ffffff;
+-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+ }
+ 
+ .tb-theme-preview.is-system {
+-  background: linear-gradient(125deg, #000000 0%, #000000 49.6%, #ffffff 50.4%, #ffffff 100%);
+-  box-shadow: inset 0 0 0 1px var(--tb-ring);
++  background: linear-gradient(
++    125deg,
++    #000000 0%,
++    #000000 49.6%,
++    #ffffff 50.4%,
++    #ffffff 100%
++  );
+ }
+ 
+ .tb-mini-chrome {
+@@ -306,7 +321,13 @@
+ }
+ 
+ .is-system .tb-mini-chrome {
+-  background: linear-gradient(125deg, #0e0e10 0%, #0e0e10 49.6%, #f1f1f4 50.4%, #f1f1f4 100%);
++  background: linear-gradient(
++    125deg,
++    #0e0e10 0%,
++    #0e0e10 49.6%,
++    #f1f1f4 50.4%,
++    #f1f1f4 100%
++  );
+ }
+ 
+ .tb-mini-pill {
+@@ -322,16 +343,33 @@
+   border-radius: 4px;
+ }
+ 
+-.is-dark .tb-mini-pill { background: #26262b; }
+-.is-dark .tb-mini-url { background: #19191d; }
+-.is-light .tb-mini-pill { background: #dcdcdf; }
+-.is-light .tb-mini-url { background: #e8e8ec; }
+-.is-system .tb-mini-pill { background: rgba(128, 128, 138, 0.35); }
+-.is-system .tb-mini-url { background: rgba(128, 128, 138, 0.22); }
++.is-dark .tb-mini-pill {
++  background: #26262b;
++}
++
++.is-dark .tb-mini-url {
++  background: #19191d;
++}
++
++.is-light .tb-mini-pill {
++  background: #dcdcdf;
++}
++
++.is-light .tb-mini-url {
++  background: #e8e8ec;
++}
++
++.is-system .tb-mini-pill {
++  background: rgba(128, 128, 138, 0.35);
++}
++
++.is-system .tb-mini-url {
++  background: rgba(128, 128, 138, 0.22);
++}
+ 
+ .tb-mini-body {
+   flex: 1;
+-  padding: 10px 10px 8px;
++  padding: 12px 10px 10px;
+   display: flex;
+   flex-direction: column;
+   justify-content: space-between;
+@@ -341,73 +379,61 @@
+   height: 6px;
+   width: 48%;
+   border-radius: 3px;
+-  opacity: 0.35;
++  opacity: 0.32;
+ }
+ 
+ .tb-mini-line.short {
+   width: 28%;
+-  opacity: 0.2;
++  opacity: 0.18;
+ }
+ 
+-.is-dark .tb-mini-line { background: #ffffff; }
+-.is-light .tb-mini-line { background: #111114; }
+-.is-system .tb-mini-line { background: #888894; }
++.is-dark .tb-mini-line {
++  background: #ffffff;
++}
+ 
+-.tb-card-meta {
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-  gap: 8px;
+-  padding: 0 2px;
++.is-light .tb-mini-line {
++  background: #111114;
+ }
+ 
+-.tb-card-title {
+-  font-size: 13.5px;
+-  font-weight: 500;
+-  color: var(--tb-fg);
++.is-system .tb-mini-line {
++  background: #888894;
+ }
+ 
+-.tb-card-desc {
+-  font-size: 12px;
+-  font-weight: 400;
+-  color: var(--tb-fg-muted);
+-  margin-top: 2px;
++/* --- Clock Picker --- */
++.tb-clock-grid {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 14px;
+ }
+ 
+-.tb-check-dot {
+-  width: 18px;
+-  height: 18px;
+-  border-radius: 999px;
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  flex-shrink: 0;
++.tb-clock-option {
++  display: flex;
++  flex-direction: column;
++  align-items: flex-start;
++  gap: 12px;
++  padding: 16px 18px;
++  border-radius: var(--tb-r-preview);
++  corner-shape: squircle;
++  text-align: left;
+   background: transparent;
+-  box-shadow: inset 0 0 0 1.5px var(--tb-ring);
+-  color: transparent;
+-  transition: background-color 160ms var(--tb-ease), box-shadow 160ms var(--tb-ease), color 160ms var(--tb-ease), transform 200ms var(--tb-spring);
++  box-shadow: inset 0 0 0 1px var(--tb-border);
++  transition: background-color 140ms var(--tb-ease), box-shadow 140ms var(--tb-ease);
+ }
+ 
+-.tb-option-card[aria-pressed="true"] .tb-check-dot,
+-.tb-search-card[aria-pressed="true"] .tb-check-dot {
+-  background: var(--tb-surface-active);
+-  box-shadow: none;
+-  color: var(--tb-surface-active-fg);
+-  transform: scale(1.04);
++.tb-clock-option:hover {
++  background: var(--tb-surface);
++  box-shadow: inset 0 0 0 1px var(--tb-border-hover);
+ }
+ 
+-/* --- Clock Picker --- */
+-.tb-clock-grid {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 12px;
++.tb-clock-option[aria-checked="true"] {
++  background: var(--tb-surface);
++  box-shadow: inset 0 0 0 1.5px var(--tb-ring-strong);
+ }
+ 
+ .tb-clock-sample {
+   display: inline-flex;
+   align-items: flex-start;
+-  gap: 3px;
+-  padding: 8px 2px 2px;
++  gap: 4px;
+   font-variant-numeric: tabular-nums;
+   line-height: 1;
+ }
+@@ -426,33 +452,170 @@
+   text-transform: lowercase;
+ }
+ 
+-/* --- Search Engine Grid --- */
++/* --- Layout Wireframes --- */
++.tb-layout-wireframe {
++  width: 100%;
++  aspect-ratio: 136 / 86;
++  padding: 8px;
++  border-radius: var(--tb-r-preview);
++  corner-shape: squircle;
++  background: light-dark(#f2f2f5, #121215);
++  box-shadow: inset 0 0 0 1px var(--tb-border);
++  display: flex;
++  flex-direction: column;
++  gap: 5px;
++  transition: box-shadow 150ms var(--tb-ease);
++}
++
++.tb-visual-option:hover .tb-layout-wireframe {
++  box-shadow: inset 0 0 0 1px var(--tb-border-hover);
++}
++
++.tb-visual-option[aria-checked="true"] .tb-layout-wireframe {
++  box-shadow: inset 0 0 0 2px var(--tb-ring-strong);
++}
++
++.tb-wf-row {
++  display: flex;
++  align-items: center;
++  gap: 4px;
++  height: 8px;
++  flex-shrink: 0;
++}
++
++.tb-wf-pill {
++  height: 100%;
++  border-radius: 2.5px;
++  background: light-dark(#c5c5ce, #3c3c44);
++  display: block;
++}
++
++.tb-wf-pill.is-active {
++  background: light-dark(#767682, #82828e);
++}
++
++.tb-wf-pill.is-tab {
++  width: 24%;
++}
++
++.tb-wf-pill.is-url-full {
++  width: 100%;
++}
++
++.tb-wf-pill.is-url-compact {
++  width: 38%;
++  margin-inline-end: 2px;
++}
++
++.tb-wf-pill.is-tab-sm {
++  flex: 1;
++}
++
++.tb-wf-canvas {
++  flex: 1;
++  min-height: 0;
++  border-radius: 5px;
++  background: light-dark(#ffffff, #000000);
++  box-shadow: inset 0 0 0 1px var(--tb-divider);
++}
++
++/* --- AI Preference Step --- */
++.tb-ai-grid {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 16px;
++}
++
++.tb-ai-option {
++  display: flex;
++  flex-direction: column;
++  align-items: stretch;
++  gap: 12px;
++  padding: 20px;
++  border-radius: var(--tb-r-preview);
++  corner-shape: squircle;
++  text-align: left;
++  background: transparent;
++  box-shadow: inset 0 0 0 1px var(--tb-border);
++  transition: background-color 140ms var(--tb-ease), box-shadow 140ms var(--tb-ease);
++}
++
++.tb-ai-option:hover {
++  background: var(--tb-surface);
++  box-shadow: inset 0 0 0 1px var(--tb-border-hover);
++}
++
++.tb-ai-option[aria-checked="true"] {
++  background: var(--tb-surface);
++  box-shadow: inset 0 0 0 1.5px var(--tb-ring-strong);
++}
++
++.tb-ai-head {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++}
++
++.tb-ai-title {
++  font-size: 20px;
++  font-weight: 400;
++  letter-spacing: -0.02em;
++  line-height: 1.2;
++  color: var(--tb-fg);
++}
++
++.tb-ai-summary {
++  margin: 0;
++  font-size: 13px;
++  line-height: 1.5;
++  color: var(--tb-fg-muted);
++}
++
++.tb-ai-list {
++  margin: 0;
++  padding: 12px 0 0 16px;
++  border-top: 1px solid var(--tb-divider);
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  font-size: 12.5px;
++  line-height: 1.45;
++  color: var(--tb-fg-muted);
++}
++
++.tb-ai-option[aria-checked="true"] .tb-ai-list {
++  color: var(--tb-fg);
++}
++
++/* --- Search Engine Selector --- */
+ .tb-search-grid {
+   display: grid;
+   grid-template-columns: repeat(3, minmax(0, 1fr));
+   gap: 10px;
+ }
+ 
+-.tb-search-card {
++.tb-search-option {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 10px;
+-  padding: 13px 14px;
+-  background: var(--tb-surface);
+-  border-radius: var(--tb-r-card);
++  padding: 11px 13px;
++  border-radius: var(--tb-r-control);
+   corner-shape: squircle;
+   text-align: left;
+-  box-shadow: inset 0 0 0 1.5px transparent;
+-  transition: background-color 160ms var(--tb-ease), box-shadow 180ms var(--tb-ease);
++  background: transparent;
++  box-shadow: inset 0 0 0 1px var(--tb-border);
++  transition: background-color 140ms var(--tb-ease), box-shadow 140ms var(--tb-ease);
+ }
+ 
+-.tb-search-card:hover {
+-  background: var(--tb-surface-hover);
++.tb-search-option:hover {
++  background: var(--tb-surface);
++  box-shadow: inset 0 0 0 1px var(--tb-border-hover);
+ }
+ 
+-.tb-search-card[aria-pressed="true"] {
+-  background: var(--tb-surface-hover);
++.tb-search-option[aria-checked="true"] {
++  background: var(--tb-surface);
+   box-shadow: inset 0 0 0 1.5px var(--tb-ring-strong);
+ }
+ 
+@@ -464,25 +627,26 @@
+ }
+ 
+ .tb-search-icon {
+-  width: 28px;
+-  height: 28px;
+-  border-radius: 8px;
+-  corner-shape: squircle;
+-  background: var(--tb-surface-elevated);
++  width: 20px;
++  height: 20px;
+   display: inline-flex;
+   align-items: center;
+   justify-content: center;
+   flex-shrink: 0;
+-  font-size: 13px;
++  font-size: 12px;
+   font-weight: 600;
+-  color: var(--tb-fg);
+-  overflow: hidden;
++  color: var(--tb-fg-muted);
+ }
+ 
+ .tb-search-icon img {
+   width: 18px;
+   height: 18px;
+   object-fit: contain;
++  display: block;
++}
++
++.tb-search-text {
++  min-width: 0;
+ }
+ 
+ .tb-search-name {
+@@ -499,65 +663,35 @@
+   white-space: nowrap;
+   overflow: hidden;
+   text-overflow: ellipsis;
++  margin-top: 1px;
+ }
+ 
+-/* --- History Toggle Card (Soft Gel Switch) --- */
+-.tb-history-card {
++/* --- History Setting Row --- */
++.tb-setting-row {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+-  gap: 20px;
+-  padding: 18px 20px;
+-  background: var(--tb-surface);
+-  border-radius: var(--tb-r-outer);
+-  corner-shape: squircle;
++  gap: 24px;
+ }
+ 
+-.tb-history-info {
+-  display: flex;
+-  align-items: flex-start;
+-  gap: 14px;
+-}
+-
+-.tb-icon-badge {
+-  width: 38px;
+-  height: 38px;
+-  border-radius: 10px;
+-  corner-shape: squircle;
+-  background: var(--tb-surface-elevated);
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  flex-shrink: 0;
+-  color: var(--tb-fg);
++.tb-setting-copy {
++  min-width: 0;
+ }
+ 
+-.tb-history-title {
+-  font-size: 14.5px;
++.tb-setting-title {
++  font-size: 14px;
+   font-weight: 500;
++  color: var(--tb-fg);
+ }
+ 
+-.tb-history-desc {
++.tb-setting-desc {
+   font-size: 12.5px;
+   color: var(--tb-fg-muted);
+   margin-top: 3px;
+   line-height: 1.45;
+ }
+ 
+-.tb-history-status {
+-  display: inline-flex;
+-  align-items: center;
+-  gap: 6px;
+-  margin-top: 8px;
+-  padding: 3px 9px;
+-  border-radius: var(--tb-r-pill);
+-  font-size: 11.5px;
+-  font-weight: 500;
+-  background: var(--tb-surface-elevated);
+-  color: var(--tb-fg-muted);
+-}
+-
+-/* Soft-gel toggle matching Tasteful Browser settings */
++/* Soft-gel switch matching Tasteful Browser settings */
+ .tb-gel-switch {
+   position: relative;
+   width: 44px;
+@@ -569,13 +703,13 @@
+   padding: 3px;
+   display: inline-flex;
+   align-items: center;
+-  transition: background-color 200ms var(--tb-ease), box-shadow 200ms var(--tb-ease);
++  transition: background-color 180ms var(--tb-ease), box-shadow 180ms var(--tb-ease);
+   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+ }
+ 
+ .tb-gel-switch[aria-checked="true"] {
+   background: linear-gradient(180deg, var(--tb-gel-blue-top), var(--tb-gel-blue-bot));
+-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.28), 0 2px 8px rgba(74, 148, 251, 0.25);
++  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.25);
+ }
+ 
+ .tb-gel-knob {
+@@ -584,108 +718,96 @@
+   border-radius: 6px;
+   corner-shape: squircle;
+   background: #ffffff;
+-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
++  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+   transform: translateX(0);
+-  transition: transform 240ms var(--tb-spring);
++  transition: transform 180ms var(--tb-ease);
+ }
+ 
+ .tb-gel-switch[aria-checked="true"] .tb-gel-knob {
+   transform: translateX(18px);
+ }
+ 
+-/* --- Extensions Section --- */
+-.tb-filter-row {
++/* --- Extensions List & Flat Filter Tabs --- */
++.tb-tabs {
+   display: flex;
+   align-items: center;
+-  gap: 6px;
++  gap: 18px;
+   flex-wrap: wrap;
++  border-bottom: 1px solid var(--tb-divider);
+ }
+ 
+-.tb-filter-chip {
+-  padding: 6px 12px;
+-  border-radius: 10px;
+-  corner-shape: squircle;
+-  font-size: 12.5px;
+-  font-weight: 500;
+-  background: var(--tb-surface);
++.tb-tab {
++  position: relative;
++  padding: 6px 0 10px;
++  font-size: 13px;
++  font-weight: 450;
+   color: var(--tb-fg-muted);
+-  transition: background-color 150ms var(--tb-ease), color 150ms var(--tb-ease);
++  transition: color 140ms var(--tb-ease);
+ }
+ 
+-.tb-filter-chip:hover {
+-  background: var(--tb-surface-hover);
++.tb-tab:hover {
+   color: var(--tb-fg);
+ }
+ 
+-.tb-filter-chip[aria-pressed="true"] {
+-  background: var(--tb-surface-active);
+-  color: var(--tb-surface-active-fg);
++.tb-tab[aria-selected="true"] {
++  color: var(--tb-fg);
++  font-weight: 500;
+ }
+ 
+-.tb-pack-banner {
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-  gap: 16px;
+-  padding: 16px 18px;
+-  background: var(--tb-surface);
+-  border-radius: var(--tb-r-outer);
+-  corner-shape: squircle;
+-  flex-wrap: wrap;
++.tb-tab[aria-selected="true"]::after {
++  content: "";
++  position: absolute;
++  left: 0;
++  right: 0;
++  bottom: -1px;
++  height: 1.5px;
++  background: var(--tb-fg);
+ }
+ 
+-.tb-pack-left {
++.tb-ext-scroll {
+   display: flex;
+-  align-items: center;
+-  gap: 14px;
+-  min-width: 0;
+-}
+-
+-.tb-pack-title {
+-  font-size: 14.5px;
+-  font-weight: 500;
+-}
+-
+-.tb-pack-sub {
+-  font-size: 12.5px;
+-  color: var(--tb-fg-muted);
+-  margin-top: 2px;
++  flex-direction: column;
++  gap: 20px;
++  max-height: clamp(240px, 46vh, 430px);
++  overflow-y: auto;
++  padding-right: 8px;
++  scrollbar-width: thin;
++  scrollbar-color: var(--tb-border-hover) transparent;
+ }
+ 
+ .tb-ext-group {
+   display: flex;
+   flex-direction: column;
+-  gap: 8px;
++}
++
++.tb-ext-group-head {
++  display: flex;
++  align-items: baseline;
++  justify-content: space-between;
++  gap: 12px;
++  padding-bottom: 6px;
+ }
+ 
+ .tb-ext-group-label {
++  margin: 0;
+   font-size: 12px;
+-  font-weight: 550;
++  font-weight: 500;
+   color: var(--tb-fg-muted);
+-  padding-inline: 2px;
+-  margin-top: 6px;
+ }
+ 
+-.tb-ext-grid {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 10px;
++.tb-ext-list {
++  display: flex;
++  flex-direction: column;
++  border-top: 1px solid var(--tb-divider);
+ }
+ 
+-.tb-ext-card {
++.tb-ext-row {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+-  gap: 12px;
+-  padding: 12px 14px;
+-  background: var(--tb-surface);
+-  border-radius: var(--tb-r-card);
+-  corner-shape: squircle;
+-  transition: background-color 150ms var(--tb-ease);
+-}
+-
+-.tb-ext-card:hover {
+-  background: var(--tb-surface-hover);
++  gap: 16px;
++  padding: 11px 2px;
++  border-bottom: 1px solid var(--tb-divider);
+ }
+ 
+ .tb-ext-left {
+@@ -696,23 +818,18 @@
+ }
+ 
+ .tb-ext-icon {
+-  width: 38px;
+-  height: 38px;
+-  border-radius: 10px;
+-  corner-shape: squircle;
+-  background: var(--tb-surface-elevated);
++  width: 24px;
++  height: 24px;
+   display: inline-flex;
+   align-items: center;
+   justify-content: center;
+   flex-shrink: 0;
+-  color: var(--tb-fg);
+-  padding: 5px;
+-  overflow: hidden;
++  color: var(--tb-fg-muted);
+ }
+ 
+ .tb-ext-logo {
+-  width: 100%;
+-  height: 100%;
++  width: 24px;
++  height: 24px;
+   object-fit: contain;
+   display: block;
+   border-radius: 5px;
+@@ -725,47 +842,44 @@
+ .tb-ext-name {
+   font-size: 13.5px;
+   font-weight: 500;
+-  white-space: nowrap;
+-  overflow: hidden;
+-  text-overflow: ellipsis;
++  color: var(--tb-fg);
+ }
+ 
+ .tb-ext-desc {
+-  font-size: 12px;
++  font-size: 12.5px;
+   color: var(--tb-fg-muted);
+-  margin-top: 2px;
+-  line-height: 1.35;
++  margin-top: 1px;
++  line-height: 1.4;
+ }
+ 
+ .tb-ext-btn {
+-  padding: 7px 13px;
+-  border-radius: 9px;
++  padding: 6px 12px;
++  border-radius: 8px;
+   corner-shape: squircle;
+   font-size: 12.5px;
+   font-weight: 500;
+   flex-shrink: 0;
+-  background: var(--tb-surface-elevated);
++  background: transparent;
++  box-shadow: inset 0 0 0 1px var(--tb-border);
+   color: var(--tb-fg);
+-  transition: background-color 150ms var(--tb-ease), color 150ms var(--tb-ease), transform 140ms var(--tb-ease);
++  transition: background-color 140ms var(--tb-ease), color 140ms var(--tb-ease), box-shadow 140ms var(--tb-ease);
+ }
+ 
+ .tb-ext-btn:hover:not(:disabled) {
+   background: var(--tb-surface-active);
+   color: var(--tb-surface-active-fg);
+-}
+-
+-.tb-ext-btn:active:not(:disabled) {
+-  transform: scale(0.97);
++  box-shadow: inset 0 0 0 1px transparent;
+ }
+ 
+ .tb-ext-btn:disabled {
+-  opacity: 0.6;
++  opacity: 0.55;
+   cursor: wait;
+ }
+ 
+ .tb-ext-btn.is-installed {
+   background: var(--tb-ok-bg);
+   color: var(--tb-ok-fg);
++  box-shadow: inset 0 0 0 1px transparent;
+ }
+ 
+ .tb-ext-btn.is-installed:hover:not(:disabled) {
+@@ -773,69 +887,58 @@
+   color: var(--tb-err-fg);
+ }
+ 
+-.tb-ext-btn.is-primary {
+-  background: var(--tb-surface-active);
+-  color: var(--tb-surface-active-fg);
++/* --- Quiet Inline Text Action --- */
++.tb-text-action {
++  padding: 2px 0;
++  font-size: 12.5px;
++  font-weight: 500;
++  color: var(--tb-fg-muted);
++  flex-shrink: 0;
++  transition: color 140ms var(--tb-ease);
+ }
+ 
+-.tb-ext-btn.is-primary:hover:not(:disabled) {
+-  opacity: 0.9;
++.tb-text-action:hover:not(:disabled) {
++  color: var(--tb-fg);
++  text-decoration: underline;
++  text-underline-offset: 3px;
+ }
+ 
+-.tb-ext-scroll {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 10px;
+-  max-height: clamp(220px, 42vh, 420px);
+-  overflow-y: auto;
+-  padding-right: 4px;
++.tb-text-action:disabled {
++  opacity: 0.55;
++  cursor: wait;
+ }
+ 
+-/* --- Summary Step --- */
+-.tb-summary-grid {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 12px;
++/* --- Summary Key-Value List --- */
++.tb-summary-list {
++  margin: 0;
++  border-top: 1px solid var(--tb-divider);
+ }
+ 
+-.tb-summary-item {
+-  padding: 16px 18px;
+-  background: var(--tb-surface);
+-  border-radius: var(--tb-r-card);
+-  corner-shape: squircle;
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-  gap: 12px;
++.tb-summary-row {
++  display: grid;
++  grid-template-columns: 160px minmax(0, 1fr) auto;
++  align-items: baseline;
++  gap: 16px;
++  padding: 13px 2px;
++  border-bottom: 1px solid var(--tb-divider);
+ }
+ 
+ .tb-summary-label {
+-  font-size: 12px;
+-  font-weight: 500;
++  font-size: 13px;
++  font-weight: 450;
+   color: var(--tb-fg-muted);
+ }
+ 
+ .tb-summary-value {
+-  font-size: 15px;
+-  font-weight: 450;
+-  margin-top: 3px;
+-}
+-
+-.tb-summary-edit {
+-  font-size: 12px;
++  margin: 0;
++  font-size: 13.5px;
+   font-weight: 500;
+-  color: var(--tb-fg-muted);
+-  padding: 5px 10px;
+-  border-radius: 8px;
+-  corner-shape: squircle;
+-  background: var(--tb-surface-elevated);
+-}
+-
+-.tb-summary-edit:hover {
+   color: var(--tb-fg);
++  min-width: 0;
++  overflow-wrap: anywhere;
+ }
+ 
+-/* --- Footer Nav --- */
++/* --- Footer --- */
+ .tb-footer {
+   display: flex;
+   align-items: center;
+@@ -855,314 +958,92 @@
+   display: inline-flex;
+   align-items: center;
+   justify-content: center;
+-  gap: 7px;
+-  padding: 10px 18px;
+-  border-radius: 11px;
++  padding: 9px 16px;
++  border-radius: var(--tb-r-control);
+   corner-shape: squircle;
+   font-size: 13.5px;
+   font-weight: 500;
+-  transition: background-color 150ms var(--tb-ease), color 150ms var(--tb-ease), transform 140ms var(--tb-ease), opacity 150ms var(--tb-ease);
+-}
+-
+-.tb-btn:active {
+-  transform: scale(0.98);
++  transition: background-color 140ms var(--tb-ease), color 140ms var(--tb-ease), opacity 140ms var(--tb-ease);
+ }
+ 
+ .tb-btn-ghost {
++  padding-inline: 4px;
+   color: var(--tb-fg-muted);
+ }
+ 
+ .tb-btn-ghost:hover {
+-  background: var(--tb-surface);
+   color: var(--tb-fg);
+ }
+ 
+ .tb-btn-secondary {
+-  background: var(--tb-surface);
++  box-shadow: inset 0 0 0 1px var(--tb-border);
+   color: var(--tb-fg);
+ }
+ 
+ .tb-btn-secondary:hover {
+-  background: var(--tb-surface-hover);
++  background: var(--tb-surface);
++  box-shadow: inset 0 0 0 1px var(--tb-border-hover);
+ }
+ 
+ .tb-btn-primary {
+   background: var(--tb-surface-active);
+   color: var(--tb-surface-active-fg);
+-  padding-inline: 22px;
++  padding-inline: 18px;
+ }
+ 
+ .tb-btn-primary:hover {
+-  opacity: 0.9;
++  opacity: 0.88;
+ }
+ 
+-.tb-toast {
++/* --- Error Alert (shown only on failure) --- */
++.tb-error-toast {
+   position: fixed;
+   bottom: 24px;
+   left: 50%;
+-  transform: translateX(-50%) translateY(12px);
+-  padding: 9px 15px;
+-  border-radius: 11px;
++  transform: translateX(-50%) translateY(8px);
++  padding: 9px 14px;
++  border-radius: var(--tb-r-control);
+   corner-shape: squircle;
+-  background: var(--tb-surface-active);
+-  color: var(--tb-surface-active-fg);
++  background: var(--tb-err-bg);
++  color: var(--tb-err-fg);
+   font-size: 12.5px;
+   font-weight: 500;
+   opacity: 0;
+   pointer-events: none;
+-  transition: opacity 180ms var(--tb-ease), transform 200ms var(--tb-ease);
++  transition: opacity 150ms var(--tb-ease), transform 150ms var(--tb-ease);
+   z-index: 20;
+ }
+ 
+-.tb-toast.is-visible {
++.tb-error-toast.is-visible {
+   opacity: 1;
+   transform: translateX(-50%) translateY(0);
+ }
+ 
+-/* --- Layout Picker Step --- */
+-.tb-layout-panel {
+-  background: var(--tb-surface);
+-  border-radius: var(--tb-r-outer);
+-  corner-shape: squircle;
+-  padding: 20px;
+-  display: flex;
+-  flex-direction: column;
+-  gap: 16px;
+-}
+-
+-.tb-layout-grid {
+-  display: grid;
+-  grid-template-columns: repeat(3, minmax(0, 1fr));
+-  gap: 16px;
+-}
+-
+-.tb-layout-card {
+-  display: flex;
+-  flex-direction: column;
+-  align-items: center;
+-  gap: 10px;
+-  padding: 0;
+-  background: transparent;
+-  border: none;
+-  cursor: pointer;
+-  color: var(--tb-fg);
+-}
+-
+-.tb-layout-wireframe {
+-  width: 100%;
+-  aspect-ratio: 136 / 86;
+-  padding: 7px;
+-  border-radius: 11px;
+-  corner-shape: squircle;
+-  background: light-dark(#ebebf0, #19191d);
+-  box-shadow: inset 0 0 0 1px light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.1));
+-  display: flex;
+-  flex-direction: column;
+-  gap: 5px;
+-  transition: box-shadow 170ms var(--tb-ease), transform 170ms var(--tb-spring), background-color 160ms var(--tb-ease);
+-}
+-
+-.tb-layout-card:hover .tb-layout-wireframe {
+-  box-shadow: inset 0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.28), rgba(255, 255, 255, 0.28));
+-}
+-
+-.tb-layout-card:active .tb-layout-wireframe {
+-  transform: scale(0.98);
+-}
+-
+-.tb-layout-card[aria-checked="true"] .tb-layout-wireframe {
+-  box-shadow: inset 0 0 0 2px light-dark(#141418, #a8b7ff);
+-}
+-
+-.tb-wf-row {
+-  display: flex;
+-  align-items: center;
+-  gap: 4px;
+-  height: 8px;
+-  flex-shrink: 0;
+-}
+-
+-.tb-wf-pill {
+-  height: 100%;
+-  border-radius: 2.5px;
+-  background: light-dark(#babac4, #63636c);
+-  display: block;
+-}
+-
+-.tb-wf-pill.is-active {
+-  background: light-dark(#8e8e9a, #7f7f8a);
+-}
+-
+-.tb-wf-pill.is-tab {
+-  width: 24%;
+-}
+-
+-.tb-wf-pill.is-url-full {
+-  width: 100%;
+-}
+-
+-.tb-wf-pill.is-url-compact {
+-  width: 38%;
+-  margin-inline-end: 2px;
+-}
+-
+-.tb-wf-pill.is-tab-sm {
+-  flex: 1;
+-}
+-
+-.tb-wf-canvas {
+-  flex: 1;
+-  min-height: 0;
+-  border-radius: 5px;
+-  background: light-dark(#ffffff, #0e0e10);
+-}
+-
+-.tb-layout-label {
+-  font-size: 13px;
+-  font-weight: 450;
+-  color: var(--tb-fg);
+-}
+-
+-.tb-layout-card[aria-checked="true"] .tb-layout-label {
+-  font-weight: 550;
+-}
+-
+-.tb-layout-radio {
+-  width: 18px;
+-  height: 18px;
+-  border-radius: 999px;
+-  box-sizing: border-box;
+-  border: 1.5px solid light-dark(rgba(0, 0, 0, 0.34), rgba(255, 255, 255, 0.38));
+-  background: transparent;
+-  transition: border-color 160ms var(--tb-ease), background-color 160ms var(--tb-ease), transform 200ms var(--tb-spring);
+-}
+-
+-.tb-layout-card[aria-checked="true"] .tb-layout-radio {
+-  border-color: light-dark(#141418, #a8b7ff);
+-  background: radial-gradient(
+-    circle,
+-    light-dark(#141418, #a8b7ff) 0%,
+-    light-dark(#141418, #a8b7ff) 42%,
+-    transparent 48%
+-  );
+-  transform: scale(1.04);
+-}
+-
+-/* --- AI Preference Step --- */
+-.tb-ai-grid {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 14px;
+-}
+-
+-.tb-ai-card {
+-  padding: 20px;
+-  gap: 16px;
+-  justify-content: space-between;
+-}
+-
+-.tb-ai-card-head {
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-  gap: 12px;
+-}
+-
+-.tb-ai-icon {
+-  width: 42px;
+-  height: 42px;
+-  border-radius: 12px;
+-  corner-shape: squircle;
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  background: var(--tb-surface-elevated);
+-  color: var(--tb-fg);
+-  transition: background-color 160ms var(--tb-ease), color 160ms var(--tb-ease);
+-}
+-
+-.tb-ai-card[aria-pressed="true"] .tb-ai-icon {
+-  background: var(--tb-surface-active);
+-  color: var(--tb-surface-active-fg);
+-}
+-
+-.tb-ai-copy {
+-  display: flex;
+-  flex-direction: column;
+-  gap: 5px;
+-}
+-
+-.tb-ai-eyebrow {
+-  font-size: 11px;
+-  font-weight: 600;
+-  letter-spacing: 0.06em;
+-  text-transform: uppercase;
+-  color: var(--tb-fg-subtle);
+-}
+-
+-.tb-ai-title {
+-  font-size: 22px;
+-  font-weight: 350;
+-  letter-spacing: -0.025em;
+-  line-height: 1.15;
+-  color: var(--tb-fg);
+-}
+-
+-.tb-ai-tagline {
+-  font-size: 13px;
+-  line-height: 1.48;
+-  color: var(--tb-fg-muted);
+-}
+-
+-.tb-ai-list {
+-  list-style: none;
+-  margin: 0;
+-  padding: 12px 0 0;
+-  border-top: 1px solid var(--tb-divider);
+-  display: flex;
+-  flex-direction: column;
+-  gap: 8px;
+-}
+-
+-.tb-ai-list-item {
+-  display: flex;
+-  align-items: flex-start;
+-  gap: 8px;
+-  font-size: 12.5px;
+-  line-height: 1.4;
+-  color: var(--tb-fg);
+-}
+-
+-.tb-ai-bullet {
+-  flex-shrink: 0;
+-  margin-top: 2px;
+-  color: var(--tb-fg-muted);
+-  display: inline-flex;
+-}
+-
+-.tb-ai-card[aria-pressed="true"] .tb-ai-bullet {
+-  color: var(--tb-fg);
+-}
+-
+-.tb-ai-footnote {
+-  font-size: 11.5px;
+-  line-height: 1.4;
+-  color: var(--tb-fg-subtle);
+-  padding-top: 10px;
+-  border-top: 1px solid var(--tb-divider);
++@media (prefers-reduced-motion: reduce) {
++  * {
++    transition-duration: 0.01ms !important;
++  }
+ }
+ 
+-@media (max-width: 740px) {
++@media (max-width: 700px) {
++  .tb-shell {
++    padding: 18px 18px 22px;
++  }
+   .tb-theme-grid,
+   .tb-layout-grid,
+   .tb-ai-grid,
+   .tb-search-grid,
+-  .tb-ext-grid,
+-  .tb-summary-grid,
+   .tb-clock-grid {
+     grid-template-columns: 1fr;
+   }
++  .tb-summary-row {
++    grid-template-columns: 1fr auto;
++    gap: 4px 12px;
++  }
++  .tb-summary-label {
++    grid-column: 1 / -1;
++  }
+   .tb-title {
+-    font-size: 28px;
++    font-size: 24px;
+   }
+ }
+--- a/browser/components/aboutwelcome/content/tasteful-welcome.js
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.js
+@@ -11,14 +11,14 @@
+     { id: "ai", label: "AI" },
+     { id: "search", label: "Search & History" },
+     { id: "extensions", label: "Extensions" },
+-    { id: "done", label: "Ready" },
++    { id: "done", label: "Summary" },
+   ];
+ 
+-  // Curated search engines (merged seamlessly with SearchService.getVisibleEngines)
++  // Search engine options (merged with SearchService.getVisibleEngines)
+   const POPULAR_SEARCH_ENGINES = [
+     {
+       name: "DuckDuckGo",
+-      tag: "Private · Default-friendly",
++      tag: "Private search",
+       url: "https://duckduckgo.com/?q={searchTerms}",
+       suggestUrl: "https://ac.duckduckgo.com/ac/?q={searchTerms}&type=list",
+       alias: "@ddg",
+@@ -27,34 +27,32 @@
+       name: "Startpage",
+       tag: "Private Google results",
+       url: "https://www.startpage.com/sp/search?query={searchTerms}",
+-      suggestUrl:
+-        "https://www.startpage.com/osuggestions?q={searchTerms}",
++      suggestUrl: "https://www.startpage.com/osuggestions?q={searchTerms}",
+       alias: "@sp",
+     },
+     {
+       name: "Brave Search",
+       tag: "Independent index",
+       url: "https://search.brave.com/search?q={searchTerms}",
+-      suggestUrl:
+-        "https://search.brave.com/api/suggest?q={searchTerms}",
++      suggestUrl: "https://search.brave.com/api/suggest?q={searchTerms}",
+       alias: "@brave",
+     },
+     {
+       name: "Mojeek",
+-      tag: "Independent · No tracking",
++      tag: "Independent search",
+       url: "https://www.mojeek.com/search?q={searchTerms}",
+       alias: "@mj",
+     },
+     {
+       name: "Kagi",
+-      tag: "Ad-free · Fast",
++      tag: "Paid, ad-free",
+       url: "https://kagi.com/search?q={searchTerms}",
+       suggestUrl: "https://kagi.com/api/autosuggest?q={searchTerms}",
+       alias: "@kagi",
+     },
+     {
+       name: "Google",
+-      tag: "Mainstream results",
++      tag: "Web search",
+       url: "https://www.google.com/search?q={searchTerms}",
+       suggestUrl:
+         "https://www.google.com/complete/search?client=firefox&q={searchTerms}",
+@@ -65,31 +63,28 @@
+   const EXTENSION_GROUPS = [
+     {
+       id: "youtube",
+-      label: "YouTube Pack",
++      label: "YouTube",
+       isPack: true,
+-      packTitle: "YouTube Enhancement Pack",
+-      packDesc:
+-        "SponsorBlock, Return YouTube Dislike, and BlockTube — a cleaner, faster YouTube experience.",
+       items: [
+         {
+           guid: "sponsorBlocker@ajay.app",
+           slug: "sponsorblock",
+           name: "SponsorBlock",
+-          desc: "Automatically skip sponsor reads, intros, outros, and self-promotion.",
++          desc: "Skip sponsor segments, intros, and outros on YouTube.",
+           icon: "play",
+         },
+         {
+           guid: "{762f9885-5a13-4abd-9c77-433dcd38b8fd}",
+           slug: "return-youtube-dislikes",
+           name: "Return YouTube Dislike",
+-          desc: "Restores dislike counts on YouTube videos and Shorts.",
++          desc: "Show dislike counts on YouTube videos.",
+           icon: "thumbDown",
+         },
+         {
+           guid: "{58204f8b-01c2-4bbc-98f8-9a90458fd9ef}",
+           slug: "blocktube",
+           name: "BlockTube",
+-          desc: "Hide unwanted channels, keywords, comments, and YouTube Shorts.",
++          desc: "Hide specific channels, keywords, comments, and Shorts.",
+           icon: "funnel",
+         },
+       ],
+@@ -102,7 +97,7 @@
+           guid: "{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}",
+           slug: "refined-github-",
+           name: "Refined GitHub",
+-          desc: "Simplifies the GitHub interface and adds dozens of power-user tweaks.",
++          desc: "Interface tweaks and shortcuts for GitHub.",
+           icon: "code",
+         },
+       ],
+@@ -115,7 +110,7 @@
+           guid: "{5cce4ab5-3d47-41b9-af5e-8203eea05245}",
+           slug: "control-panel-for-twitter",
+           name: "Control Panel for Twitter",
+-          desc: "Remove algorithmic clutter, promoted tweets, and distractions on X.",
++          desc: "Hide promoted posts and algorithmic feeds on X.",
+           icon: "sliders",
+         },
+       ],
+@@ -128,87 +123,77 @@
+           guid: "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}",
+           slug: "violentmonkey",
+           name: "Violentmonkey",
+-          desc: "Lightweight open-source userscript manager with sync support.",
++          desc: "Open-source userscript manager.",
+           icon: "terminal",
+         },
+         {
+           guid: "{8e515334-52b5-4cc5-b4e8-675d50af677d}",
+           slug: "scriptcat",
+           name: "ScriptCat",
+-          desc: "Modern userscript manager supporting background and scheduled scripts.",
+-          icon: "sparkle",
++          desc: "Userscript manager with scheduled and background scripts.",
++          icon: "terminal",
+         },
+       ],
+     },
+     {
+       id: "passwords",
+-      label: "Password Managers",
++      label: "Passwords",
+       items: [
+         {
+           guid: "{446900e4-71c2-419f-a6a7-df9c091e268b}",
+           slug: "bitwarden-password-manager",
+           name: "Bitwarden",
+-          desc: "Open-source, end-to-end encrypted cloud or self-hosted vault.",
++          desc: "Open-source cloud or self-hosted password manager.",
+           icon: "shield",
+         },
+         {
+           guid: "78272b6fa58f4a1abaac99321d503a20@proton.me",
+           slug: "proton-pass",
+           name: "Proton Pass",
+-          desc: "Encrypted password manager with built-in hide-my-email aliases.",
++          desc: "Password manager with email aliases.",
+           icon: "lock",
+         },
+         {
+           guid: "keepassxc-browser@keepassxc.org",
+           slug: "keepassxc-browser",
+           name: "KeePassXC-Browser",
+-          desc: "Connects Tasteful Browser to your local offline KeePassXC database.",
++          desc: "Connects to your local KeePassXC database.",
+           icon: "key",
+         },
+         {
+           guid: "{d634138d-c276-4fc8-924b-40a0ea21d284}",
+           slug: "1password-x-password-manager",
+           name: "1Password",
+-          desc: "Fast password & passkey autofill across desktop and mobile.",
++          desc: "Password and passkey autofill.",
+           icon: "key",
+         },
+         {
+           guid: "jetpack-extension@dashlane.com",
+           slug: "dashlane",
+           name: "Dashlane",
+-          desc: "Password vault with autofill and breach monitoring.",
++          desc: "Password manager with autofill.",
+           icon: "lock",
+         },
+         {
+           guid: "nordpassStandalone@nordsecurity.com",
+           slug: "nordpass-password-management",
+           name: "NordPass",
+-          desc: "XChaCha20 encrypted vault and passkey manager.",
++          desc: "Password and passkey manager.",
+           icon: "shield",
+         },
+         {
+           guid: "KeeperFFStoreExtension@KeeperSecurityInc",
+           slug: "keeper-password-manager",
+           name: "Keeper",
+-          desc: "Zero-knowledge enterprise and personal password vault.",
++          desc: "Password and vault manager.",
+           icon: "lock",
+         },
+       ],
+     },
+   ];
+ 
+-  // Crisp Phosphor-style stroke SVG paths (viewBox 0 0 24 24)
++  // Fallback stroke icons when an extension logo is unavailable (viewBox 0 0 24 24)
+   const SVG_ICONS = {
+-    check:
+-      '<path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+-    arrowRight:
+-      '<path d="M5 12h14m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
+-    arrowLeft:
+-      '<path d="M19 12H5m6 6l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
+-    clock:
+-      '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+-    history:
+-      '<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+     play:
+       '<polygon points="7 5 19 12 7 19 7 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+     thumbDown:
+@@ -218,27 +203,15 @@
+     code:
+       '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+     sliders:
+-      '<path d="M4 7h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="7" r="2.2" fill="var(--tb-surface-elevated)" stroke="currentColor" stroke-width="1.6"/><circle cx="15" cy="17" r="2.2" fill="var(--tb-surface-elevated)" stroke="currentColor" stroke-width="1.6"/>',
++      '<path d="M4 7h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="7" r="2.2" fill="var(--tb-bg)" stroke="currentColor" stroke-width="1.6"/><circle cx="15" cy="17" r="2.2" fill="var(--tb-bg)" stroke="currentColor" stroke-width="1.6"/>',
+     terminal:
+       '<rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 9l3 3-3 3m5 0h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+-    sparkle:
+-      '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+     shield:
+       '<path d="M12 3l7 3v5c0 4.6-3 8.2-7 10-4-1.8-7-5.4-7-10V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+     lock:
+       '<rect x="5" y="11" width="14" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+     key:
+       '<circle cx="8.5" cy="15.5" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11.5 12.5L20 4m-3 3l2.5 2.5M14.5 9.5L17 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+-    package:
+-      '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+-    aiOff:
+-      '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.64 5.64l12.72 12.72" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+-    aiOn:
+-      '<path d="M12 3l2.1 6.4L20.5 11.5l-6.4 2.1L12 20l-2.1-6.4L3.5 11.5l6.4-2.1L12 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M19 3v3m-1.5-1.5h3M5 17v2.5M3.75 18.25h2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+-    bulletCheck:
+-      '<path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+-    bulletMinus:
+-      '<path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+   };
+ 
+   function makeSvg(name, size = 18) {
+@@ -301,15 +274,16 @@
+   };
+ 
+   const root = document.getElementById("tb-welcome-app");
+-  let toastTimer = null;
+-  const toastEl = el("div", { class: "tb-toast", role: "status" });
+-  document.body.appendChild(toastEl);
+-
+-  function showToast(msg) {
+-    toastEl.textContent = msg;
+-    toastEl.classList.add("is-visible");
+-    clearTimeout(toastTimer);
+-    toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2200);
++  let errorTimer = null;
++  const errorEl = el("div", { class: "tb-error-toast", role: "alert" });
++  document.body.appendChild(errorEl);
++
++  // Only surface transient status when an action fails.
++  function showError(msg) {
++    errorEl.textContent = msg;
++    errorEl.classList.add("is-visible");
++    clearTimeout(errorTimer);
++    errorTimer = setTimeout(() => errorEl.classList.remove("is-visible"), 3200);
+   }
+ 
+   async function callParent(action, payload = null) {
+@@ -333,7 +307,7 @@
+       } else {
+         byName.set(key, {
+           name: eng.name,
+-          tag: "Installed engine",
++          tag: "Installed",
+           iconURL: eng.iconURL || "",
+         });
+       }
+@@ -361,9 +335,8 @@
+     state.theme = theme;
+     render();
+     const res = await callParent("SET_THEME", { theme });
+-    if (res?.ok) {
+-      const names = { system: "System theme", dark: "Dark OLED theme", light: "Light theme" };
+-      showToast(`Switched to ${names[theme] || theme}`);
++    if (res && !res.ok) {
++      showError("Could not apply theme");
+     }
+   }
+ 
+@@ -371,20 +344,14 @@
+     state.clock24h = use24h;
+     render();
+     await callParent("SET_CLOCK_FORMAT", { clock24h: use24h });
+-    showToast(use24h ? "Clock set to 24-hour" : "Clock set to 12-hour (AM/PM)");
+   }
+ 
+   async function selectLayout(layout) {
+     state.layout = layout;
+     render();
+     const res = await callParent("SET_LAYOUT", { layout });
+-    if (res?.ok) {
+-      const names = {
+-        classic: "Classic",
+-        dynamic: "Dynamic",
+-        compact: "Compact",
+-      };
+-      showToast(`Switched layout to ${names[layout] || layout}`);
++    if (res && !res.ok) {
++      showError("Could not apply layout");
+     }
+   }
+ 
+@@ -395,12 +362,9 @@
+     const res = await callParent("SET_AI_MODE", { enabled: next });
+     if (res?.ok) {
+       state.aiEnabled = Boolean(res.aiEnabled);
+-      showToast(
+-        state.aiEnabled
+-          ? "AI Control enabled for local MCP & browser agents"
+-          : "AI Control disabled — browser is AI-free"
+-      );
+       render();
++    } else if (res && !res.ok) {
++      showError("Could not update AI preference");
+     }
+   }
+ 
+@@ -415,10 +379,9 @@
+     });
+     if (res?.ok) {
+       state.defaultEngineName = res.name;
+-      showToast(`Default search set to ${res.name}`);
+       render();
+-    } else {
+-      showToast(`Could not set ${engine.name}`);
++    } else if (res) {
++      showError(`Could not set ${engine.name}`);
+     }
+   }
+ 
+@@ -428,11 +391,6 @@
+     await callParent("SET_HISTORY_MODE", {
+       clearOnExit: state.clearHistoryOnExit,
+     });
+-    showToast(
+-      state.clearHistoryOnExit
+-        ? "History will clear automatically on exit"
+-        : "Browsing history will be kept"
+-    );
+   }
+ 
+   async function toggleExtension(item) {
+@@ -448,9 +406,8 @@
+         const res = await callParent("UNINSTALL_ADDON", { guid: item.guid });
+         if (res?.ok) {
+           state.installedIds.delete(item.guid);
+-          showToast(`Removed ${item.name}`);
+         } else {
+-          showToast(`Failed to remove ${item.name}`);
++          showError(`Could not remove ${item.name}`);
+         }
+       } else {
+         const res = await callParent("INSTALL_ADDON", {
+@@ -460,9 +417,8 @@
+         });
+         if (res?.ok) {
+           state.installedIds.add(res.guid || item.guid);
+-          showToast(`Installed ${item.name}`);
+         } else {
+-          showToast(`Could not install ${item.name}`);
++          showError(`Could not install ${item.name}`);
+         }
+       }
+     } finally {
+@@ -478,12 +434,11 @@
+     const ytGroup = EXTENSION_GROUPS.find(g => g.id === "youtube");
+     const pending = ytGroup.items.filter(it => !state.installedIds.has(it.guid));
+     if (!pending.length) {
+-      showToast("YouTube Enhancement Pack is already installed");
+       return;
+     }
+ 
+     state.packBusy = true;
+-    let installedCount = 0;
++    let failed = 0;
+     for (let i = 0; i < pending.length; i++) {
+       const item = pending[i];
+       state.packProgress = `Installing ${i + 1}/${pending.length}…`;
+@@ -497,7 +452,8 @@
+         });
+         if (res?.ok) {
+           state.installedIds.add(res.guid || item.guid);
+-          installedCount++;
++        } else {
++          failed++;
+         }
+       } finally {
+         state.busyIds.delete(item.guid);
+@@ -507,11 +463,11 @@
+     state.packBusy = false;
+     state.packProgress = "";
+     render();
+-    showToast(
+-      installedCount === pending.length
+-        ? "Installed YouTube Enhancement Pack"
+-        : `Installed ${installedCount}/${pending.length} YouTube extensions`
+-    );
++    if (failed > 0) {
++      showError(
++        `Could not install ${failed} of ${pending.length} YouTube extensions`
++      );
++    }
+   }
+ 
+   async function finishOnboarding() {
+@@ -532,18 +488,18 @@
+         { class: "tb-brand" },
+         el("img", {
+           src: "chrome://branding/content/icon128.png",
+-          alt: "Tasteful Browser",
++          alt: "",
+         }),
+         el("span", { class: "tb-brand-name" }, "Tasteful Browser")
+       ),
+       el(
+         "nav",
+-        { class: "tb-stepper", "aria-label": "Onboarding steps" },
++        { class: "tb-nav", "aria-label": "Setup steps" },
+         STEPS.map((s, idx) =>
+           el(
+             "button",
+             {
+-              class: "tb-step-pill",
++              class: "tb-nav-item",
+               type: "button",
+               "aria-current": idx === state.step ? "step" : null,
+               onClick: () => {
+@@ -551,8 +507,7 @@
+                 render();
+               },
+             },
+-            el("span", { class: "tb-step-num" }, String(idx + 1)),
+-            el("span", {}, s.label)
++            s.label
+           )
+         )
+       )
+@@ -560,25 +515,10 @@
+   }
+ 
+   function renderAppearanceStep() {
+-    const themeCards = [
+-      {
+-        id: "system",
+-        title: "System",
+-        desc: "Follows your OS light or dark mode",
+-        previewClass: "is-system",
+-      },
+-      {
+-        id: "dark",
+-        title: "Dark (OLED)",
+-        desc: "True black monotone surfaces",
+-        previewClass: "is-dark",
+-      },
+-      {
+-        id: "light",
+-        title: "Light",
+-        desc: "Crisp neutral pure white",
+-        previewClass: "is-light",
+-      },
++    const themeOptions = [
++      { id: "system", title: "System", previewClass: "is-system" },
++      { id: "dark", title: "Dark", previewClass: "is-dark" },
++      { id: "light", title: "Light", previewClass: "is-light" },
+     ];
+ 
+     const c12 = formatClockSample(false);
+@@ -594,28 +534,29 @@
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Set your theme, browser layout, AI preference, default search, history rules, and favorite extensions in under a minute."
++          "Choose a theme and clock format."
+         )
+       ),
+       el(
+         "div",
+         { class: "tb-section" },
++        el("h2", { class: "tb-section-title" }, "Theme"),
+         el(
+           "div",
+-          { class: "tb-section-head" },
+-          el("h2", { class: "tb-section-title" }, "Theme"),
+-          el("span", { class: "tb-section-hint" }, "Applies immediately")
+-        ),
+-        el(
+-          "div",
+-          { class: "tb-theme-grid" },
+-          themeCards.map(t =>
+-            el(
++          {
++            class: "tb-theme-grid",
++            role: "radiogroup",
++            "aria-label": "Theme",
++          },
++          themeOptions.map(t => {
++            const selected = state.theme === t.id;
++            return el(
+               "button",
+               {
+                 type: "button",
+-                class: "tb-option-card",
+-                "aria-pressed": String(state.theme === t.id),
++                role: "radio",
++                class: "tb-visual-option",
++                "aria-checked": String(selected),
+                 onClick: () => selectTheme(t.id),
+               },
+               el(
+@@ -636,80 +577,78 @@
+               ),
+               el(
+                 "div",
+-                { class: "tb-card-meta" },
+-                el(
+-                  "div",
+-                  {},
+-                  el("div", { class: "tb-card-title" }, t.title),
+-                  el("div", { class: "tb-card-desc" }, t.desc)
+-                ),
+-                el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++                { class: "tb-option-label-row" },
++                el("span", { class: "tb-radio-dot", "aria-hidden": "true" }),
++                el("span", { class: "tb-option-label" }, t.title)
+               )
+-            )
+-          )
++            );
++          })
+         )
+       ),
+       el(
+         "div",
+-        { class: "tb-section" },
++        { class: "tb-section tb-section-divided" },
++        el("h2", { class: "tb-section-title" }, "New Tab clock"),
+         el(
+           "div",
+-          { class: "tb-section-head" },
+-          el("h2", { class: "tb-section-title" }, "New Tab Clock"),
+-          el("span", { class: "tb-section-hint" }, "Shown in top-left corner")
+-        ),
+-        el(
+-          "div",
+-          { class: "tb-clock-grid" },
++          {
++            class: "tb-clock-grid",
++            role: "radiogroup",
++            "aria-label": "New Tab clock format",
++          },
+           el(
+             "button",
+             {
+               type: "button",
+-              class: "tb-option-card",
+-              "aria-pressed": String(!state.clock24h),
++              role: "radio",
++              class: "tb-clock-option",
++              "aria-checked": String(!state.clock24h),
+               onClick: () => selectClock(false),
+             },
+             el(
+               "div",
+               { class: "tb-clock-sample" },
+-              el("span", { class: "tb-clock-sample-time", "data-clock": "12" }, c12.time),
+-              el("span", { class: "tb-clock-sample-ampm", "data-clock-ampm": "12" }, c12.ampm)
++              el(
++                "span",
++                { class: "tb-clock-sample-time", "data-clock": "12" },
++                c12.time
++              ),
++              el(
++                "span",
++                { class: "tb-clock-sample-ampm", "data-clock-ampm": "12" },
++                c12.ampm
++              )
+             ),
+             el(
+               "div",
+-              { class: "tb-card-meta" },
+-              el(
+-                "div",
+-                {},
+-                el("div", { class: "tb-card-title" }, "12-hour (AM / PM)"),
+-                el("div", { class: "tb-card-desc" }, "Classic 12-hour clock with am/pm indicator")
+-              ),
+-              el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++              { class: "tb-option-label-row" },
++              el("span", { class: "tb-radio-dot", "aria-hidden": "true" }),
++              el("span", { class: "tb-option-label" }, "12-hour")
+             )
+           ),
+           el(
+             "button",
+             {
+               type: "button",
+-              class: "tb-option-card",
+-              "aria-pressed": String(state.clock24h),
++              role: "radio",
++              class: "tb-clock-option",
++              "aria-checked": String(state.clock24h),
+               onClick: () => selectClock(true),
+             },
+             el(
+               "div",
+               { class: "tb-clock-sample" },
+-              el("span", { class: "tb-clock-sample-time", "data-clock": "24" }, c24.time)
++              el(
++                "span",
++                { class: "tb-clock-sample-time", "data-clock": "24" },
++                c24.time
++              )
+             ),
+             el(
+               "div",
+-              { class: "tb-card-meta" },
+-              el(
+-                "div",
+-                {},
+-                el("div", { class: "tb-card-title" }, "24-hour"),
+-                el("div", { class: "tb-card-desc" }, "Clean 24-hour military / ISO format")
+-              ),
+-              el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++              { class: "tb-option-label-row" },
++              el("span", { class: "tb-radio-dot", "aria-hidden": "true" }),
++              el("span", { class: "tb-option-label" }, "24-hour")
+             )
+           )
+         )
+@@ -773,9 +712,9 @@
+ 
+   function renderLayoutStep() {
+     const layoutOptions = [
+-      { id: "classic", label: "Classic" },
+-      { id: "dynamic", label: "Dynamic" },
+-      { id: "compact", label: "Compact" },
++      { id: "classic", label: "Classic", desc: "Tabs above address bar" },
++      { id: "dynamic", label: "Dynamic", desc: "Address bar above tabs" },
++      { id: "compact", label: "Compact", desc: "Single combined bar" },
+     ];
+ 
+     return el(
+@@ -784,53 +723,41 @@
+       el(
+         "div",
+         { class: "tb-hero" },
+-        el("h1", { class: "tb-title" }, "Choose your layout"),
++        el("h1", { class: "tb-title" }, "Layout"),
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Pick how your tabs and address bar are arranged. Changes apply live — you can switch anytime in Settings → Appearance."
++          "Choose how tabs and the address bar are arranged."
+         )
+       ),
+       el(
+         "div",
+-        { class: "tb-section" },
+-        el(
+-          "div",
+-          { class: "tb-section-head" },
+-          el("h2", { class: "tb-section-title" }, "Layout"),
+-          el("span", { class: "tb-section-hint" }, "Applies immediately")
+-        ),
+-        el(
+-          "div",
+-          { class: "tb-layout-panel" },
+-          el(
+-            "div",
++        {
++          class: "tb-layout-grid",
++          role: "radiogroup",
++          "aria-label": "Browser layout",
++        },
++        layoutOptions.map(opt => {
++          const selected = state.layout === opt.id;
++          return el(
++            "button",
+             {
+-              class: "tb-layout-grid",
+-              role: "radiogroup",
+-              "aria-label": "Browser layout",
++              type: "button",
++              role: "radio",
++              class: "tb-visual-option",
++              "aria-checked": String(selected),
++              onClick: () => selectLayout(opt.id),
+             },
+-            layoutOptions.map(opt => {
+-              const selected = state.layout === opt.id;
+-              return el(
+-                "button",
+-                {
+-                  type: "button",
+-                  role: "radio",
+-                  class: "tb-layout-card",
+-                  "aria-checked": String(selected),
+-                  onClick: () => selectLayout(opt.id),
+-                },
+-                buildLayoutWireframe(opt.id),
+-                el("span", { class: "tb-layout-label" }, opt.label),
+-                el("span", {
+-                  class: "tb-layout-radio",
+-                  "aria-hidden": "true",
+-                })
+-              );
+-            })
+-          )
+-        )
++            buildLayoutWireframe(opt.id),
++            el(
++              "div",
++              { class: "tb-option-label-row" },
++              el("span", { class: "tb-radio-dot", "aria-hidden": "true" }),
++              el("span", { class: "tb-option-label" }, opt.label)
++            ),
++            el("span", { class: "tb-option-desc" }, opt.desc)
++          );
++        })
+       )
+     );
+   }
+@@ -839,35 +766,23 @@
+     const aiChoices = [
+       {
+         enabled: false,
+-        eyebrow: "Zero AI · Pure Browser",
+         title: "I hate AI",
+-        tagline:
+-          "Turn off all AI integrations and keep Tasteful Browser completely AI-free.",
+-        icon: "aiOff",
+-        bulletIcon: "bulletMinus",
++        summary: "Keep all AI features and integrations off.",
+         points: [
+-          "Hides the top-bar AI Control icon and dropdown",
+-          "Disables local MCP, WebDriver BiDi & Marionette agent connections",
+-          "Keeps all built-in browser AI permanently blocked",
++          "Hides the toolbar AI button",
++          "Disables local agent and MCP connections",
++          "Blocks built-in browser AI features",
+         ],
+-        footnote:
+-          "Changed your mind later? Turn it on anytime in Settings → AI control.",
+       },
+       {
+         enabled: true,
+-        eyebrow: "Local Control · Agents Ready",
+         title: "I love AI",
+-        tagline:
+-          "Enable local AI agent control for coding harnesses, MCP servers, and browser automation.",
+-        icon: "aiOn",
+-        bulletIcon: "bulletCheck",
++        summary: "Allow local AI agents and MCP tools to control tabs.",
+         points: [
+-          "Shows the top-bar AI Control icon for one-click agent connections",
+-          "Enables local MCP, WebDriver BiDi & Marionette debugging",
+-          "Groups AI-controlled tabs automatically with safety prompts & banners",
++          "Shows the toolbar AI button",
++          "Enables local agent and MCP connections",
++          "Groups agent-controlled tabs with safety prompts",
+         ],
+-        footnote:
+-          "Configure ports, prompts, and autostart anytime in Settings → AI control.",
+       },
+     ];
+ 
+@@ -881,72 +796,41 @@
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Tasteful Browser is built for both crowds. Pick your side — it applies live with no restart, and you can switch anytime in Settings → AI control."
++          "You can change this anytime in Settings → AI control."
+         )
+       ),
+       el(
+         "div",
+-        { class: "tb-section" },
+-        el(
+-          "div",
+-          { class: "tb-section-head" },
+-          el("h2", { class: "tb-section-title" }, "AI Preference"),
+-          el(
+-            "span",
+-            { class: "tb-section-hint" },
+-            state.aiEnabled
+-              ? "Active: Local AI Control enabled"
+-              : "Active: AI-free mode"
+-          )
+-        ),
+-        el(
+-          "div",
+-          {
+-            class: "tb-ai-grid",
+-            role: "radiogroup",
+-            "aria-label": "AI preference",
+-          },
+-          aiChoices.map(choice => {
+-            const selected = state.aiEnabled === choice.enabled;
+-            return el(
+-              "button",
+-              {
+-                type: "button",
+-                role: "radio",
+-                class: "tb-option-card tb-ai-card",
+-                "aria-checked": String(selected),
+-                "aria-pressed": String(selected),
+-                onClick: () => selectAiMode(choice.enabled),
+-              },
+-              el(
+-                "div",
+-                { class: "tb-ai-card-head" },
+-                el("span", { class: "tb-ai-icon" }, makeSvg(choice.icon, 22)),
+-                el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
+-              ),
+-              el(
+-                "div",
+-                { class: "tb-ai-copy" },
+-                el("div", { class: "tb-ai-eyebrow" }, choice.eyebrow),
+-                el("div", { class: "tb-ai-title" }, choice.title),
+-                el("div", { class: "tb-ai-tagline" }, choice.tagline)
+-              ),
+-              el(
+-                "ul",
+-                { class: "tb-ai-list" },
+-                choice.points.map(pt =>
+-                  el(
+-                    "li",
+-                    { class: "tb-ai-list-item" },
+-                    el("span", { class: "tb-ai-bullet" }, makeSvg(choice.bulletIcon, 13)),
+-                    el("span", {}, pt)
+-                  )
+-                )
+-              ),
+-              el("div", { class: "tb-ai-footnote" }, choice.footnote)
+-            );
+-          })
+-        )
++        {
++          class: "tb-ai-grid",
++          role: "radiogroup",
++          "aria-label": "AI preference",
++        },
++        aiChoices.map(choice => {
++          const selected = state.aiEnabled === choice.enabled;
++          return el(
++            "button",
++            {
++              type: "button",
++              role: "radio",
++              class: "tb-ai-option",
++              "aria-checked": String(selected),
++              onClick: () => selectAiMode(choice.enabled),
++            },
++            el(
++              "div",
++              { class: "tb-ai-head" },
++              el("span", { class: "tb-ai-title" }, choice.title),
++              el("span", { class: "tb-radio-dot", "aria-hidden": "true" })
++            ),
++            el("p", { class: "tb-ai-summary" }, choice.summary),
++            el(
++              "ul",
++              { class: "tb-ai-list" },
++              choice.points.map(pt => el("li", {}, pt))
++            )
++          );
++        })
+       )
+     );
+   }
+@@ -963,27 +847,20 @@
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Choose your default search engine and decide whether browsing history persists between sessions."
++          "Choose a default search engine and history behavior."
+         )
+       ),
+       el(
+         "div",
+         { class: "tb-section" },
++        el("h2", { class: "tb-section-title" }, "Default search engine"),
+         el(
+           "div",
+-          { class: "tb-section-head" },
+-          el("h2", { class: "tb-section-title" }, "Default Search Engine"),
+-          el(
+-            "span",
+-            { class: "tb-section-hint" },
+-            state.defaultEngineName
+-              ? `Active: ${state.defaultEngineName}`
+-              : "Pick one"
+-          )
+-        ),
+-        el(
+-          "div",
+-          { class: "tb-search-grid" },
++          {
++            class: "tb-search-grid",
++            role: "radiogroup",
++            "aria-label": "Default search engine",
++          },
+           engines.map(eng => {
+             const active =
+               eng.name.toLowerCase() === state.defaultEngineName.toLowerCase();
+@@ -991,8 +868,9 @@
+               "button",
+               {
+                 type: "button",
+-                class: "tb-search-card",
+-                "aria-pressed": String(active),
++                role: "radio",
++                class: "tb-search-option",
++                "aria-checked": String(active),
+                 onClick: () => selectSearchEngine(eng),
+               },
+               el(
+@@ -1015,50 +893,37 @@
+                 ),
+                 el(
+                   "div",
+-                  { style: "min-width:0" },
++                  { class: "tb-search-text" },
+                   el("div", { class: "tb-search-name" }, eng.name),
+-                  el("div", { class: "tb-search-tag" }, eng.tag || "Search")
++                  eng.tag && el("div", { class: "tb-search-tag" }, eng.tag)
+                 )
+               ),
+-              el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++              el("span", { class: "tb-radio-dot", "aria-hidden": "true" })
+             );
+           })
+         )
+       ),
+       el(
+         "div",
+-        { class: "tb-section" },
+-        el(
+-          "div",
+-          { class: "tb-section-head" },
+-          el("h2", { class: "tb-section-title" }, "Browsing History"),
+-          el("span", { class: "tb-section-hint" }, "Changeable anytime in Settings")
+-        ),
++        { class: "tb-section tb-section-divided" },
++        el("h2", { class: "tb-section-title" }, "Browsing history"),
+         el(
+           "div",
+-          { class: "tb-history-card" },
++          { class: "tb-setting-row" },
+           el(
+             "div",
+-            { class: "tb-history-info" },
+-            el("span", { class: "tb-icon-badge" }, makeSvg("history", 20)),
++            { class: "tb-setting-copy" },
+             el(
+               "div",
+-              {},
+-              el("div", { class: "tb-history-title" }, "Clear browsing history on exit"),
+-              el(
+-                "div",
+-                { class: "tb-history-desc" },
+-                state.clearHistoryOnExit
+-                  ? "Browsing and download history will be wiped automatically whenever you quit Tasteful Browser."
+-                  : "Browsing history stays saved locally for fast address-bar autocomplete and session recall."
+-              ),
+-              el(
+-                "span",
+-                { class: "tb-history-status" },
+-                state.clearHistoryOnExit
+-                  ? "Mode: Clear history on exit"
+-                  : "Mode: Keep browsing history"
+-              )
++              { class: "tb-setting-title" },
++              "Clear browsing history on exit"
++            ),
++            el(
++              "div",
++              { class: "tb-setting-desc" },
++              state.clearHistoryOnExit
++                ? "Deletes browsing and download history when you quit."
++                : "Keeps browsing history locally for address-bar suggestions."
+             )
+           ),
+           el(
+@@ -1084,12 +949,6 @@
+       ...EXTENSION_GROUPS.map(g => ({ id: g.id, label: g.label })),
+     ];
+ 
+-    const ytGroup = EXTENSION_GROUPS.find(g => g.id === "youtube");
+-    const ytInstalledCount = ytGroup.items.filter(it =>
+-      state.installedIds.has(it.guid)
+-    ).length;
+-    const ytAllInstalled = ytInstalledCount === ytGroup.items.length;
+-
+     const visibleGroups =
+       state.extFilter === "all"
+         ? EXTENSION_GROUPS
+@@ -1101,23 +960,24 @@
+       el(
+         "div",
+         { class: "tb-hero" },
+-        el("h1", { class: "tb-title" }, "Recommended Extensions"),
++        el("h1", { class: "tb-title" }, "Extensions"),
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Install curated extensions directly from Mozilla Add-ons — one click, signed and verified."
++          "Optional add-ons from Mozilla Add-ons."
+         )
+       ),
+       el(
+         "div",
+-        { class: "tb-filter-row" },
++        { class: "tb-tabs", role: "tablist", "aria-label": "Extension categories" },
+         filters.map(f =>
+           el(
+             "button",
+             {
+               type: "button",
+-              class: "tb-filter-chip",
+-              "aria-pressed": String(state.extFilter === f.id),
++              role: "tab",
++              class: "tb-tab",
++              "aria-selected": String(state.extFilter === f.id),
+               onClick: () => {
+                 state.extFilter = f.id;
+                 render();
+@@ -1127,53 +987,44 @@
+           )
+         )
+       ),
+-      (state.extFilter === "all" || state.extFilter === "youtube") &&
+-        el(
+-          "div",
+-          { class: "tb-pack-banner" },
+-          el(
+-            "div",
+-            { class: "tb-pack-left" },
+-            el("span", { class: "tb-icon-badge" }, makeSvg("package", 20)),
+-            el(
+-              "div",
+-              {},
+-              el("div", { class: "tb-pack-title" }, ytGroup.packTitle),
+-              el("div", { class: "tb-pack-sub" }, ytGroup.packDesc)
+-            )
+-          ),
+-          el(
+-            "button",
+-            {
+-              type: "button",
+-              class: `tb-ext-btn ${ytAllInstalled ? "is-installed" : "is-primary"}`,
+-              disabled: state.packBusy || ytAllInstalled,
+-              onClick: installYouTubePack,
+-            },
+-            state.packBusy
+-              ? state.packProgress || "Installing…"
+-              : ytAllInstalled
+-                ? "All 3 Installed ✓"
+-                : `Install Pack (${ytGroup.items.length - ytInstalledCount})`
+-          )
+-        ),
+       el(
+         "div",
+         { class: "tb-ext-scroll" },
+-        visibleGroups.map(group =>
+-          el(
++        visibleGroups.map(group => {
++          const remaining = group.isPack
++            ? group.items.filter(it => !state.installedIds.has(it.guid)).length
++            : 0;
++          return el(
+             "div",
+             { class: "tb-ext-group" },
+-            el("div", { class: "tb-ext-group-label" }, group.label),
+             el(
+               "div",
+-              { class: "tb-ext-grid" },
++              { class: "tb-ext-group-head" },
++              el("h2", { class: "tb-ext-group-label" }, group.label),
++              group.isPack &&
++                (remaining > 0 || state.packBusy) &&
++                el(
++                  "button",
++                  {
++                    type: "button",
++                    class: "tb-text-action",
++                    disabled: state.packBusy,
++                    onClick: installYouTubePack,
++                  },
++                  state.packBusy
++                    ? state.packProgress || "Installing…"
++                    : `Install all (${remaining})`
++                )
++            ),
++            el(
++              "div",
++              { class: "tb-ext-list" },
+               group.items.map(item => {
+                 const isInstalled = state.installedIds.has(item.guid);
+                 const isBusy = state.busyIds.has(item.guid);
+                 return el(
+                   "div",
+-                  { class: "tb-ext-card" },
++                  { class: "tb-ext-row" },
+                   el(
+                     "div",
+                     { class: "tb-ext-left" },
+@@ -1183,7 +1034,7 @@
+                       (() => {
+                         const src = window.TB_EXT_ICONS?.[item.slug];
+                         if (!src) {
+-                          return makeSvg(item.icon, 18);
++                          return makeSvg(item.icon, 20);
+                         }
+                         const img = el("img", {
+                           class: "tb-ext-logo",
+@@ -1192,7 +1043,7 @@
+                           decoding: "async",
+                         });
+                         img.addEventListener("error", () => {
+-                          img.replaceWith(makeSvg(item.icon, 18));
++                          img.replaceWith(makeSvg(item.icon, 20));
+                         });
+                         return img;
+                       })()
+@@ -1210,7 +1061,9 @@
+                       type: "button",
+                       class: `tb-ext-btn ${isInstalled ? "is-installed" : ""}`,
+                       disabled: isBusy,
+-                      title: isInstalled ? "Click to remove" : `Install ${item.name}`,
++                      title: isInstalled
++                        ? `Remove ${item.name}`
++                        : `Install ${item.name}`,
+                       onClick: () => toggleExtension(item),
+                     },
+                     isBusy
+@@ -1218,64 +1071,66 @@
+                         ? "Removing…"
+                         : "Installing…"
+                       : isInstalled
+-                        ? "Installed ✓"
++                        ? "Installed"
+                         : "Install"
+                   )
+                 );
+               })
+             )
+-          )
+-        )
++          );
++        })
+       )
+     );
+   }
+ 
+   function renderDoneStep() {
+-    const themeNames = { system: "System", dark: "Dark (OLED)", light: "Light" };
++    const themeNames = { system: "System", dark: "Dark", light: "Light" };
+     const layoutNames = {
+       classic: "Classic",
+       dynamic: "Dynamic",
+       compact: "Compact",
+     };
+-    const layoutSummary = layoutNames[state.layout] || "Classic";
+     const allItems = EXTENSION_GROUPS.flatMap(g => g.items);
+     const installedNames = allItems
+       .filter(it => state.installedIds.has(it.guid))
+       .map(it => it.name);
+ 
+-    const summaryCards = [
++    const rows = [
+       {
+         label: "Theme",
+         value: themeNames[state.theme] || "System",
+         stepIdx: 0,
+       },
+       {
++        label: "New Tab clock",
++        value: state.clock24h ? "24-hour" : "12-hour",
++        stepIdx: 0,
++      },
++      {
+         label: "Layout",
+-        value: layoutSummary,
++        value: layoutNames[state.layout] || "Classic",
+         stepIdx: 1,
+       },
+       {
+-        label: "AI Control",
+-        value: state.aiEnabled ? "Enabled (Love AI)" : "Disabled (AI-free)",
++        label: "AI",
++        value: state.aiEnabled ? "Enabled" : "Off",
+         stepIdx: 2,
+       },
+       {
+-        label: "New Tab Clock",
+-        value: state.clock24h ? "24-hour clock" : "12-hour (AM / PM)",
+-        stepIdx: 0,
+-      },
+-      {
+-        label: "Default Search",
++        label: "Default search",
+         value: state.defaultEngineName || "Default",
+         stepIdx: 3,
+       },
+       {
+-        label: "Browsing History",
+-        value: state.clearHistoryOnExit
+-          ? "Clear history on exit"
+-          : "Keep browsing history",
++        label: "Browsing history",
++        value: state.clearHistoryOnExit ? "Clear on exit" : "Keep",
+         stepIdx: 3,
+       },
++      {
++        label: "Extensions",
++        value: installedNames.length ? installedNames.join(", ") : "None",
++        stepIdx: 4,
++      },
+     ];
+ 
+     return el(
+@@ -1284,68 +1139,36 @@
+       el(
+         "div",
+         { class: "tb-hero" },
+-        el("h1", { class: "tb-title" }, "You're all set"),
++        el("h1", { class: "tb-title" }, "Summary"),
+         el(
+           "p",
+           { class: "tb-subtitle" },
+-          "Your preferences are already saved. You can revisit this screen anytime at about:welcome."
++          "Your choices are saved. Open about:welcome anytime to change them."
+         )
+       ),
+       el(
+-        "div",
+-        { class: "tb-summary-grid" },
+-        summaryCards.map(c =>
++        "dl",
++        { class: "tb-summary-list" },
++        rows.map(row =>
+           el(
+             "div",
+-            { class: "tb-summary-item" },
+-            el(
+-              "div",
+-              {},
+-              el("div", { class: "tb-summary-label" }, c.label),
+-              el("div", { class: "tb-summary-value" }, c.value)
+-            ),
++            { class: "tb-summary-row" },
++            el("dt", { class: "tb-summary-label" }, row.label),
++            el("dd", { class: "tb-summary-value" }, row.value),
+             el(
+               "button",
+               {
+                 type: "button",
+-                class: "tb-summary-edit",
++                class: "tb-text-action",
+                 onClick: () => {
+-                  state.step = c.stepIdx;
++                  state.step = row.stepIdx;
+                   render();
+                 },
+               },
+-              "Edit"
++              "Change"
+             )
+           )
+         )
+-      ),
+-      el(
+-        "div",
+-        { class: "tb-summary-item" },
+-        el(
+-          "div",
+-          {},
+-          el("div", { class: "tb-summary-label" }, "Recommended Extensions"),
+-          el(
+-            "div",
+-            { class: "tb-summary-value" },
+-            installedNames.length
+-              ? installedNames.join(" · ")
+-              : "None installed yet — you can add them anytime"
+-          )
+-        ),
+-        el(
+-          "button",
+-          {
+-            type: "button",
+-            class: "tb-summary-edit",
+-            onClick: () => {
+-              state.step = 4;
+-              render();
+-            },
+-          },
+-          "Browse"
+-        )
+       )
+     );
+   }
+@@ -1357,15 +1180,17 @@
+     return el(
+       "footer",
+       { class: "tb-footer" },
+-      el(
+-        "button",
+-        {
+-          type: "button",
+-          class: "tb-btn tb-btn-ghost",
+-          onClick: finishOnboarding,
+-        },
+-        "Skip setup"
+-      ),
++      !isLast
++        ? el(
++            "button",
++            {
++              type: "button",
++              class: "tb-btn tb-btn-ghost",
++              onClick: finishOnboarding,
++            },
++            "Skip"
++          )
++        : el("span"),
+       el(
+         "div",
+         { class: "tb-footer-actions" },
+@@ -1380,7 +1205,6 @@
+                 render();
+               },
+             },
+-            makeSvg("arrowLeft", 15),
+             "Back"
+           ),
+         el(
+@@ -1397,8 +1221,7 @@
+               }
+             },
+           },
+-          isLast ? "Start Browsing" : "Continue",
+-          makeSvg("arrowRight", 15)
++          isLast ? "Start browsing" : "Continue"
+         )
+       )
+     );
