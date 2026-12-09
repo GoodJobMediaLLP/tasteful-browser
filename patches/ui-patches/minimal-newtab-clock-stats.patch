@@ -1,8 +1,6 @@
-Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and real ad-blocker & tracker protection stats
----
 --- a/browser/actors/AboutNewTabParent.sys.mjs
 +++ b/browser/actors/AboutNewTabParent.sys.mjs
-@@ -7,8 +7,121 @@
+@@ -7,8 +7,124 @@
  ChromeUtils.defineESModuleGetters(lazy, {
    AboutNewTab: "resource:///modules/AboutNewTab.sys.mjs",
    ASRouter: "resource:///modules/asrouter/ASRouter.sys.mjs",
@@ -112,19 +110,22 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +  const bandwidthBytes = totalBlocked * 14540;
 +  const timeSavedSeconds = Math.round(totalBlocked * 0.052);
 +
++  const clock24h = Services.prefs.getBoolPref("tasteful.newtab.clock24h", false);
++
 +  return {
 +    totalBlocked,
 +    etpBlocked,
 +    uboBlocked: netBlocked,
 +    bandwidthBytes,
 +    timeSavedSeconds,
++    clock24h,
 +  };
 +}
 +
  // A mapping of loaded new tab pages, where the mapping is:
  //   browser -> { actor, browser, browsingContext, portID, url, loaded }
  let gLoadedTabs = new Map();
-@@ -140,6 +253,10 @@
+@@ -140,6 +256,18 @@
          break;
        }
  
@@ -132,12 +133,20 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +        return getTastefulBlockerStats();
 +      }
 +
++      case "Tasteful:SetClock24h": {
++        Services.prefs.setBoolPref(
++          "tasteful.newtab.clock24h",
++          Boolean(message.data?.clock24h)
++        );
++        return true;
++      }
++
        case "AssignRenderer": {
          // This could have been called by the remote renderer host document
          // early during startup, before we've had a chance to have
 --- a/browser/actors/AboutNewTabChild.sys.mjs
 +++ b/browser/actors/AboutNewTabChild.sys.mjs
-@@ -50,8 +50,13 @@
+@@ -50,8 +50,18 @@
          let xrayedWin = Cu.waiveXrays(this.contentWindow);
          xrayedWin.__REMOTE_RENDERER__ = true;
        }
@@ -145,13 +154,18 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +      this.contentWindow.addEventListener("TastefulNewTab:RequestStats", () => {
 +        this.#pushTastefulStats();
 +      });
++      this.contentWindow.addEventListener("TastefulNewTab:SetClock24h", ev => {
++        this.sendAsyncMessage("Tasteful:SetClock24h", {
++          clock24h: Boolean(ev.detail?.clock24h),
++        });
++      });
      } else if (event.type == "load") {
        this.sendAsyncMessage("Load");
 +      this.#pushTastefulStats();
      } else if (event.type == "DOMContentLoaded") {
        if (!this.contentWindow.document.body.firstElementChild) {
          return; // about:newtab is a blank page
-@@ -138,6 +143,7 @@
+@@ -138,6 +148,7 @@
        } else {
          this.contentWindow.windowUtils.imageAnimationMode =
            Ci.imgIContainer.kNormalAnimMode;
@@ -159,7 +173,7 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
  
          // Don't show the notification in non-permanent private windows
          // since it is expected to have very little opt-in here.
-@@ -159,6 +165,20 @@
+@@ -159,6 +170,20 @@
      }
    }
  
@@ -182,7 +196,7 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
        return;
 --- a/browser/extensions/newtab/data/content/newtab-render.js
 +++ b/browser/extensions/newtab/data/content/newtab-render.js
-@@ -28,3 +28,251 @@
+@@ -28,3 +28,264 @@
    // exported by activity-stream.bundle.js
    window.NewtabRenderUtils.renderWithoutState();
  }
@@ -338,6 +352,11 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +    try {
 +      localStorage.setItem("tb.clock.24h", use24h ? "1" : "0");
 +    } catch {}
++    window.dispatchEvent(
++      new CustomEvent("TastefulNewTab:SetClock24h", {
++        detail: { clock24h: use24h },
++      })
++    );
 +    renderClock();
 +  });
 +
@@ -415,6 +434,14 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +    const [tNum, tUnit] = formatDuration(Number(stats.timeSavedSeconds) || 0);
 +    timeStat.num.textContent = tNum;
 +    timeStat.unit.textContent = tUnit;
++
++    if (typeof stats.clock24h === "boolean" && stats.clock24h !== use24h) {
++      use24h = stats.clock24h;
++      try {
++        localStorage.setItem("tb.clock.24h", use24h ? "1" : "0");
++      } catch {}
++      renderClock();
++    }
 +
 +    statsEl.title = `uBlock Origin & network blocks: ${(stats.uboBlocked || 0).toLocaleString()} · Enhanced Tracking Protection: ${(stats.etpBlocked || 0).toLocaleString()}`;
 +  }

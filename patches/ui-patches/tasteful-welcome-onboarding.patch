@@ -1,0 +1,2409 @@
+--- a/browser/components/aboutwelcome/actors/AboutWelcomeParent.sys.mjs
++++ b/browser/components/aboutwelcome/actors/AboutWelcomeParent.sys.mjs
+@@ -22,6 +22,7 @@
+   MessagingSystemAllowlists:
+     "resource://messaging-system/lib/MessagingSystemAllowlists.sys.mjs",
+   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
++  SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+   ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
+   SpecialMessageActions:
+     "resource://messaging-system/lib/SpecialMessageActions.sys.mjs",
+@@ -63,6 +64,15 @@
+   ALPENGLOW: "firefox-alpenglow@mozilla.org",
+ };
+ 
++const TB_THEME_IDS = {
++  system: "default-theme@mozilla.org",
++  dark: "firefox-compact-dark@mozilla.org",
++  light: "firefox-compact-light@mozilla.org",
++};
++
++const TB_CLOCK_24H_PREF = "tasteful.newtab.clock24h";
++const TB_ONBOARDING_DONE_PREF = "tasteful.onboarding.completed";
++
+ let nimbusReadyPromise = null;
+ 
+ // Only gate about:welcome on Nimbus being ready when:
+@@ -422,6 +432,184 @@
+           featureConfig: lazy.NimbusFeatures.aboutwelcome.getAllVariables(),
+         };
+       }
++      case "TBWelcome:GET_STATE": {
++        await lazy.SearchService.init();
++        const visibleEngines = await lazy.SearchService.getVisibleEngines();
++        const currentDefault = await lazy.SearchService.getDefault();
++        const engines = [];
++        for (const eng of visibleEngines) {
++          let iconURL = "";
++          try {
++            iconURL = (await eng.getIconURL()) || "";
++          } catch {}
++          engines.push({
++            id: eng.id,
++            name: eng.name,
++            iconURL,
++            isDefault: currentDefault && eng.name === currentDefault.name,
++          });
++        }
++
++        const sanitizeOnShutdown = Services.prefs.getBoolPref(
++          "privacy.sanitize.sanitizeOnShutdown",
++          true
++        );
++        const clearHist =
++          Services.prefs.getBoolPref(
++            "privacy.clearOnShutdown_v2.browsingHistoryAndDownloads",
++            false
++          ) ||
++          Services.prefs.getBoolPref(
++            "privacy.clearOnShutdown_v2.historyFormDataAndDownloads",
++            false
++          );
++
++        const themes = await lazy.AddonManager.getAddonsByTypes(["theme"]);
++        const activeTheme = themes.find(addon => addon.isActive);
++        let theme = "system";
++        if (activeTheme?.id === TB_THEME_IDS.dark) {
++          theme = "dark";
++        } else if (activeTheme?.id === TB_THEME_IDS.light) {
++          theme = "light";
++        }
++
++        const clock24h = Services.prefs.getBoolPref(TB_CLOCK_24H_PREF, false);
++        const activeAddons = await lazy.AddonManager.getActiveAddons();
++        const installedAddonIds = activeAddons.addons.map(a => a.id);
++
++        return {
++          engines,
++          defaultEngineName: currentDefault ? currentDefault.name : "",
++          clearHistoryOnExit: Boolean(sanitizeOnShutdown && clearHist),
++          theme,
++          clock24h,
++          installedAddonIds,
++        };
++      }
++      case "TBWelcome:SET_SEARCH_ENGINE": {
++        await lazy.SearchService.init();
++        const visibleEngines = await lazy.SearchService.getVisibleEngines();
++        let target = visibleEngines.find(
++          e => e.name.toLowerCase() === (data?.name || "").toLowerCase()
++        );
++        if (!target && data?.url) {
++          target = await lazy.SearchService.addUserEngine({
++            name: data.name,
++            url: data.url,
++            suggestUrl: data.suggestUrl || undefined,
++            alias: data.alias || undefined,
++          });
++        }
++        if (!target) {
++          return { ok: false, error: "Engine not found" };
++        }
++        await lazy.SearchService.setDefault(
++          target,
++          lazy.SearchService.CHANGE_REASON.USER
++        );
++        return { ok: true, name: target.name };
++      }
++      case "TBWelcome:SET_HISTORY_MODE": {
++        const clearOnExit = Boolean(data?.clearOnExit);
++        if (clearOnExit) {
++          Services.prefs.setBoolPref(
++            "privacy.sanitize.sanitizeOnShutdown",
++            true
++          );
++        }
++        Services.prefs.setBoolPref(
++          "privacy.clearOnShutdown_v2.browsingHistoryAndDownloads",
++          clearOnExit
++        );
++        Services.prefs.setBoolPref(
++          "privacy.clearOnShutdown_v2.historyFormDataAndDownloads",
++          clearOnExit
++        );
++        return { ok: true, clearOnExit };
++      }
++      case "TBWelcome:SET_THEME": {
++        const key = data?.theme;
++        const themeId = TB_THEME_IDS[key] || TB_THEME_IDS.system;
++        await lazy.BuiltInThemes.ensureBuiltInThemes();
++        const addon = await lazy.AddonManager.getAddonByID(themeId);
++        if (!addon) {
++          return { ok: false, error: "Theme not found" };
++        }
++        await addon.enable();
++        return { ok: true, theme: key in TB_THEME_IDS ? key : "system" };
++      }
++      case "TBWelcome:SET_CLOCK_FORMAT": {
++        const clock24h = Boolean(data?.clock24h);
++        Services.prefs.setBoolPref(TB_CLOCK_24H_PREF, clock24h);
++        return { ok: true, clock24h };
++      }
++      case "TBWelcome:INSTALL_ADDON": {
++        const { guid, slug } = data || {};
++        if (!slug) {
++          return { ok: false, error: "Missing addon slug" };
++        }
++        try {
++          if (guid) {
++            const existing = await lazy.AddonManager.getAddonByID(guid);
++            if (existing) {
++              if (!existing.isActive) {
++                await existing.enable();
++              }
++              return { ok: true, guid: existing.id, installed: true };
++            }
++          }
++
++          let xpiUrl = `https://addons.mozilla.org/firefox/downloads/latest/${encodeURIComponent(slug)}/latest.xpi`;
++          try {
++            const apiResp = await fetch(
++              `https://addons.mozilla.org/api/v5/addons/addon/${encodeURIComponent(slug)}/`
++            );
++            if (apiResp.ok) {
++              const info = await apiResp.json();
++              if (info?.current_version?.file?.url) {
++                xpiUrl = info.current_version.file.url;
++              }
++            }
++          } catch {}
++
++          const install = await lazy.AddonManager.getInstallForURL(xpiUrl, {
++            telemetryInfo: { source: "tasteful-welcome" },
++          });
++          await install.install();
++          return {
++            ok: true,
++            guid: install.addon?.id || guid,
++            installed: true,
++          };
++        } catch (err) {
++          lazy.log.error(`Failed to install addon ${slug}:`, err);
++          return {
++            ok: false,
++            error: String(err?.message || err),
++            installed: false,
++          };
++        }
++      }
++      case "TBWelcome:UNINSTALL_ADDON": {
++        const { guid } = data || {};
++        if (!guid) {
++          return { ok: false, error: "Missing guid" };
++        }
++        try {
++          const existing = await lazy.AddonManager.getAddonByID(guid);
++          if (existing) {
++            await existing.uninstall();
++          }
++          return { ok: true, guid, installed: false };
++        } catch (err) {
++          return { ok: false, error: String(err?.message || err) };
++        }
++      }
++      case "TBWelcome:FINISH": {
++        Services.prefs.setBoolPref(TB_ONBOARDING_DONE_PREF, true);
++        Services.prefs.setBoolPref(DID_SEE_ABOUT_WELCOME_PREF, true);
++        return { ok: true };
++      }
+       default:
+         lazy.log.debug(`Unexpected event ${type} was not handled.`);
+     }
+--- a/browser/components/aboutwelcome/actors/AboutWelcomeChild.sys.mjs
++++ b/browser/components/aboutwelcome/actors/AboutWelcomeChild.sys.mjs
+@@ -157,6 +157,10 @@
+     Cu.exportFunction(this.AWWaitForNimbus.bind(this), window, {
+       defineAs: "AWWaitForNimbus",
+     });
++
++    Cu.exportFunction(this.TBWelcomeCall.bind(this), window, {
++      defineAs: "TBWelcomeCall",
++    });
+   }
+ 
+   /**
+@@ -422,6 +426,10 @@
+     return this.wrapPromise(this.sendQuery("AWPage:WAIT_FOR_NIMBUS"));
+   }
+ 
++  TBWelcomeCall(action, payload = null) {
++    return this.sendQueryAndCloneForContent(`TBWelcome:${action}`, payload);
++  }
++
+   RPMGetFormatURLPref(formatURL) {
+     return Services.urlFormatter.formatURLPref(formatURL);
+   }
+--- a/browser/components/aboutwelcome/jar.mn
++++ b/browser/components/aboutwelcome/jar.mn
+@@ -6,6 +6,8 @@
+   content/browser/aboutwelcome/aboutwelcome.bundle.js (./content/aboutwelcome.bundle.js)
+   content/browser/aboutwelcome/aboutwelcome.css (./content/aboutwelcome.css)
+   content/browser/aboutwelcome/aboutwelcome.html (./content/aboutwelcome.html)
++  content/browser/aboutwelcome/tasteful-welcome.css (./content/tasteful-welcome.css)
++  content/browser/aboutwelcome/tasteful-welcome.js (./content/tasteful-welcome.js)
+ 
+ # This section is for image assets for about:welcome. These are currently
+ # placed in the chrome://activity-stream/ path to provide backwards compability
+--- a/browser/components/aboutwelcome/content/aboutwelcome.html
++++ b/browser/components/aboutwelcome/content/aboutwelcome.html
+@@ -1,78 +1,30 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+-   - License, v. 2.0. If a copy of the MPL was not distributed with this file,
+-   - You can obtain one at http://mozilla.org/MPL/2.0/. -->
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+ 
+ <!doctype html>
+-<html>
++<html lang="en">
+   <head>
+     <meta charset="utf-8" />
+     <meta name="color-scheme" content="light dark" />
+     <meta
+       http-equiv="Content-Security-Policy"
+-      content="default-src 'none'; object-src 'none'; script-src resource: chrome:; media-src resource: chrome: https://assets.mozilla.net  https://www.mozilla.org; connect-src https:; img-src https: data: blob: chrome:; style-src resource: chrome:;"
++      content="default-src 'none'; object-src 'none'; script-src resource: chrome:; connect-src https:; img-src https: data: blob: chrome: moz-extension: resource:; style-src resource: chrome:;"
+     />
+-    <title data-l10n-id="onboarding-welcome-header"></title>
++    <title>Welcome to Tasteful Browser</title>
+     <link
+       rel="icon"
+       type="image/png"
+       href="chrome://branding/content/icon32.png"
+     />
+-    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
+     <link
+       rel="stylesheet"
+-      href="chrome://browser/content/aboutwelcome/aboutwelcome.css"
++      href="chrome://browser/content/aboutwelcome/tasteful-welcome.css"
+     />
+-    <link rel="localization" href="branding/brand.ftl" />
+-    <link rel="localization" href="browser/backupSettings.ftl" />
+-    <link rel="localization" href="preview/onboarding.ftl" />
+-    <link rel="localization" href="browser/newtab/onboarding.ftl" />
+-    <link rel="localization" href="browser/spotlight.ftl" />
+-    <link rel="localization" href="browser/migrationWizard.ftl" />
+-    <link rel="localization" href="toolkit/branding/brandings.ftl" />
+-    <link rel="localization" href="toolkit/global/theme-picker.ftl" />
+   </head>
+   <body>
+-    <div
+-      id="multi-stage-message-root"
+-      class="welcome-container"
+-      role="presentation"
+-    ></div>
+-    <script src="chrome://global/content/vendor/react.js"></script>
+-    <script src="chrome://global/content/vendor/react-dom.js"></script>
++    <main id="tb-welcome-app" class="tb-shell" aria-live="polite"></main>
+     <script src="chrome://browser/content/contentTheme.js"></script>
+-    <script src="chrome://browser/content/aboutwelcome/aboutwelcome.bundle.js"></script>
+-    <script src="chrome://global/content/elements/named-deck.js" async></script>
+-    <script
+-      src="chrome://global/content/elements/panel-list.mjs"
+-      type="module"
+-    ></script>
+-    <script
+-      src="chrome://browser/content/migration/migration-wizard.mjs"
+-      type="module"
+-    ></script>
+-    <script
+-      src="chrome://global/content/elements/moz-segmented-control.mjs"
+-      type="module"
+-    ></script>
+-    <script
+-      src="chrome://global/content/elements/moz-visual-picker.mjs"
+-      type="module"
+-    ></script>
+-    <script
+-      src="chrome://global/content/elements/moz-checkbox.mjs"
+-      type="module"
+-    ></script>
+-    <script
+-      src="chrome://global/content/elements/theme-picker.mjs"
+-      type="module"
+-    ></script>
+-    <script
+-      src="chrome://browser/content/backup/restore-from-backup.mjs"
+-      type="module"
+-    ></script>
+-    <script
+-      src="chrome://global/content/elements/moz-support-link.mjs"
+-      type="module"
+-    ></script>
++    <script src="chrome://browser/content/aboutwelcome/tasteful-welcome.js"></script>
+   </body>
+ </html>
+--- /dev/null
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.css
+@@ -0,0 +1,923 @@
++/* Tasteful Browser — First-Run Onboarding (about:welcome)
++ * Pure monotone OLED Dark & pure white Light palette, tightened concentric squircles,
++ * inverse size-to-weight optical typography, restrained matte depth, soft-gel toggles. */
++
++:root {
++  color-scheme: light dark;
++
++  --tb-bg: light-dark(#ffffff, #000000);
++  --tb-surface: light-dark(#f4f4f6, #0d0d0f);
++  --tb-surface-hover: light-dark(#ececef, #151518);
++  --tb-surface-elevated: light-dark(#e7e7ec, #1b1b1f);
++  --tb-surface-active: light-dark(#141418, #f2f2f4);
++  --tb-surface-active-fg: light-dark(#ffffff, #0a0a0c);
++
++  --tb-fg: light-dark(#111114, #f0f0f2);
++  --tb-fg-muted: light-dark(#5c5c66, #8e8e98);
++  --tb-fg-subtle: light-dark(#787884, #686872);
++
++  --tb-ring: light-dark(rgba(17, 17, 20, 0.14), rgba(255, 255, 255, 0.14));
++  --tb-ring-strong: light-dark(rgba(17, 17, 20, 0.72), rgba(255, 255, 255, 0.62));
++  --tb-divider: light-dark(rgba(17, 17, 20, 0.08), rgba(255, 255, 255, 0.08));
++
++  --tb-gel-blue: #4a94fb;
++  --tb-gel-blue-top: #65a6ff;
++  --tb-gel-blue-bot: #327ef0;
++  --tb-gel-off: light-dark(#d6d6dc, #26262c);
++
++  --tb-ok-bg: light-dark(#e7f5ec, #102418);
++  --tb-ok-fg: light-dark(#166534, #6ee7a0);
++  --tb-err-bg: light-dark(#fdecec, #2b1214);
++  --tb-err-fg: light-dark(#991b1b, #fca5a5);
++
++  --tb-r-outer: 18px;
++  --tb-r-card: 14px;
++  --tb-r-control: 10px;
++  --tb-r-pill: 999px;
++
++  --tb-ease: cubic-bezier(0.22, 1, 0.36, 1);
++  --tb-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
++}
++
++*,
++*::before,
++*::after {
++  box-sizing: border-box;
++}
++
++html,
++body {
++  margin: 0;
++  padding: 0;
++  min-height: 100vh;
++  background: var(--tb-bg);
++  color: var(--tb-fg);
++  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
++  -webkit-font-smoothing: antialiased;
++  overflow-x: hidden;
++}
++
++button {
++  font: inherit;
++  color: inherit;
++  border: 0;
++  background: none;
++  cursor: pointer;
++}
++
++button:focus-visible,
++input:focus-visible {
++  outline: 2px solid var(--tb-ring-strong);
++  outline-offset: 2px;
++}
++
++/* --- Main Shell --- */
++.tb-shell {
++  max-width: 920px;
++  min-height: 100vh;
++  margin: 0 auto;
++  padding: 20px 28px 24px;
++  display: flex;
++  flex-direction: column;
++  justify-content: space-between;
++  gap: 18px;
++}
++
++/* --- Top Header / Stepper --- */
++.tb-topbar {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  flex-wrap: wrap;
++}
++
++.tb-brand {
++  display: inline-flex;
++  align-items: center;
++  gap: 10px;
++}
++
++.tb-brand img {
++  width: 26px;
++  height: 26px;
++  border-radius: 7px;
++  corner-shape: squircle;
++}
++
++.tb-brand-name {
++  font-size: 14px;
++  font-weight: 500;
++  letter-spacing: -0.01em;
++  color: var(--tb-fg);
++}
++
++.tb-stepper {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  padding: 4px;
++  background: var(--tb-surface);
++  border-radius: 14px;
++  corner-shape: squircle;
++}
++
++.tb-step-pill {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  padding: 6px 12px;
++  border-radius: 10px;
++  corner-shape: squircle;
++  font-size: 12.5px;
++  font-weight: 500;
++  color: var(--tb-fg-muted);
++  transition: background-color 160ms var(--tb-ease), color 160ms var(--tb-ease);
++}
++
++.tb-step-pill:hover {
++  color: var(--tb-fg);
++  background: var(--tb-surface-hover);
++}
++
++.tb-step-pill[aria-current="step"] {
++  background: var(--tb-surface-active);
++  color: var(--tb-surface-active-fg);
++}
++
++.tb-step-num {
++  width: 17px;
++  height: 17px;
++  border-radius: 999px;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  font-size: 10.5px;
++  font-weight: 600;
++  background: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
++}
++
++.tb-step-pill[aria-current="step"] .tb-step-num {
++  background: light-dark(rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.16));
++}
++
++/* --- Stage / Step Animation --- */
++.tb-stage {
++  flex: 1;
++  min-height: 0;
++  display: flex;
++  flex-direction: column;
++  justify-content: center;
++  gap: 20px;
++  padding: 4px 0;
++  animation: tbStepIn 240ms var(--tb-ease) both;
++}
++
++@keyframes tbStepIn {
++  from {
++    opacity: 0;
++    transform: translateY(10px);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0);
++  }
++}
++
++/* Inverse size-to-weight optical typography */
++.tb-hero {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.tb-title {
++  margin: 0;
++  font-size: 32px;
++  font-weight: 300;
++  letter-spacing: -0.03em;
++  line-height: 1.12;
++}
++
++.tb-subtitle {
++  margin: 0;
++  font-size: 14.5px;
++  font-weight: 400;
++  color: var(--tb-fg-muted);
++  max-width: 620px;
++  line-height: 1.5;
++}
++
++.tb-section {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++}
++
++.tb-section-head {
++  display: flex;
++  align-items: baseline;
++  justify-content: space-between;
++  gap: 12px;
++}
++
++.tb-section-title {
++  margin: 0;
++  font-size: 16px;
++  font-weight: 450;
++  letter-spacing: -0.015em;
++}
++
++.tb-section-hint {
++  font-size: 12.5px;
++  font-weight: 450;
++  color: var(--tb-fg-muted);
++}
++
++/* --- Theme Picker Cards --- */
++.tb-theme-grid {
++  display: grid;
++  grid-template-columns: repeat(3, minmax(0, 1fr));
++  gap: 12px;
++}
++
++.tb-option-card {
++  position: relative;
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  padding: 12px;
++  background: var(--tb-surface);
++  border-radius: var(--tb-r-outer);
++  corner-shape: squircle;
++  text-align: left;
++  box-shadow: inset 0 0 0 1.5px transparent;
++  transition: background-color 160ms var(--tb-ease), box-shadow 180ms var(--tb-ease), transform 180ms var(--tb-ease);
++}
++
++.tb-option-card:hover {
++  background: var(--tb-surface-hover);
++}
++
++.tb-option-card[aria-pressed="true"] {
++  background: var(--tb-surface-hover);
++  box-shadow: inset 0 0 0 1.5px var(--tb-ring-strong);
++}
++
++.tb-theme-preview {
++  height: 70px;
++  border-radius: 10px;
++  corner-shape: squircle;
++  overflow: hidden;
++  display: flex;
++  flex-direction: column;
++  position: relative;
++}
++
++.tb-theme-preview.is-dark {
++  background: #000000;
++  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
++}
++
++.tb-theme-preview.is-light {
++  background: #ffffff;
++  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
++}
++
++.tb-theme-preview.is-system {
++  background: linear-gradient(125deg, #000000 0%, #000000 49.6%, #ffffff 50.4%, #ffffff 100%);
++  box-shadow: inset 0 0 0 1px var(--tb-ring);
++}
++
++.tb-mini-chrome {
++  height: 22px;
++  padding: 5px 8px;
++  display: flex;
++  align-items: center;
++  gap: 5px;
++}
++
++.is-dark .tb-mini-chrome {
++  background: #0e0e10;
++}
++
++.is-light .tb-mini-chrome {
++  background: #f1f1f4;
++}
++
++.is-system .tb-mini-chrome {
++  background: linear-gradient(125deg, #0e0e10 0%, #0e0e10 49.6%, #f1f1f4 50.4%, #f1f1f4 100%);
++}
++
++.tb-mini-pill {
++  height: 10px;
++  width: 34px;
++  border-radius: 4px;
++}
++
++.tb-mini-url {
++  height: 10px;
++  flex: 1;
++  max-width: 96px;
++  border-radius: 4px;
++}
++
++.is-dark .tb-mini-pill { background: #26262b; }
++.is-dark .tb-mini-url { background: #19191d; }
++.is-light .tb-mini-pill { background: #dcdcdf; }
++.is-light .tb-mini-url { background: #e8e8ec; }
++.is-system .tb-mini-pill { background: rgba(128, 128, 138, 0.35); }
++.is-system .tb-mini-url { background: rgba(128, 128, 138, 0.22); }
++
++.tb-mini-body {
++  flex: 1;
++  padding: 10px 10px 8px;
++  display: flex;
++  flex-direction: column;
++  justify-content: space-between;
++}
++
++.tb-mini-line {
++  height: 6px;
++  width: 48%;
++  border-radius: 3px;
++  opacity: 0.35;
++}
++
++.tb-mini-line.short {
++  width: 28%;
++  opacity: 0.2;
++}
++
++.is-dark .tb-mini-line { background: #ffffff; }
++.is-light .tb-mini-line { background: #111114; }
++.is-system .tb-mini-line { background: #888894; }
++
++.tb-card-meta {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  padding: 0 2px;
++}
++
++.tb-card-title {
++  font-size: 13.5px;
++  font-weight: 500;
++  color: var(--tb-fg);
++}
++
++.tb-card-desc {
++  font-size: 12px;
++  font-weight: 400;
++  color: var(--tb-fg-muted);
++  margin-top: 2px;
++}
++
++.tb-check-dot {
++  width: 18px;
++  height: 18px;
++  border-radius: 999px;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  flex-shrink: 0;
++  background: transparent;
++  box-shadow: inset 0 0 0 1.5px var(--tb-ring);
++  color: transparent;
++  transition: background-color 160ms var(--tb-ease), box-shadow 160ms var(--tb-ease), color 160ms var(--tb-ease), transform 200ms var(--tb-spring);
++}
++
++.tb-option-card[aria-pressed="true"] .tb-check-dot,
++.tb-search-card[aria-pressed="true"] .tb-check-dot {
++  background: var(--tb-surface-active);
++  box-shadow: none;
++  color: var(--tb-surface-active-fg);
++  transform: scale(1.04);
++}
++
++/* --- Clock Picker --- */
++.tb-clock-grid {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 12px;
++}
++
++.tb-clock-sample {
++  display: inline-flex;
++  align-items: flex-start;
++  gap: 3px;
++  padding: 8px 2px 2px;
++  font-variant-numeric: tabular-nums;
++  line-height: 1;
++}
++
++.tb-clock-sample-time {
++  font-size: 32px;
++  font-weight: 300;
++  letter-spacing: -0.03em;
++}
++
++.tb-clock-sample-ampm {
++  font-size: 12px;
++  font-weight: 450;
++  margin-top: 4px;
++  color: var(--tb-fg-muted);
++  text-transform: lowercase;
++}
++
++/* --- Search Engine Grid --- */
++.tb-search-grid {
++  display: grid;
++  grid-template-columns: repeat(3, minmax(0, 1fr));
++  gap: 10px;
++}
++
++.tb-search-card {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 10px;
++  padding: 13px 14px;
++  background: var(--tb-surface);
++  border-radius: var(--tb-r-card);
++  corner-shape: squircle;
++  text-align: left;
++  box-shadow: inset 0 0 0 1.5px transparent;
++  transition: background-color 160ms var(--tb-ease), box-shadow 180ms var(--tb-ease);
++}
++
++.tb-search-card:hover {
++  background: var(--tb-surface-hover);
++}
++
++.tb-search-card[aria-pressed="true"] {
++  background: var(--tb-surface-hover);
++  box-shadow: inset 0 0 0 1.5px var(--tb-ring-strong);
++}
++
++.tb-search-left {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  min-width: 0;
++}
++
++.tb-search-icon {
++  width: 28px;
++  height: 28px;
++  border-radius: 8px;
++  corner-shape: squircle;
++  background: var(--tb-surface-elevated);
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  flex-shrink: 0;
++  font-size: 13px;
++  font-weight: 600;
++  color: var(--tb-fg);
++  overflow: hidden;
++}
++
++.tb-search-icon img {
++  width: 18px;
++  height: 18px;
++  object-fit: contain;
++}
++
++.tb-search-name {
++  font-size: 13.5px;
++  font-weight: 500;
++  white-space: nowrap;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++
++.tb-search-tag {
++  font-size: 11.5px;
++  color: var(--tb-fg-muted);
++  white-space: nowrap;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++
++/* --- History Toggle Card (Soft Gel Switch) --- */
++.tb-history-card {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 20px;
++  padding: 18px 20px;
++  background: var(--tb-surface);
++  border-radius: var(--tb-r-outer);
++  corner-shape: squircle;
++}
++
++.tb-history-info {
++  display: flex;
++  align-items: flex-start;
++  gap: 14px;
++}
++
++.tb-icon-badge {
++  width: 38px;
++  height: 38px;
++  border-radius: 10px;
++  corner-shape: squircle;
++  background: var(--tb-surface-elevated);
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  flex-shrink: 0;
++  color: var(--tb-fg);
++}
++
++.tb-history-title {
++  font-size: 14.5px;
++  font-weight: 500;
++}
++
++.tb-history-desc {
++  font-size: 12.5px;
++  color: var(--tb-fg-muted);
++  margin-top: 3px;
++  line-height: 1.45;
++}
++
++.tb-history-status {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  margin-top: 8px;
++  padding: 3px 9px;
++  border-radius: var(--tb-r-pill);
++  font-size: 11.5px;
++  font-weight: 500;
++  background: var(--tb-surface-elevated);
++  color: var(--tb-fg-muted);
++}
++
++/* Soft-gel toggle matching Tasteful Browser settings */
++.tb-gel-switch {
++  position: relative;
++  width: 44px;
++  height: 26px;
++  border-radius: 9px;
++  corner-shape: squircle;
++  background: var(--tb-gel-off);
++  flex-shrink: 0;
++  padding: 3px;
++  display: inline-flex;
++  align-items: center;
++  transition: background-color 200ms var(--tb-ease), box-shadow 200ms var(--tb-ease);
++  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
++}
++
++.tb-gel-switch[aria-checked="true"] {
++  background: linear-gradient(180deg, var(--tb-gel-blue-top), var(--tb-gel-blue-bot));
++  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.28), 0 2px 8px rgba(74, 148, 251, 0.25);
++}
++
++.tb-gel-knob {
++  width: 20px;
++  height: 20px;
++  border-radius: 6px;
++  corner-shape: squircle;
++  background: #ffffff;
++  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
++  transform: translateX(0);
++  transition: transform 240ms var(--tb-spring);
++}
++
++.tb-gel-switch[aria-checked="true"] .tb-gel-knob {
++  transform: translateX(18px);
++}
++
++/* --- Extensions Section --- */
++.tb-filter-row {
++  display: flex;
++  align-items: center;
++  gap: 6px;
++  flex-wrap: wrap;
++}
++
++.tb-filter-chip {
++  padding: 6px 12px;
++  border-radius: 10px;
++  corner-shape: squircle;
++  font-size: 12.5px;
++  font-weight: 500;
++  background: var(--tb-surface);
++  color: var(--tb-fg-muted);
++  transition: background-color 150ms var(--tb-ease), color 150ms var(--tb-ease);
++}
++
++.tb-filter-chip:hover {
++  background: var(--tb-surface-hover);
++  color: var(--tb-fg);
++}
++
++.tb-filter-chip[aria-pressed="true"] {
++  background: var(--tb-surface-active);
++  color: var(--tb-surface-active-fg);
++}
++
++.tb-pack-banner {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  padding: 16px 18px;
++  background: var(--tb-surface);
++  border-radius: var(--tb-r-outer);
++  corner-shape: squircle;
++  flex-wrap: wrap;
++}
++
++.tb-pack-left {
++  display: flex;
++  align-items: center;
++  gap: 14px;
++  min-width: 0;
++}
++
++.tb-pack-title {
++  font-size: 14.5px;
++  font-weight: 500;
++}
++
++.tb-pack-sub {
++  font-size: 12.5px;
++  color: var(--tb-fg-muted);
++  margin-top: 2px;
++}
++
++.tb-ext-group {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.tb-ext-group-label {
++  font-size: 12px;
++  font-weight: 550;
++  color: var(--tb-fg-muted);
++  padding-inline: 2px;
++  margin-top: 6px;
++}
++
++.tb-ext-grid {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 10px;
++}
++
++.tb-ext-card {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  padding: 12px 14px;
++  background: var(--tb-surface);
++  border-radius: var(--tb-r-card);
++  corner-shape: squircle;
++  transition: background-color 150ms var(--tb-ease);
++}
++
++.tb-ext-card:hover {
++  background: var(--tb-surface-hover);
++}
++
++.tb-ext-left {
++  display: flex;
++  align-items: center;
++  gap: 12px;
++  min-width: 0;
++}
++
++.tb-ext-icon {
++  width: 34px;
++  height: 34px;
++  border-radius: 9px;
++  corner-shape: squircle;
++  background: var(--tb-surface-elevated);
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  flex-shrink: 0;
++  color: var(--tb-fg);
++}
++
++.tb-ext-text {
++  min-width: 0;
++}
++
++.tb-ext-name {
++  font-size: 13.5px;
++  font-weight: 500;
++  white-space: nowrap;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++
++.tb-ext-desc {
++  font-size: 12px;
++  color: var(--tb-fg-muted);
++  margin-top: 2px;
++  line-height: 1.35;
++}
++
++.tb-ext-btn {
++  padding: 7px 13px;
++  border-radius: 9px;
++  corner-shape: squircle;
++  font-size: 12.5px;
++  font-weight: 500;
++  flex-shrink: 0;
++  background: var(--tb-surface-elevated);
++  color: var(--tb-fg);
++  transition: background-color 150ms var(--tb-ease), color 150ms var(--tb-ease), transform 140ms var(--tb-ease);
++}
++
++.tb-ext-btn:hover:not(:disabled) {
++  background: var(--tb-surface-active);
++  color: var(--tb-surface-active-fg);
++}
++
++.tb-ext-btn:active:not(:disabled) {
++  transform: scale(0.97);
++}
++
++.tb-ext-btn:disabled {
++  opacity: 0.6;
++  cursor: wait;
++}
++
++.tb-ext-btn.is-installed {
++  background: var(--tb-ok-bg);
++  color: var(--tb-ok-fg);
++}
++
++.tb-ext-btn.is-installed:hover:not(:disabled) {
++  background: var(--tb-err-bg);
++  color: var(--tb-err-fg);
++}
++
++.tb-ext-btn.is-primary {
++  background: var(--tb-surface-active);
++  color: var(--tb-surface-active-fg);
++}
++
++.tb-ext-btn.is-primary:hover:not(:disabled) {
++  opacity: 0.9;
++}
++
++.tb-ext-scroll {
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++  max-height: clamp(220px, 42vh, 420px);
++  overflow-y: auto;
++  padding-right: 4px;
++}
++
++/* --- Summary Step --- */
++.tb-summary-grid {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 12px;
++}
++
++.tb-summary-item {
++  padding: 16px 18px;
++  background: var(--tb-surface);
++  border-radius: var(--tb-r-card);
++  corner-shape: squircle;
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++}
++
++.tb-summary-label {
++  font-size: 12px;
++  font-weight: 500;
++  color: var(--tb-fg-muted);
++}
++
++.tb-summary-value {
++  font-size: 15px;
++  font-weight: 450;
++  margin-top: 3px;
++}
++
++.tb-summary-edit {
++  font-size: 12px;
++  font-weight: 500;
++  color: var(--tb-fg-muted);
++  padding: 5px 10px;
++  border-radius: 8px;
++  corner-shape: squircle;
++  background: var(--tb-surface-elevated);
++}
++
++.tb-summary-edit:hover {
++  color: var(--tb-fg);
++}
++
++/* --- Footer Nav --- */
++.tb-footer {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  padding-top: 16px;
++  border-top: 1px solid var(--tb-divider);
++}
++
++.tb-footer-actions {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++}
++
++.tb-btn {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 7px;
++  padding: 10px 18px;
++  border-radius: 11px;
++  corner-shape: squircle;
++  font-size: 13.5px;
++  font-weight: 500;
++  transition: background-color 150ms var(--tb-ease), color 150ms var(--tb-ease), transform 140ms var(--tb-ease), opacity 150ms var(--tb-ease);
++}
++
++.tb-btn:active {
++  transform: scale(0.98);
++}
++
++.tb-btn-ghost {
++  color: var(--tb-fg-muted);
++}
++
++.tb-btn-ghost:hover {
++  background: var(--tb-surface);
++  color: var(--tb-fg);
++}
++
++.tb-btn-secondary {
++  background: var(--tb-surface);
++  color: var(--tb-fg);
++}
++
++.tb-btn-secondary:hover {
++  background: var(--tb-surface-hover);
++}
++
++.tb-btn-primary {
++  background: var(--tb-surface-active);
++  color: var(--tb-surface-active-fg);
++  padding-inline: 22px;
++}
++
++.tb-btn-primary:hover {
++  opacity: 0.9;
++}
++
++.tb-toast {
++  position: fixed;
++  bottom: 24px;
++  left: 50%;
++  transform: translateX(-50%) translateY(12px);
++  padding: 9px 15px;
++  border-radius: 11px;
++  corner-shape: squircle;
++  background: var(--tb-surface-active);
++  color: var(--tb-surface-active-fg);
++  font-size: 12.5px;
++  font-weight: 500;
++  opacity: 0;
++  pointer-events: none;
++  transition: opacity 180ms var(--tb-ease), transform 200ms var(--tb-ease);
++  z-index: 20;
++}
++
++.tb-toast.is-visible {
++  opacity: 1;
++  transform: translateX(-50%) translateY(0);
++}
++
++@media (max-width: 740px) {
++  .tb-theme-grid,
++  .tb-search-grid,
++  .tb-ext-grid,
++  .tb-summary-grid,
++  .tb-clock-grid {
++    grid-template-columns: 1fr;
++  }
++  .tb-title {
++    font-size: 28px;
++  }
++}
+--- /dev/null
++++ b/browser/components/aboutwelcome/content/tasteful-welcome.js
+@@ -0,0 +1,1145 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++(function initTastefulWelcome() {
++  "use strict";
++
++  const STEPS = [
++    { id: "appearance", label: "Appearance" },
++    { id: "search", label: "Search & History" },
++    { id: "extensions", label: "Extensions" },
++    { id: "done", label: "Ready" },
++  ];
++
++  // Curated search engines (merged seamlessly with SearchService.getVisibleEngines)
++  const POPULAR_SEARCH_ENGINES = [
++    {
++      name: "DuckDuckGo",
++      tag: "Private · Default-friendly",
++      url: "https://duckduckgo.com/?q={searchTerms}",
++      suggestUrl: "https://ac.duckduckgo.com/ac/?q={searchTerms}&type=list",
++      alias: "@ddg",
++    },
++    {
++      name: "Startpage",
++      tag: "Private Google results",
++      url: "https://www.startpage.com/sp/search?query={searchTerms}",
++      suggestUrl:
++        "https://www.startpage.com/osuggestions?q={searchTerms}",
++      alias: "@sp",
++    },
++    {
++      name: "Brave Search",
++      tag: "Independent index",
++      url: "https://search.brave.com/search?q={searchTerms}",
++      suggestUrl:
++        "https://search.brave.com/api/suggest?q={searchTerms}",
++      alias: "@brave",
++    },
++    {
++      name: "Mojeek",
++      tag: "Independent · No tracking",
++      url: "https://www.mojeek.com/search?q={searchTerms}",
++      alias: "@mj",
++    },
++    {
++      name: "Kagi",
++      tag: "Ad-free · Fast",
++      url: "https://kagi.com/search?q={searchTerms}",
++      suggestUrl: "https://kagi.com/api/autosuggest?q={searchTerms}",
++      alias: "@kagi",
++    },
++    {
++      name: "Google",
++      tag: "Mainstream results",
++      url: "https://www.google.com/search?q={searchTerms}",
++      suggestUrl:
++        "https://www.google.com/complete/search?client=firefox&q={searchTerms}",
++      alias: "@g",
++    },
++  ];
++
++  const EXTENSION_GROUPS = [
++    {
++      id: "youtube",
++      label: "YouTube Pack",
++      isPack: true,
++      packTitle: "YouTube Enhancement Pack",
++      packDesc:
++        "SponsorBlock, Return YouTube Dislike, and BlockTube — a cleaner, faster YouTube experience.",
++      items: [
++        {
++          guid: "sponsorBlocker@ajay.app",
++          slug: "sponsorblock",
++          name: "SponsorBlock",
++          desc: "Automatically skip sponsor reads, intros, outros, and self-promotion.",
++          icon: "play",
++        },
++        {
++          guid: "{762f9885-5a13-4abd-9c77-433dcd38b8fd}",
++          slug: "return-youtube-dislikes",
++          name: "Return YouTube Dislike",
++          desc: "Restores dislike counts on YouTube videos and Shorts.",
++          icon: "thumbDown",
++        },
++        {
++          guid: "{58204f8b-01c2-4bbc-98f8-9a90458fd9ef}",
++          slug: "blocktube",
++          name: "BlockTube",
++          desc: "Hide unwanted channels, keywords, comments, and YouTube Shorts.",
++          icon: "funnel",
++        },
++      ],
++    },
++    {
++      id: "developers",
++      label: "Developers",
++      items: [
++        {
++          guid: "{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}",
++          slug: "refined-github-",
++          name: "Refined GitHub",
++          desc: "Simplifies the GitHub interface and adds dozens of power-user tweaks.",
++          icon: "code",
++        },
++      ],
++    },
++    {
++      id: "twitter",
++      label: "Twitter / X",
++      items: [
++        {
++          guid: "{5cce4ab5-3d47-41b9-af5e-8203eea05245}",
++          slug: "control-panel-for-twitter",
++          name: "Control Panel for Twitter",
++          desc: "Remove algorithmic clutter, promoted tweets, and distractions on X.",
++          icon: "sliders",
++        },
++      ],
++    },
++    {
++      id: "userscripts",
++      label: "Userscripts",
++      items: [
++        {
++          guid: "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}",
++          slug: "violentmonkey",
++          name: "Violentmonkey",
++          desc: "Lightweight open-source userscript manager with sync support.",
++          icon: "terminal",
++        },
++        {
++          guid: "{8e515334-52b5-4cc5-b4e8-675d50af677d}",
++          slug: "scriptcat",
++          name: "ScriptCat",
++          desc: "Modern userscript manager supporting background and scheduled scripts.",
++          icon: "sparkle",
++        },
++      ],
++    },
++    {
++      id: "passwords",
++      label: "Password Managers",
++      items: [
++        {
++          guid: "{446900e4-71c2-419f-a6a7-df9c091e268b}",
++          slug: "bitwarden-password-manager",
++          name: "Bitwarden",
++          desc: "Open-source, end-to-end encrypted cloud or self-hosted vault.",
++          icon: "shield",
++        },
++        {
++          guid: "78272b6fa58f4a1abaac99321d503a20@proton.me",
++          slug: "proton-pass",
++          name: "Proton Pass",
++          desc: "Encrypted password manager with built-in hide-my-email aliases.",
++          icon: "lock",
++        },
++        {
++          guid: "keepassxc-browser@keepassxc.org",
++          slug: "keepassxc-browser",
++          name: "KeePassXC-Browser",
++          desc: "Connects Tasteful Browser to your local offline KeePassXC database.",
++          icon: "key",
++        },
++        {
++          guid: "{d634138d-c276-4fc8-924b-40a0ea21d284}",
++          slug: "1password-x-password-manager",
++          name: "1Password",
++          desc: "Fast password & passkey autofill across desktop and mobile.",
++          icon: "key",
++        },
++        {
++          guid: "jetpack-extension@dashlane.com",
++          slug: "dashlane",
++          name: "Dashlane",
++          desc: "Password vault with autofill and breach monitoring.",
++          icon: "lock",
++        },
++        {
++          guid: "nordpassStandalone@nordsecurity.com",
++          slug: "nordpass-password-management",
++          name: "NordPass",
++          desc: "XChaCha20 encrypted vault and passkey manager.",
++          icon: "shield",
++        },
++        {
++          guid: "KeeperFFStoreExtension@KeeperSecurityInc",
++          slug: "keeper-password-manager",
++          name: "Keeper",
++          desc: "Zero-knowledge enterprise and personal password vault.",
++          icon: "lock",
++        },
++      ],
++    },
++  ];
++
++  // Crisp Phosphor-style stroke SVG paths (viewBox 0 0 24 24)
++  const SVG_ICONS = {
++    check:
++      '<path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
++    arrowRight:
++      '<path d="M5 12h14m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
++    arrowLeft:
++      '<path d="M19 12H5m6 6l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>',
++    clock:
++      '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
++    history:
++      '<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
++    play:
++      '<polygon points="7 5 19 12 7 19 7 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
++    thumbDown:
++      '<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10zM17 2h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
++    funnel:
++      '<path d="M3 5h18l-7 8v5l-4 2v-7L3 5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
++    code:
++      '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
++    sliders:
++      '<path d="M4 7h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="7" r="2.2" fill="var(--tb-surface-elevated)" stroke="currentColor" stroke-width="1.6"/><circle cx="15" cy="17" r="2.2" fill="var(--tb-surface-elevated)" stroke="currentColor" stroke-width="1.6"/>',
++    terminal:
++      '<rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 9l3 3-3 3m5 0h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
++    sparkle:
++      '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
++    shield:
++      '<path d="M12 3l7 3v5c0 4.6-3 8.2-7 10-4-1.8-7-5.4-7-10V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
++    lock:
++      '<rect x="5" y="11" width="14" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
++    key:
++      '<circle cx="8.5" cy="15.5" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11.5 12.5L20 4m-3 3l2.5 2.5M14.5 9.5L17 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
++    package:
++      '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
++  };
++
++  function makeSvg(name, size = 18) {
++    const ns = "http://www.w3.org/2000/svg";
++    const svg = document.createElementNS(ns, "svg");
++    svg.setAttribute("viewBox", "0 0 24 24");
++    svg.setAttribute("width", String(size));
++    svg.setAttribute("height", String(size));
++    svg.setAttribute("aria-hidden", "true");
++    const parser = new DOMParser();
++    const doc = parser.parseFromString(
++      `<svg xmlns="${ns}">${SVG_ICONS[name] || ""}</svg>`,
++      "image/svg+xml"
++    );
++    for (const child of Array.from(doc.documentElement.childNodes)) {
++      svg.appendChild(document.importNode(child, true));
++    }
++    return svg;
++  }
++
++  function el(tag, attrs = {}, ...children) {
++    const node = document.createElement(tag);
++    for (const [k, v] of Object.entries(attrs)) {
++      if (v === null || v === undefined || v === false) {
++        continue;
++      }
++      if (k === "class") {
++        node.className = v;
++      } else if (k.startsWith("on") && typeof v === "function") {
++        node.addEventListener(k.slice(2).toLowerCase(), v);
++      } else {
++        node.setAttribute(k, String(v));
++      }
++    }
++    for (const ch of children.flat()) {
++      if (ch === null || ch === undefined || ch === false) {
++        continue;
++      }
++      node.appendChild(
++        typeof ch === "string" ? document.createTextNode(ch) : ch
++      );
++    }
++    return node;
++  }
++
++  const state = {
++    step: 0,
++    theme: "system",
++    clock24h: false,
++    clearHistoryOnExit: false,
++    defaultEngineName: "",
++    engines: [],
++    installedIds: new Set(),
++    busyIds: new Set(),
++    packBusy: false,
++    packProgress: "",
++    extFilter: "all",
++  };
++
++  const root = document.getElementById("tb-welcome-app");
++  let toastTimer = null;
++  const toastEl = el("div", { class: "tb-toast", role: "status" });
++  document.body.appendChild(toastEl);
++
++  function showToast(msg) {
++    toastEl.textContent = msg;
++    toastEl.classList.add("is-visible");
++    clearTimeout(toastTimer);
++    toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2200);
++  }
++
++  async function callParent(action, payload = null) {
++    if (typeof window.TBWelcomeCall === "function") {
++      return window.TBWelcomeCall(action, payload);
++    }
++    return null;
++  }
++
++  function buildSearchOptions() {
++    const byName = new Map();
++    for (const pop of POPULAR_SEARCH_ENGINES) {
++      byName.set(pop.name.toLowerCase(), { ...pop, iconURL: "" });
++    }
++    for (const eng of state.engines) {
++      const key = eng.name.toLowerCase();
++      if (byName.has(key)) {
++        const cur = byName.get(key);
++        cur.name = eng.name;
++        cur.iconURL = eng.iconURL || cur.iconURL;
++      } else {
++        byName.set(key, {
++          name: eng.name,
++          tag: "Installed engine",
++          iconURL: eng.iconURL || "",
++        });
++      }
++    }
++    return Array.from(byName.values());
++  }
++
++  function formatClockSample(use24h) {
++    const now = new Date();
++    const m = String(now.getMinutes()).padStart(2, "0");
++    if (use24h) {
++      return {
++        time: `${String(now.getHours()).padStart(2, "0")}:${m}`,
++        ampm: "",
++      };
++    }
++    const h = now.getHours();
++    return {
++      time: `${h % 12 || 12}:${m}`,
++      ampm: h >= 12 ? "pm" : "am",
++    };
++  }
++
++  async function selectTheme(theme) {
++    state.theme = theme;
++    render();
++    const res = await callParent("SET_THEME", { theme });
++    if (res?.ok) {
++      const names = { system: "System theme", dark: "Dark OLED theme", light: "Light theme" };
++      showToast(`Switched to ${names[theme] || theme}`);
++    }
++  }
++
++  async function selectClock(use24h) {
++    state.clock24h = use24h;
++    render();
++    await callParent("SET_CLOCK_FORMAT", { clock24h: use24h });
++    showToast(use24h ? "Clock set to 24-hour" : "Clock set to 12-hour (AM/PM)");
++  }
++
++  async function selectSearchEngine(engine) {
++    state.defaultEngineName = engine.name;
++    render();
++    const res = await callParent("SET_SEARCH_ENGINE", {
++      name: engine.name,
++      url: engine.url || "",
++      suggestUrl: engine.suggestUrl || "",
++      alias: engine.alias || "",
++    });
++    if (res?.ok) {
++      state.defaultEngineName = res.name;
++      showToast(`Default search set to ${res.name}`);
++      render();
++    } else {
++      showToast(`Could not set ${engine.name}`);
++    }
++  }
++
++  async function toggleHistoryMode() {
++    state.clearHistoryOnExit = !state.clearHistoryOnExit;
++    render();
++    await callParent("SET_HISTORY_MODE", {
++      clearOnExit: state.clearHistoryOnExit,
++    });
++    showToast(
++      state.clearHistoryOnExit
++        ? "History will clear automatically on exit"
++        : "Browsing history will be kept"
++    );
++  }
++
++  async function toggleExtension(item) {
++    if (state.busyIds.has(item.guid)) {
++      return;
++    }
++    const isInstalled = state.installedIds.has(item.guid);
++    state.busyIds.add(item.guid);
++    render();
++
++    try {
++      if (isInstalled) {
++        const res = await callParent("UNINSTALL_ADDON", { guid: item.guid });
++        if (res?.ok) {
++          state.installedIds.delete(item.guid);
++          showToast(`Removed ${item.name}`);
++        } else {
++          showToast(`Failed to remove ${item.name}`);
++        }
++      } else {
++        const res = await callParent("INSTALL_ADDON", {
++          guid: item.guid,
++          slug: item.slug,
++          name: item.name,
++        });
++        if (res?.ok) {
++          state.installedIds.add(res.guid || item.guid);
++          showToast(`Installed ${item.name}`);
++        } else {
++          showToast(`Could not install ${item.name}`);
++        }
++      }
++    } finally {
++      state.busyIds.delete(item.guid);
++      render();
++    }
++  }
++
++  async function installYouTubePack() {
++    if (state.packBusy) {
++      return;
++    }
++    const ytGroup = EXTENSION_GROUPS.find(g => g.id === "youtube");
++    const pending = ytGroup.items.filter(it => !state.installedIds.has(it.guid));
++    if (!pending.length) {
++      showToast("YouTube Enhancement Pack is already installed");
++      return;
++    }
++
++    state.packBusy = true;
++    let installedCount = 0;
++    for (let i = 0; i < pending.length; i++) {
++      const item = pending[i];
++      state.packProgress = `Installing ${i + 1}/${pending.length}…`;
++      state.busyIds.add(item.guid);
++      render();
++      try {
++        const res = await callParent("INSTALL_ADDON", {
++          guid: item.guid,
++          slug: item.slug,
++          name: item.name,
++        });
++        if (res?.ok) {
++          state.installedIds.add(res.guid || item.guid);
++          installedCount++;
++        }
++      } finally {
++        state.busyIds.delete(item.guid);
++        render();
++      }
++    }
++    state.packBusy = false;
++    state.packProgress = "";
++    render();
++    showToast(
++      installedCount === pending.length
++        ? "Installed YouTube Enhancement Pack"
++        : `Installed ${installedCount}/${pending.length} YouTube extensions`
++    );
++  }
++
++  async function finishOnboarding() {
++    await callParent("FINISH");
++    if (typeof window.AWFinish === "function") {
++      window.AWFinish();
++    } else {
++      window.location.href = "about:newtab";
++    }
++  }
++
++  function renderTopbar() {
++    return el(
++      "header",
++      { class: "tb-topbar" },
++      el(
++        "div",
++        { class: "tb-brand" },
++        el("img", {
++          src: "chrome://branding/content/icon128.png",
++          alt: "Tasteful Browser",
++        }),
++        el("span", { class: "tb-brand-name" }, "Tasteful Browser")
++      ),
++      el(
++        "nav",
++        { class: "tb-stepper", "aria-label": "Onboarding steps" },
++        STEPS.map((s, idx) =>
++          el(
++            "button",
++            {
++              class: "tb-step-pill",
++              type: "button",
++              "aria-current": idx === state.step ? "step" : null,
++              onClick: () => {
++                state.step = idx;
++                render();
++              },
++            },
++            el("span", { class: "tb-step-num" }, String(idx + 1)),
++            el("span", {}, s.label)
++          )
++        )
++      )
++    );
++  }
++
++  function renderAppearanceStep() {
++    const themeCards = [
++      {
++        id: "system",
++        title: "System",
++        desc: "Follows your OS light or dark mode",
++        previewClass: "is-system",
++      },
++      {
++        id: "dark",
++        title: "Dark (OLED)",
++        desc: "True black monotone surfaces",
++        previewClass: "is-dark",
++      },
++      {
++        id: "light",
++        title: "Light",
++        desc: "Crisp neutral pure white",
++        previewClass: "is-light",
++      },
++    ];
++
++    const c12 = formatClockSample(false);
++    const c24 = formatClockSample(true);
++
++    return el(
++      "section",
++      { class: "tb-stage" },
++      el(
++        "div",
++        { class: "tb-hero" },
++        el("h1", { class: "tb-title" }, "Welcome to Tasteful Browser"),
++        el(
++          "p",
++          { class: "tb-subtitle" },
++          "Set your appearance, default search, history rules, and favorite extensions in under a minute."
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-section" },
++        el(
++          "div",
++          { class: "tb-section-head" },
++          el("h2", { class: "tb-section-title" }, "Theme"),
++          el("span", { class: "tb-section-hint" }, "Applies immediately")
++        ),
++        el(
++          "div",
++          { class: "tb-theme-grid" },
++          themeCards.map(t =>
++            el(
++              "button",
++              {
++                type: "button",
++                class: "tb-option-card",
++                "aria-pressed": String(state.theme === t.id),
++                onClick: () => selectTheme(t.id),
++              },
++              el(
++                "div",
++                { class: `tb-theme-preview ${t.previewClass}` },
++                el(
++                  "div",
++                  { class: "tb-mini-chrome" },
++                  el("span", { class: "tb-mini-pill" }),
++                  el("span", { class: "tb-mini-url" })
++                ),
++                el(
++                  "div",
++                  { class: "tb-mini-body" },
++                  el("span", { class: "tb-mini-line" }),
++                  el("span", { class: "tb-mini-line short" })
++                )
++              ),
++              el(
++                "div",
++                { class: "tb-card-meta" },
++                el(
++                  "div",
++                  {},
++                  el("div", { class: "tb-card-title" }, t.title),
++                  el("div", { class: "tb-card-desc" }, t.desc)
++                ),
++                el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++              )
++            )
++          )
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-section" },
++        el(
++          "div",
++          { class: "tb-section-head" },
++          el("h2", { class: "tb-section-title" }, "New Tab Clock"),
++          el("span", { class: "tb-section-hint" }, "Shown in top-left corner")
++        ),
++        el(
++          "div",
++          { class: "tb-clock-grid" },
++          el(
++            "button",
++            {
++              type: "button",
++              class: "tb-option-card",
++              "aria-pressed": String(!state.clock24h),
++              onClick: () => selectClock(false),
++            },
++            el(
++              "div",
++              { class: "tb-clock-sample" },
++              el("span", { class: "tb-clock-sample-time", "data-clock": "12" }, c12.time),
++              el("span", { class: "tb-clock-sample-ampm", "data-clock-ampm": "12" }, c12.ampm)
++            ),
++            el(
++              "div",
++              { class: "tb-card-meta" },
++              el(
++                "div",
++                {},
++                el("div", { class: "tb-card-title" }, "12-hour (AM / PM)"),
++                el("div", { class: "tb-card-desc" }, "Classic 12-hour clock with am/pm indicator")
++              ),
++              el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++            )
++          ),
++          el(
++            "button",
++            {
++              type: "button",
++              class: "tb-option-card",
++              "aria-pressed": String(state.clock24h),
++              onClick: () => selectClock(true),
++            },
++            el(
++              "div",
++              { class: "tb-clock-sample" },
++              el("span", { class: "tb-clock-sample-time", "data-clock": "24" }, c24.time)
++            ),
++            el(
++              "div",
++              { class: "tb-card-meta" },
++              el(
++                "div",
++                {},
++                el("div", { class: "tb-card-title" }, "24-hour"),
++                el("div", { class: "tb-card-desc" }, "Clean 24-hour military / ISO format")
++              ),
++              el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++            )
++          )
++        )
++      )
++    );
++  }
++
++  function renderSearchHistoryStep() {
++    const engines = buildSearchOptions();
++    return el(
++      "section",
++      { class: "tb-stage" },
++      el(
++        "div",
++        { class: "tb-hero" },
++        el("h1", { class: "tb-title" }, "Search & History"),
++        el(
++          "p",
++          { class: "tb-subtitle" },
++          "Choose your default search engine and decide whether browsing history persists between sessions."
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-section" },
++        el(
++          "div",
++          { class: "tb-section-head" },
++          el("h2", { class: "tb-section-title" }, "Default Search Engine"),
++          el(
++            "span",
++            { class: "tb-section-hint" },
++            state.defaultEngineName
++              ? `Active: ${state.defaultEngineName}`
++              : "Pick one"
++          )
++        ),
++        el(
++          "div",
++          { class: "tb-search-grid" },
++          engines.map(eng => {
++            const active =
++              eng.name.toLowerCase() === state.defaultEngineName.toLowerCase();
++            return el(
++              "button",
++              {
++                type: "button",
++                class: "tb-search-card",
++                "aria-pressed": String(active),
++                onClick: () => selectSearchEngine(eng),
++              },
++              el(
++                "div",
++                { class: "tb-search-left" },
++                el(
++                  "span",
++                  { class: "tb-search-icon" },
++                  (() => {
++                    const fallback = eng.name.slice(0, 1).toUpperCase();
++                    if (!eng.iconURL) {
++                      return fallback;
++                    }
++                    const img = el("img", { src: eng.iconURL, alt: "" });
++                    img.addEventListener("error", () => {
++                      img.replaceWith(document.createTextNode(fallback));
++                    });
++                    return img;
++                  })()
++                ),
++                el(
++                  "div",
++                  { style: "min-width:0" },
++                  el("div", { class: "tb-search-name" }, eng.name),
++                  el("div", { class: "tb-search-tag" }, eng.tag || "Search")
++                )
++              ),
++              el("span", { class: "tb-check-dot" }, makeSvg("check", 11))
++            );
++          })
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-section" },
++        el(
++          "div",
++          { class: "tb-section-head" },
++          el("h2", { class: "tb-section-title" }, "Browsing History"),
++          el("span", { class: "tb-section-hint" }, "Changeable anytime in Settings")
++        ),
++        el(
++          "div",
++          { class: "tb-history-card" },
++          el(
++            "div",
++            { class: "tb-history-info" },
++            el("span", { class: "tb-icon-badge" }, makeSvg("history", 20)),
++            el(
++              "div",
++              {},
++              el("div", { class: "tb-history-title" }, "Clear browsing history on exit"),
++              el(
++                "div",
++                { class: "tb-history-desc" },
++                state.clearHistoryOnExit
++                  ? "Browsing and download history will be wiped automatically whenever you quit Tasteful Browser."
++                  : "Browsing history stays saved locally for fast address-bar autocomplete and session recall."
++              ),
++              el(
++                "span",
++                { class: "tb-history-status" },
++                state.clearHistoryOnExit
++                  ? "Mode: Clear history on exit"
++                  : "Mode: Keep browsing history"
++              )
++            )
++          ),
++          el(
++            "button",
++            {
++              type: "button",
++              role: "switch",
++              class: "tb-gel-switch",
++              "aria-checked": String(state.clearHistoryOnExit),
++              "aria-label": "Clear browsing history on exit",
++              onClick: toggleHistoryMode,
++            },
++            el("span", { class: "tb-gel-knob" })
++          )
++        )
++      )
++    );
++  }
++
++  function renderExtensionsStep() {
++    const filters = [
++      { id: "all", label: "All" },
++      ...EXTENSION_GROUPS.map(g => ({ id: g.id, label: g.label })),
++    ];
++
++    const ytGroup = EXTENSION_GROUPS.find(g => g.id === "youtube");
++    const ytInstalledCount = ytGroup.items.filter(it =>
++      state.installedIds.has(it.guid)
++    ).length;
++    const ytAllInstalled = ytInstalledCount === ytGroup.items.length;
++
++    const visibleGroups =
++      state.extFilter === "all"
++        ? EXTENSION_GROUPS
++        : EXTENSION_GROUPS.filter(g => g.id === state.extFilter);
++
++    return el(
++      "section",
++      { class: "tb-stage" },
++      el(
++        "div",
++        { class: "tb-hero" },
++        el("h1", { class: "tb-title" }, "Recommended Extensions"),
++        el(
++          "p",
++          { class: "tb-subtitle" },
++          "Install curated extensions directly from Mozilla Add-ons — one click, signed and verified."
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-filter-row" },
++        filters.map(f =>
++          el(
++            "button",
++            {
++              type: "button",
++              class: "tb-filter-chip",
++              "aria-pressed": String(state.extFilter === f.id),
++              onClick: () => {
++                state.extFilter = f.id;
++                render();
++              },
++            },
++            f.label
++          )
++        )
++      ),
++      (state.extFilter === "all" || state.extFilter === "youtube") &&
++        el(
++          "div",
++          { class: "tb-pack-banner" },
++          el(
++            "div",
++            { class: "tb-pack-left" },
++            el("span", { class: "tb-icon-badge" }, makeSvg("package", 20)),
++            el(
++              "div",
++              {},
++              el("div", { class: "tb-pack-title" }, ytGroup.packTitle),
++              el("div", { class: "tb-pack-sub" }, ytGroup.packDesc)
++            )
++          ),
++          el(
++            "button",
++            {
++              type: "button",
++              class: `tb-ext-btn ${ytAllInstalled ? "is-installed" : "is-primary"}`,
++              disabled: state.packBusy || ytAllInstalled,
++              onClick: installYouTubePack,
++            },
++            state.packBusy
++              ? state.packProgress || "Installing…"
++              : ytAllInstalled
++                ? "All 3 Installed ✓"
++                : `Install Pack (${ytGroup.items.length - ytInstalledCount})`
++          )
++        ),
++      el(
++        "div",
++        { class: "tb-ext-scroll" },
++        visibleGroups.map(group =>
++          el(
++            "div",
++            { class: "tb-ext-group" },
++            el("div", { class: "tb-ext-group-label" }, group.label),
++            el(
++              "div",
++              { class: "tb-ext-grid" },
++              group.items.map(item => {
++                const isInstalled = state.installedIds.has(item.guid);
++                const isBusy = state.busyIds.has(item.guid);
++                return el(
++                  "div",
++                  { class: "tb-ext-card" },
++                  el(
++                    "div",
++                    { class: "tb-ext-left" },
++                    el("span", { class: "tb-ext-icon" }, makeSvg(item.icon, 18)),
++                    el(
++                      "div",
++                      { class: "tb-ext-text" },
++                      el("div", { class: "tb-ext-name" }, item.name),
++                      el("div", { class: "tb-ext-desc" }, item.desc)
++                    )
++                  ),
++                  el(
++                    "button",
++                    {
++                      type: "button",
++                      class: `tb-ext-btn ${isInstalled ? "is-installed" : ""}`,
++                      disabled: isBusy,
++                      title: isInstalled ? "Click to remove" : `Install ${item.name}`,
++                      onClick: () => toggleExtension(item),
++                    },
++                    isBusy
++                      ? isInstalled
++                        ? "Removing…"
++                        : "Installing…"
++                      : isInstalled
++                        ? "Installed ✓"
++                        : "Install"
++                  )
++                );
++              })
++            )
++          )
++        )
++      )
++    );
++  }
++
++  function renderDoneStep() {
++    const themeNames = { system: "System", dark: "Dark (OLED)", light: "Light" };
++    const allItems = EXTENSION_GROUPS.flatMap(g => g.items);
++    const installedNames = allItems
++      .filter(it => state.installedIds.has(it.guid))
++      .map(it => it.name);
++
++    const summaryCards = [
++      {
++        label: "Theme",
++        value: themeNames[state.theme] || "System",
++        stepIdx: 0,
++      },
++      {
++        label: "New Tab Clock",
++        value: state.clock24h ? "24-hour clock" : "12-hour (AM / PM)",
++        stepIdx: 0,
++      },
++      {
++        label: "Default Search",
++        value: state.defaultEngineName || "Default",
++        stepIdx: 1,
++      },
++      {
++        label: "Browsing History",
++        value: state.clearHistoryOnExit
++          ? "Clear history on exit"
++          : "Keep browsing history",
++        stepIdx: 1,
++      },
++    ];
++
++    return el(
++      "section",
++      { class: "tb-stage" },
++      el(
++        "div",
++        { class: "tb-hero" },
++        el("h1", { class: "tb-title" }, "You're all set"),
++        el(
++          "p",
++          { class: "tb-subtitle" },
++          "Your preferences are already saved. You can revisit this screen anytime at about:welcome."
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-summary-grid" },
++        summaryCards.map(c =>
++          el(
++            "div",
++            { class: "tb-summary-item" },
++            el(
++              "div",
++              {},
++              el("div", { class: "tb-summary-label" }, c.label),
++              el("div", { class: "tb-summary-value" }, c.value)
++            ),
++            el(
++              "button",
++              {
++                type: "button",
++                class: "tb-summary-edit",
++                onClick: () => {
++                  state.step = c.stepIdx;
++                  render();
++                },
++              },
++              "Edit"
++            )
++          )
++        )
++      ),
++      el(
++        "div",
++        { class: "tb-summary-item" },
++        el(
++          "div",
++          {},
++          el("div", { class: "tb-summary-label" }, "Recommended Extensions"),
++          el(
++            "div",
++            { class: "tb-summary-value" },
++            installedNames.length
++              ? installedNames.join(" · ")
++              : "None installed yet — you can add them anytime"
++          )
++        ),
++        el(
++          "button",
++          {
++            type: "button",
++            class: "tb-summary-edit",
++            onClick: () => {
++              state.step = 2;
++              render();
++            },
++          },
++          "Browse"
++        )
++      )
++    );
++  }
++
++  function renderFooter() {
++    const isFirst = state.step === 0;
++    const isLast = state.step === STEPS.length - 1;
++
++    return el(
++      "footer",
++      { class: "tb-footer" },
++      el(
++        "button",
++        {
++          type: "button",
++          class: "tb-btn tb-btn-ghost",
++          onClick: finishOnboarding,
++        },
++        "Skip setup"
++      ),
++      el(
++        "div",
++        { class: "tb-footer-actions" },
++        !isFirst &&
++          el(
++            "button",
++            {
++              type: "button",
++              class: "tb-btn tb-btn-secondary",
++              onClick: () => {
++                state.step = Math.max(0, state.step - 1);
++                render();
++              },
++            },
++            makeSvg("arrowLeft", 15),
++            "Back"
++          ),
++        el(
++          "button",
++          {
++            type: "button",
++            class: "tb-btn tb-btn-primary",
++            onClick: () => {
++              if (isLast) {
++                finishOnboarding();
++              } else {
++                state.step = Math.min(STEPS.length - 1, state.step + 1);
++                render();
++              }
++            },
++          },
++          isLast ? "Start Browsing" : "Continue",
++          makeSvg("arrowRight", 15)
++        )
++      )
++    );
++  }
++
++  function render() {
++    root.textContent = "";
++    root.appendChild(renderTopbar());
++    if (state.step === 0) {
++      root.appendChild(renderAppearanceStep());
++    } else if (state.step === 1) {
++      root.appendChild(renderSearchHistoryStep());
++    } else if (state.step === 2) {
++      root.appendChild(renderExtensionsStep());
++    } else {
++      root.appendChild(renderDoneStep());
++    }
++    root.appendChild(renderFooter());
++  }
++
++  // Keep live clock previews ticking every second on Step 1
++  setInterval(() => {
++    if (state.step !== 0) {
++      return;
++    }
++    const c12 = formatClockSample(false);
++    const c24 = formatClockSample(true);
++    const t12 = root.querySelector('[data-clock="12"]');
++    const a12 = root.querySelector('[data-clock-ampm="12"]');
++    const t24 = root.querySelector('[data-clock="24"]');
++    if (t12) t12.textContent = c12.time;
++    if (a12) a12.textContent = c12.ampm;
++    if (t24) t24.textContent = c24.time;
++  }, 1000);
++
++  async function bootstrap() {
++    render();
++    try {
++      const data = await callParent("GET_STATE");
++      if (data) {
++        state.engines = Array.isArray(data.engines) ? data.engines : [];
++        state.defaultEngineName = data.defaultEngineName || "";
++        state.clearHistoryOnExit = Boolean(data.clearHistoryOnExit);
++        state.theme = data.theme || "system";
++        state.clock24h = Boolean(data.clock24h);
++        state.installedIds = new Set(data.installedAddonIds || []);
++        render();
++      }
++    } catch (e) {
++      console.error("Tasteful welcome init error:", e);
++    }
++  }
++
++  bootstrap();
++})();

@@ -94,7 +94,7 @@
         "SkipTermsOfUse": true,
         "UserMessaging": {
             "UrlbarInterventions": false,
-            "SkipOnboarding": true,
+            "SkipOnboarding": false,
             "MoreFromMozilla": false,
             "FirefoxLabs": false
         }
