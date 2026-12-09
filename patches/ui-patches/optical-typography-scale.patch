@@ -1,0 +1,191 @@
+Tasteful Browser: Inverse size-to-weight optical typography scale
+---
+--- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+@@ -120,7 +120,7 @@
+     --button-content-alignment: center;
+     --button-font-size: var(--font-size-root);
+     --button-font-size-small: var(--font-size-small);
+-    --button-font-weight: var(--font-weight-semibold);
++    --button-font-weight: 500;
+     --button-gap-split: var(--space-xxsmall);
+     --button-icon-fill: currentColor;
+     --button-icon-stroke: var(--button-icon-fill);
+@@ -384,11 +384,17 @@
+     --font-size-heading-large: var(--font-size-xlarge);
+     --font-size-heading-xlarge: var(--font-size-xxlarge);
+ 
+-    /** font-weight **/
+-    --font-weight: normal;
+-    --font-weight-bold: 700;
+-    --font-weight-heading: var(--font-weight-semibold);
+-    --font-weight-semibold: 600;
++    /** font-weight — inverse size-to-weight optical hierarchy **/
++    --font-weight: 400;
++    --font-weight-display: 300;
++    --font-weight-heading-xlarge: 300;
++    --font-weight-heading-large: 350;
++    --font-weight-heading-medium: 400;
++    --font-weight-heading: 400;
++    --font-weight-small: 500;
++    --font-weight-micro: 600;
++    --font-weight-semibold: 500;
++    --font-weight-bold: 600;
+ 
+     /** icon **/
+     --icon-color: light-dark(var(--color-gray-70), var(--color-gray-0));
+--- a/toolkit/themes/shared/design-system/src/text-and-typography.css
++++ b/toolkit/themes/shared/design-system/src/text-and-typography.css
+@@ -7,27 +7,38 @@
+   font: message-box;
+ }
+ 
++/* Inverse size-to-weight optical typography: larger text is lighter, smaller text is firmer */
+ h1,
+ .heading-xlarge {
+-  font-weight: var(--font-weight-heading);
++  font-weight: var(--font-weight-heading-xlarge, 300);
+   font-size: var(--font-size-heading-xlarge);
++  letter-spacing: -0.022em;
+ }
+ 
+ h2,
+ .heading-large {
+-  font-weight: var(--font-weight-heading);
++  font-weight: var(--font-weight-heading-large, 350);
+   font-size: var(--font-size-heading-large);
++  letter-spacing: -0.015em;
+ }
+ 
+ h3,
+ .heading-medium {
+-  font-weight: var(--font-weight-heading);
++  font-weight: var(--font-weight-heading-medium, 400);
+   font-size: var(--font-size-heading-medium);
++  letter-spacing: -0.008em;
++}
++
++h4,
++h5,
++h6 {
++  font-weight: var(--font-weight-small, 500);
+ }
+ 
+ /* Text helpers */
+ .text-deemphasized {
+   font-size: var(--font-size-small);
++  font-weight: var(--font-weight-small, 500);
+   color: var(--text-color-deemphasized);
+ }
+ 
+--- a/toolkit/content/widgets/moz-fieldset/moz-fieldset.css
++++ b/toolkit/content/widgets/moz-fieldset/moz-fieldset.css
+@@ -16,7 +16,8 @@
+ 
+ legend {
+   padding: 0;
+-  font-weight: var(--font-weight-semibold);
++  font-weight: var(--font-weight-heading-medium, 400);
++  letter-spacing: -0.008em;
+   display: flex;
+   gap: var(--space-small);
+   align-items: baseline;
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1245,3 +1245,35 @@
+     border-bottom: none;
+   }
+ }
++
++/* --- Inverse Size-to-Weight Optical Typography (In-Content) --- */
++html|h1,
++.main-heading,
++.header-name,
++.page-title {
++  font-weight: var(--font-weight-heading-xlarge, 300) !important;
++  letter-spacing: -0.022em;
++}
++
++html|h2,
++.subcategory,
++.section-title {
++  font-weight: var(--font-weight-heading-large, 350) !important;
++  letter-spacing: -0.015em;
++}
++
++html|h3,
++.card-heading,
++.addon-name,
++.dialogTitle {
++  font-weight: var(--font-weight-heading-medium, 400) !important;
++  letter-spacing: -0.008em;
++}
++
++html|small,
++.description,
++.caption,
++.badge,
++moz-badge {
++  font-weight: var(--font-weight-small, 500);
++}
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -2040,4 +2040,43 @@
+   border: none !important;
+   background-color: light-dark(#f2f2f5, #141414) !important;
+   box-shadow: 0 6px 20px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.72)) !important;
++  font-weight: 500;
++}
++
++/* --- Inverse Size-to-Weight Optical Typography (Browser Chrome) --- */
++.panel-header > h1,
++.panel-subview-header,
++#sidebar-title {
++  font-weight: 350 !important;
++  letter-spacing: -0.014em;
++}
++
++#urlbar-input,
++.urlbar-input {
++  font-weight: 400;
++}
++
++.tab-label {
++  font-weight: 450;
++}
++
++.tabbrowser-tab[selected] .tab-label {
++  font-weight: 500;
++}
++
++toolbarbutton.bookmark-item:not(.subviewbutton),
++.subviewbutton,
++menuitem,
++menu,
++.urlbarView-title,
++.tab-preview-title {
++  font-weight: 450;
++}
++
++.menu-accel,
++.urlbarView-url,
++.urlbarView-action,
++.tab-preview-uri,
++.toolbarbutton-badge {
++  font-weight: 550;
+ }
+--- a/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
++++ b/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
+@@ -652,9 +652,9 @@
+ 
+     .nova-tagline {
+       font-size: var(--font-size-xlarge);
+-      font-weight: var(--font-weight-semibold);
+-      line-height: 100%;
+-      letter-spacing: 0;
++      font-weight: 300;
++      line-height: 110%;
++      letter-spacing: -0.022em;
+       margin-block: 0 var(--space-medium);
+     }
+ 

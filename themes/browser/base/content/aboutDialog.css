@@ -39,8 +39,9 @@
 
 #wordmark {
   color: light-dark(#15141a, #ededed);
-  font-size: 26px;
-  font-weight: bold;
+  font-size: 28px;
+  font-weight: 300;
+  letter-spacing: -0.025em;
   line-height: 1.1em;
 }
 
@@ -51,7 +52,7 @@
 }
 
 #versionNumber {
-  font-weight: bold;
+  font-weight: 500;
   user-select: text;
   -moz-user-focus: normal;
   cursor: text;

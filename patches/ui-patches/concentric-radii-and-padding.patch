@@ -1,0 +1,653 @@
+Tasteful Browser: Concentric nested border radii, optical padding, and floating menu elevation depth
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1839,31 +1839,36 @@
+ :root {
+   --tb-motion: 180ms cubic-bezier(0.2, 0, 0, 1);
+ 
+-  /* Expressive Material 3 squircle radius scale */
++  /* Expressive Material 3 squircle radius scale (concentric-aligned) */
+   --border-radius-xsmall: 8px;
+   --border-radius-small: 12px;
+   --border-radius-medium: 16px;
+-  --border-radius-large: 22px;
+-  --border-radius-xlarge: 28px;
+-  --button-border-radius: 14px;
++  --border-radius-large: 20px;
++  --border-radius-xlarge: 24px;
++  --button-border-radius: 12px;
+   --toolbarbutton-border-radius: 14px;
+   --tab-border-radius: 16px;
+-  --urlbar-border-radius: 20px;
+-  --urlbarview-border-radius: 14px;
+-  --popup-border-radius: 22px;
+-  --panel-border-radius: 22px;
++  --urlbar-border-radius: 16px;
++  --urlbarview-border-radius: 16px;
++  --popup-border-radius: 20px;
++  --panel-border-radius: 20px;
+   --panel-menuitem-border-radius: 12px;
+   --menuitem-border-radius: 12px;
+ 
+-  /* Comfortable Material 3 chrome proportions */
++  /* Comfortable Material 3 chrome proportions (exact concentric math) */
+   --tab-min-height: 36px;
+   --tab-margin-block: 5px;
+-  --urlbar-min-height: 38px;
++  --urlbar-min-height: 36px;
++  --urlbar-height: 36px;
++  --urlbar-input-container-padding: 4px;
++  --urlbar-basic-component-size: 28px;
++  --urlbar-icon-padding: 6px;
++  --urlbar-component-gap: 4px;
+ }
+ 
+ /* --- Tab Strip & Material Squircle Tabs (Depth Layered) --- */
+ #TabsToolbar {
+-  padding-inline: 8px;
++  padding-inline: 6px;
+   padding-top: 2px;
+   background-color: light-dark(#eeeef2, #000000) !important;
+ }
+@@ -1873,13 +1878,17 @@
+ }
+ 
+ .tab-background {
+-  border-radius: 14px !important;
++  border-radius: 16px !important;
+   corner-shape: squircle;
+   transition:
+     background-color var(--tb-motion),
+     box-shadow var(--tb-motion) !important;
+ }
+ 
++.tab-content {
++  padding-inline: 10px 6px !important;
++}
++
+ .tabbrowser-tab:hover:not([selected]) > .tab-stack > .tab-background {
+   background-color: light-dark(rgba(0, 0, 0, 0.06), #121212) !important;
+ }
+@@ -1892,6 +1901,7 @@
+     0 4px 14px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.7)) !important;
+ }
+ 
++/* Concentric with 16px tab radius minus 6px inset = 10px */
+ .tab-close-button {
+   border-radius: 10px !important;
+   corner-shape: squircle;
+@@ -1904,11 +1914,12 @@
+   border-bottom: none !important;
+ }
+ 
++/* Nav bar: 20px outer radius, 6px uniform corner padding -> 14px buttons */
+ #nav-bar {
+   margin: 2px 6px 4px 6px !important;
+-  padding-block: 5px !important;
+-  padding-inline: 8px !important;
+-  border-radius: 16px !important;
++  padding-block: 6px !important;
++  padding-inline: 6px !important;
++  border-radius: 20px !important;
+   corner-shape: squircle;
+   border: none !important;
+   background-color: light-dark(#ffffff, #0f0f0f) !important;
+@@ -1917,12 +1928,31 @@
+     0 4px 16px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.65)) !important;
+ }
+ 
++/* URL bar: exact 36px height, exact 4px padding on all 4 sides -> 28px pills */
+ #urlbar,
+ .urlbar {
+   --urlbar-height: 36px;
+-  --urlbar-toolbar-height: 42px;
++  --urlbar-min-height: 36px;
++  --urlbar-toolbar-height: 36px;
++  --urlbar-input-container-padding: 4px;
++  --urlbar-basic-component-size: 28px;
++  --urlbar-icon-padding: 6px;
++  --urlbar-component-gap: 4px;
++  --urlbar-border-radius: 16px;
++  --urlbar-inner-border-radius: 12px;
++  min-height: 36px !important;
++}
++
++#urlbar > .urlbar-input-container,
++.urlbar > .urlbar-input-container {
++  padding-block: 4px !important;
++  padding-inline: 4px !important;
++  border: none !important;
++  border-radius: 16px !important;
++  corner-shape: squircle;
+ }
+ 
++/* Closed URL bar: 16px outer radius, 4px inset -> 12px inner pills (16 - 4 = 12) */
+ #urlbar-background,
+ .urlbar-background {
+   border-radius: 16px !important;
+@@ -1956,24 +1986,34 @@
+     0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14)) !important;
+ }
+ 
++/* Open URL bar floating sheet: 24px outer (16 + 8 overhang), lifted #1c1c1c tier */
+ #urlbar[open] > #urlbar-background,
+ .urlbar[open] > .urlbar-background {
+-  border-radius: 22px !important;
++  border-radius: 24px !important;
+   corner-shape: squircle;
+-  background-color: light-dark(#ffffff, #151515) !important;
++  background-color: light-dark(#ffffff, #1c1c1c) !important;
+   border: none !important;
+   box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.07)),
+-    0 16px 44px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.88)),
+-    0 4px 14px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.65)) !important;
++    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.09)),
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
++    0 18px 46px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
++    0 4px 14px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72)) !important;
+ }
+ 
+-.urlbarView-row-inner,
++/* Concentric result rows inside 24px open sheet with 8px overhang (24 - 8 = 16) */
+ .urlbarView-row,
++.urlbarView-row-inner {
++  border-radius: 16px !important;
++  corner-shape: squircle;
++  transition: background-color var(--tb-motion) !important;
++}
++
++/* Concentric inner URL bar pills: 16px outer - 4px padding = 12px */
+ .urlbar-page-action,
+ #identity-box > box,
+ #tracking-protection-icon-container,
+ #urlbar-zoom-button,
++#urlbar-label-box,
+ .searchmode-switcher {
+   border-radius: 12px !important;
+   corner-shape: squircle;
+@@ -1984,22 +2024,23 @@
+ #identity-box > box:not([hidden]),
+ #tracking-protection-icon-container:not([hidden]) {
+   background-color: light-dark(rgba(0, 0, 0, 0.05), #262626) !important;
+-  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.07)) !important;
++  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.055)) !important;
+ }
+ 
+ #identity-box > box:hover,
+ #tracking-protection-icon-container:hover {
+-  background-color: light-dark(rgba(0, 0, 0, 0.09), #313131) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.09), #323232) !important;
+ }
+ 
+ /* --- Material Squircle Toolbar Buttons & Bookmarks --- */
++/* Concentric with 20px nav bar radius minus 6px padding = 14px */
+ toolbar .toolbarbutton-1 > .toolbarbutton-icon,
+ toolbar .toolbarbutton-1 > .toolbarbutton-text,
+ toolbar .toolbarbutton-1 > .toolbarbutton-badge-stack,
+ #tabs-newtab-button > .toolbarbutton-icon,
+ #new-tab-button > .toolbarbutton-icon,
+ #alltabs-button > .toolbarbutton-badge-stack {
+-  border-radius: 12px !important;
++  border-radius: 14px !important;
+   corner-shape: squircle;
+   transition:
+     background-color var(--tb-motion),
+@@ -2015,10 +2056,11 @@
+   box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.07)) !important;
+ }
+ 
++/* Bookmarks bar: 14px outer radius, 4px uniform padding -> 10px bookmark chips */
+ #PersonalToolbar {
+   margin: 0 6px 4px 6px !important;
+-  padding-inline: 10px !important;
+-  padding-block: 3px !important;
++  padding-inline: 4px !important;
++  padding-block: 4px !important;
+   border-radius: 14px !important;
+   corner-shape: squircle;
+   background-color: light-dark(#f6f6f9, #090909) !important;
+--- a/browser/themes/shared/identity-block/identity-block.css
++++ b/browser/themes/shared/identity-block/identity-block.css
+@@ -110,9 +110,9 @@
+ }
+ 
+ #identity-icon-label {
+-  /* Prefer pixels to space tokens in platform styles */
++  /* Optical spacing between circular icon and label text */
+   /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-  padding-inline-start: 4px;
++  padding-inline-start: 6px;
+   margin: 0;
+ }
+ 
+@@ -120,9 +120,9 @@
+ #urlbar-label-box {
+   background-color: var(--urlbar-box-background-color);
+   color: var(--urlbar-box-text-color);
+-  /* Prefer pixels to space tokens in platform styles */
++  /* Optical icon+text pill padding: 6px leading matches 6px top/bottom around 16px icon, 10px trailing balances text */
+   /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-  padding-inline: 8px;
++  padding-inline: 6px 10px;
+   /* Use urlbar inner border radius set in urlbar/variables.css */
+   /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+   border-radius: var(--urlbar-inner-border-radius);
+--- a/browser/themes/shared/tabbrowser/tab-hover-preview.css
++++ b/browser/themes/shared/tabbrowser/tab-hover-preview.css
+@@ -5,12 +5,12 @@
+ #tab-preview-panel {
+   --panel-width: 280px;
+   --panel-padding: 0;
+-  --panel-background-color: light-dark(#ffffff, #181818);
+-  --panel-border-radius: 18px;
++  --panel-background-color: light-dark(#ffffff, #1c1c1c);
++  --panel-border-radius: 22px;
+ 
+   @media -moz-pref("browser.nova.enabled") {
+-    --panel-padding: 0 var(--space-small) var(--space-small);
+-    --panel-border-radius: var(--border-radius-large);
++    --panel-padding: 0;
++    --panel-border-radius: 22px;
+   }
+ 
+   @media not -moz-pref("browser.tabs.notes.enabled") {
+@@ -38,7 +38,7 @@
+ }
+ 
+ .tab-preview-text-container {
+-  margin: 0 var(--space-small);
++  margin: 2px 4px;
+ }
+ 
+ .tab-preview-title {
+--- a/toolkit/themes/shared/popup.css
++++ b/toolkit/themes/shared/popup.css
+@@ -12,14 +12,16 @@
+ 
+ :is(menupopup, panel):where(:not([type="arrow"])) {
+   --panel-icon-fill: currentColor;
+-  --panel-background-color: light-dark(Menu, #121212);
++  --panel-background-color: light-dark(Menu, #1c1c1c);
+   --panel-text-color: light-dark(MenuText, #ededed);
+   --panel-border-color: transparent;
+   --panel-box-shadow:
+-    0 12px 36px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.82)),
+-    0 2px 10px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.55));
+-  --panel-padding: var(--panel-padding-block) 0;
+-  /* Expressive Material 3 squircle menu radius */
++    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
++    0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
++    0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
++  --panel-padding: 8px;
++  /* Expressive Material 3 squircle menu radius: 20px outer - 8px padding = 12px items */
+   --panel-border-radius: 20px;
+ 
+   @media (-moz-platform: macos) {
+--- a/toolkit/themes/shared/menu.css
++++ b/toolkit/themes/shared/menu.css
+@@ -26,9 +26,9 @@
+   --menu-arrow-opacity: 1;
+   --menu-arrow-size: 1em;
+   --menuitem-border-radius: 12px;
+-  --menuitem-margin: 2px 6px;
++  --menuitem-margin: 1px 0;
+   --menuitem-padding-block: 0.45em;
+-  --menuitem-padding-inline: 0.85em;
++  --menuitem-padding-inline: 0.75em;
+   --menuitem-max-width: 42em;
+   --menuitem-height: calc(
+     2 * var(--menuitem-padding-block) + max(1lh + 2 * var(--menuitem-text-padding-block), var(--icon-size) + 2 * var(--menuitem-icon-margin-block))
+@@ -64,8 +64,8 @@
+   font: menu;
+ 
+   --menuitem-icon-fill: currentColor;
+-  /* Also apply the padding in the inline axis for menus */
+-  --panel-padding: var(--panel-padding-block);
++  /* Uniform 8px padding on all sides for exact concentricity (20px - 8px = 12px) */
++  --panel-padding: 8px;
+ 
+   @media (-moz-windows-mica-popups) {
+     appearance: auto;
+@@ -279,11 +279,11 @@
+ 
+   &:where([_moz-menuactive]:not([disabled])) {
+     color: light-dark(-moz-menuhovertext, #ffffff);
+-    background-color: light-dark(-moz-menuhover, #1f1f1f);
++    background-color: light-dark(-moz-menuhover, #2c2c2c);
+   }
+ 
+   &:where([_moz-menuactive][disabled]) {
+-    background-color: light-dark(-moz-menuhoverdisabled, #121212);
++    background-color: light-dark(-moz-menuhoverdisabled, transparent);
+   }
+ }
+ 
+--- a/toolkit/content/widgets/panel-list/panel-list.css
++++ b/toolkit/content/widgets/panel-list/panel-list.css
+@@ -11,8 +11,8 @@
+ :host([popover]) {
+   margin: 0;
+   inset: auto;
+-  /* Reset inline padding added by the UA [popover] rule so the panel aligns precisely. */
+-  padding-inline: 0;
++  /* Uniform 8px padding on all sides for concentric 20px outer -> 12px inner radii */
++  padding: 8px;
+ }
+ 
+ :host([showing]) {
+@@ -30,7 +30,7 @@
+   display: block;
+   position: absolute;
+   font: menu;
+-  padding-block: var(--panel-list-padding-block);
++  padding: 8px;
+   margin-block-end: var(--space-large);
+   min-width: 12em;
+   z-index: var(--z-index-popup, 10);
+@@ -57,6 +57,7 @@
+ :host([inxulpanel]) {
+   position: static;
+   margin: 0;
++  padding: 0;
+ }
+ 
+ /* In a XUL panel the panel paints the surface the list sits on along with its
+@@ -64,11 +65,18 @@
+ :host(:not([inxulpanel])) {
+   background-color: var(--panel-list-background-color);
+   color: var(--panel-list-text-color);
+-  border: 1px solid var(--panel-list-border-color);
+-  border-radius: var(--panel-list-border-radius);
++  border: none;
++  border-radius: 20px;
++  corner-shape: squircle;
+   box-shadow: var(--panel-list-box-shadow);
+ }
+ 
++@media (prefers-contrast), (forced-colors) {
++  :host(:not([inxulpanel])) {
++    border: 1px solid var(--panel-list-border-color);
++  }
++}
++
+ .list {
+   margin: 0;
+   padding: 0;
+@@ -78,7 +86,7 @@
+   display: block !important;
+   color: inherit !important;
+   padding: 0 !important;
+-  margin: var(--panel-separator-padding) !important;
++  margin: 6px 8px !important;
+   border: none !important;
+   border-block-start: var(--border-width) solid var(--panel-separator-color) !important;
+ }
+--- a/toolkit/content/widgets/panel-list/panel-list.tokens.css
++++ b/toolkit/content/widgets/panel-list/panel-list.tokens.css
+@@ -10,19 +10,20 @@
+ :root,
+ :host {
+   @layer tokens-foundation {
+-    --panel-list-background-color: var(--background-color-box);
++    --panel-list-background-color: var(--popup-background-color);
+     --panel-list-border-color: var(--border-color-deemphasized);
+     --panel-list-border-radius: var(--panel-border-radius);
+     --panel-list-box-shadow: var(--popup-box-shadow);
+-    --panel-list-padding-block: var(--panel-padding-block);
++    --panel-list-padding-block: 8px;
+     --panel-list-text-color: var(--text-color);
+   }
+ 
+   @media -moz-pref("browser.nova.enabled") {
+     @layer tokens-foundation-nova {
++      --panel-list-background-color: var(--popup-background-color);
+       --panel-list-border-color: var(--panel-border-color);
+-      --panel-list-box-shadow: var(--panel-box-shadow);
+-      --panel-list-padding-block: var(--space-small);
++      --panel-list-box-shadow: var(--popup-box-shadow);
++      --panel-list-padding-block: 8px;
+     }
+   }
+ }
+--- a/toolkit/content/widgets/panel-list/panel-item.css
++++ b/toolkit/content/widgets/panel-list/panel-item.css
+@@ -10,42 +10,44 @@
+ }
+ 
+ ::slotted(a) {
+-  margin-inline-end: var(--space-medium);
++  margin-inline: 8px 6px;
+ }
+ 
+ button {
+   background-color: transparent;
+   background-image: var(--panel-item-icon);
+-  background-position: var(--panel-menuitem-padding-inline) center;
++  background-position: 10px center;
+   background-repeat: no-repeat;
+   background-size: var(--icon-size);
+   color: inherit;
+   border: none;
+-  border-radius: var(--panel-item-button-border-radius);
+-  margin: var(--panel-item-button-margin);
++  border-radius: 12px;
++  corner-shape: squircle;
++  margin: 1px 0;
+   position: relative;
+   display: flex;
+   font: inherit;
+-  padding: var(--panel-item-button-padding);
+-  padding-inline-start: calc(var(--panel-item-button-padding-inline-start) + var(--panel-item-button-padding-inline-start-offset));
++  padding: 8px 10px;
++  padding-inline-start: calc(10px + var(--icon-size) + 10px);
+   text-align: start;
+   width: 100%;
+   -moz-context-properties: fill;
+   fill: var(--panel-item-fill);
+   overflow: hidden;
++  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+ 
+   &:dir(rtl),
+   &:-moz-locale-dir(rtl) {
+-    background-position-x: right var(--panel-menuitem-padding-inline);
++    background-position-x: right 10px;
+   }
+ 
+   &:enabled:hover {
+-    background-color: var(--button-background-color-menu-hover);
++    background-color: light-dark(rgba(0, 0, 0, 0.06), #2c2c2c);
+     color: var(--button-text-color-menu-hover);
+   }
+ 
+   &:enabled:hover:active {
+-    background-color: var(--button-background-color-menu-active);
++    background-color: light-dark(rgba(0, 0, 0, 0.11), #383838);
+     color: var(--button-text-color-menu-active);
+   }
+ 
+@@ -56,7 +58,7 @@
+ 
+   &:disabled {
+     opacity: var(--button-opacity-disabled);
+-    background-color: var(--button-background-color-menu-disabled);
++    background-color: transparent;
+     color: var(--button-text-color-menu-disabled);
+   }
+ 
+@@ -65,7 +67,7 @@
+   }
+ 
+   :host([no-icon]) & {
+-    padding: var(--panel-item-button-padding);
++    padding: 8px 10px;
+   }
+ 
+   > moz-badge {
+--- a/toolkit/themes/shared/design-system/dist/tokens-brand.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-brand.css
+@@ -84,12 +84,16 @@
+     --page-main-content-width: 664px;
+     --page-space-block-start: 64px;
+ 
+-    /** panel & popup — floating tonal sheet + deep soft shadow **/
+-    --panel-background-color: light-dark(var(--color-white), #121212);
++    /** panel & popup — lifted floating tonal sheet + rim + deep shadow **/
++    --panel-background-color: light-dark(var(--color-white), #1c1c1c);
+     --panel-text-color: light-dark(var(--color-black), #ededed);
+-    --popup-background-color: light-dark(var(--color-white), #121212);
++    --popup-background-color: light-dark(var(--color-white), #1c1c1c);
+     --popup-border-color: transparent;
+-    --popup-box-shadow: 0 12px 36px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.82)), 0 2px 10px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.55));
++    --popup-box-shadow:
++      inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
++      0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
++      0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
++      0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
+ 
+     /** sidebar **/
+     --sidebar-background-color: light-dark(white, #000000);
+@@ -178,8 +182,13 @@
+       --input-border-color: transparent;
+ 
+       /** popup **/
++      --popup-background-color: light-dark(var(--color-white), #1c1c1c);
+       --popup-border-color: transparent;
+-      --popup-box-shadow: 0 12px 36px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.82)), 0 2px 10px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.55));
++      --popup-box-shadow:
++        inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
++        0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
++        0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
++        0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
+ 
+       /** table **/
+       /* TODO Bug 1821203 - Gray use needs to be consolidated */
+--- a/toolkit/themes/shared/design-system/dist/tokens-platform.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-platform.css
+@@ -56,17 +56,19 @@
+     --link-color-active: light-dark(color-mix(in srgb, black 20%, var(--link-color)), #c8c8c8);
+ 
+     /** panel **/
+-    --panel-background-color: light-dark(Field, #121212);
+-    --panel-footer-background-color: light-dark(color-mix(in srgb, currentColor 12%, transparent), #181818);
++    --panel-background-color: light-dark(Field, #1c1c1c);
++    --panel-footer-background-color: light-dark(color-mix(in srgb, currentColor 12%, transparent), #242424);
+     --panel-text-color: light-dark(FieldText, #ededed);
+-    --panel-separator-color: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.07));
++    --panel-separator-color: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08));
+ 
+     /** popup **/
+-    --popup-background-color: light-dark(var(--background-color-box), #121212);
++    --popup-background-color: light-dark(var(--color-white), #1c1c1c);
+     --popup-border-color: transparent;
+     --popup-box-shadow:
+-      0 12px 36px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.82)),
+-      0 2px 10px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.55));
++      inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
++      0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
++      0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
++      0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
+ 
+     /** sidebar **/
+     --sidebar-background-color: light-dark(-moz-sidebar, #000000);
+@@ -131,11 +133,11 @@
+       --input-background-color: light-dark(Field, #0a0a0a);
+ 
+       /** panel **/
+-      --panel-background-color: light-dark(Field, #121212);
++      --panel-background-color: light-dark(Field, #1c1c1c);
+       --panel-text-color: light-dark(FieldText, #ededed);
+ 
+       /** popup **/
+-      --popup-background-color: light-dark(var(--background-color-box), #121212);
++      --popup-background-color: light-dark(var(--color-white), #1c1c1c);
+       --popup-border-color: transparent;
+ 
+       /** sidebar **/
+@@ -202,12 +204,12 @@
+       --link-color-active: var(--color-accent-primary-active);
+ 
+       /** panel **/
+-      --panel-background-color: light-dark(var(--color-white), #121212);
+-      --panel-footer-background-color: light-dark(color-mix(in srgb, currentColor 12%, transparent), #181818);
++      --panel-background-color: light-dark(var(--color-white), #1c1c1c);
++      --panel-footer-background-color: light-dark(color-mix(in srgb, currentColor 12%, transparent), #242424);
+       --panel-text-color: light-dark(var(--color-black), #ededed);
+ 
+       /** popup **/
+-      --popup-background-color: light-dark(var(--color-white), #121212);
++      --popup-background-color: light-dark(var(--color-white), #1c1c1c);
+       --popup-border-color: transparent;
+ 
+       /** sidebar **/
+@@ -272,11 +274,11 @@
+         --input-background-color: light-dark(#ededf1, #161616);
+ 
+         /** panel **/
+-        --panel-background-color: light-dark(var(--popup-background-color), #121212);
++        --panel-background-color: light-dark(var(--popup-background-color), #1c1c1c);
+         --panel-text-color: light-dark(var(--text-color), #ededed);
+ 
+         /** popup **/
+-        --popup-background-color: light-dark(var(--background-color-box), #121212);
++        --popup-background-color: light-dark(var(--color-white), #1c1c1c);
+         --popup-border-color: transparent;
+ 
+         /** sidebar **/
+--- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+@@ -1036,12 +1036,12 @@
+ 
+       /** panel **/
+       --panel-background-color: var(--popup-background-color);
+-      --panel-menuitem-border-radius: var(--border-radius-large);
++      --panel-menuitem-border-radius: 12px;
+       --panel-text-color: var(--text-color);
+ 
+       /** popup **/
+       --popup-border-color: var(--border-color-deemphasized);
+-      --popup-border-radius: var(--border-radius-xlarge);
++      --popup-border-radius: 20px;
+ 
+       /** sidebar **/
+       --sidebar-border-color: var(--chrome-content-separator-color);
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1132,17 +1132,19 @@
+   --border-radius-xsmall: 8px;
+   --border-radius-small: 12px;
+   --border-radius-medium: 16px;
+-  --border-radius-large: 22px;
+-  --border-radius-xlarge: 28px;
+-  --button-border-radius: 16px;
++  --border-radius-large: 20px;
++  --border-radius-xlarge: 24px;
++  --button-border-radius: 12px;
+   --card-border-radius: 24px;
+   --card-border-radius-compact: 18px;
+-  --input-border-radius: 16px;
+-  --input-search-border-radius: 20px;
+-  --popup-border-radius: 22px;
+-  --panel-border-radius: 22px;
++  --input-border-radius: 12px;
++  --input-search-border-radius: 18px;
++  --popup-border-radius: 20px;
++  --panel-border-radius: 20px;
+   --panel-menuitem-border-radius: 12px;
+-  --page-nav-button-border-radius: 16px;
++  --page-nav-button-border-radius: 14px;
++  --button-background-color-menu: transparent;
++  --button-background-color-menu-disabled: transparent;
+ }
+ 
+ button,
+@@ -1238,6 +1240,7 @@
+ 
+   .dialogBox {
+     border: none !important;
++    background-color: var(--popup-background-color);
+     box-shadow: var(--popup-box-shadow);
+   }
+ 

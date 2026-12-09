@@ -1,0 +1,630 @@
+Tasteful Browser: Soft gel squircle form controls (toggles, checkboxes, radios, selects, buttons)
+---
+--- a/toolkit/content/widgets/moz-toggle/moz-toggle.css
++++ b/toolkit/content/widgets/moz-toggle/moz-toggle.css
+@@ -11,12 +11,21 @@
+ .toggle-button {
+   appearance: none;
+   padding: 0;
+-  border: var(--toggle-border-width) solid var(--toggle-border-color);
++  border: none;
+   height: var(--toggle-height);
+   width: var(--toggle-width);
+-  border-radius: var(--toggle-border-radius);
+-  background-color: var(--toggle-background-color);
++  border-radius: 10px;
++  corner-shape: squircle;
++  background-color: light-dark(#cfd2dc, #242428);
++  background-image: linear-gradient(180deg, light-dark(#d8dbe4, #2b2b30) 0%, light-dark(#c6cad6, #1e1e22) 100%);
++  box-shadow:
++    inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.62)),
++    inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
+   box-sizing: border-box;
++  cursor: pointer;
++  transition:
++    background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 200ms cubic-bezier(0.2, 0, 0, 1);
+ 
+   &:focus-visible {
+     outline: var(--focus-outline);
+@@ -24,57 +33,75 @@
+   }
+ 
+   &:enabled:hover {
+-    background-color: var(--toggle-background-color-hover);
+-    border-color: var(--toggle-border-color-hover);
++    background-image: linear-gradient(180deg, light-dark(#dfe2ea, #333339) 0%, light-dark(#cdd1dc, #25252a) 100%);
+   }
+ 
+   &:enabled:hover:active {
+-    background-color: var(--toggle-background-color-active);
+-    border-color: var(--toggle-border-color-active);
++    background-image: linear-gradient(180deg, light-dark(#c8ccd8, #242429) 0%, light-dark(#bcc0ce, #1b1b20) 100%);
+   }
+ 
++  /* Concentric soft-gel squircle thumb: 10px outer - 3px inset = 7px inner */
+   &::before {
+     display: block;
+     content: "";
+-    background-color: var(--toggle-dot-background-color);
++    background-color: light-dark(#ffffff, #e4e4e8);
++    background-image: linear-gradient(180deg, #ffffff 0%, light-dark(#f4f6fa, #d8d8de) 100%);
+     height: var(--toggle-dot-height);
+     width: var(--toggle-dot-width);
+     margin: var(--toggle-dot-margin);
+-    border-radius: var(--toggle-border-radius);
++    border-radius: 7px;
++    corner-shape: squircle;
++    box-shadow:
++      inset 0 1px 0.5px rgba(255, 255, 255, 0.92),
++      0 2px 6px rgba(0, 0, 0, 0.34),
++      0 1px 2px rgba(0, 0, 0, 0.22);
+     translate: 0;
+   }
+ 
+   &:enabled:hover::before {
+-    background-color: var(--toggle-dot-background-color-hover);
++    background-color: #ffffff;
++    background-image: linear-gradient(180deg, #ffffff 0%, #f5f7fb 100%);
+   }
+ 
+   &:enabled:hover:active::before {
+-    background-color: var(--toggle-dot-background-color-active);
++    transform: scale(0.94);
+   }
+ }
+ 
+ .toggle-button[aria-pressed="true"] {
+-  background-color: var(--toggle-background-color-pressed);
++  background-color: #4a94fb;
++  background-image: linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
+   border-color: transparent;
++  box-shadow:
++    inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++    inset 0 -1.5px 2.5px rgba(10, 55, 140, 0.24),
++    0 2px 10px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
+ 
+   &:enabled:hover {
+-    background-color: var(--toggle-background-color-pressed-hover);
++    background-color: #5ca0ff;
++    background-image: linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
+     border-color: transparent;
+   }
+ 
+   &:enabled:hover:active {
+-    background-color: var(--toggle-background-color-pressed-active);
++    background-color: #3d85ee;
++    background-image: linear-gradient(180deg, #4f96fa 0%, #3d85ee 55%, #3379e2 100%);
+     border-color: transparent;
+   }
+ 
+   &::before {
+     translate: var(--toggle-dot-transform-x);
+-    background-color: var(--toggle-dot-background-color-on-pressed);
++    background-color: #ffffff;
++    background-image: linear-gradient(180deg, #ffffff 0%, #f7f9fc 100%);
++    box-shadow:
++      inset 0 1px 0.5px rgba(255, 255, 255, 0.95),
++      0 2px 7px rgba(8, 35, 92, 0.36),
++      0 1px 2px rgba(8, 35, 92, 0.24);
+   }
+ 
+   &:enabled:hover::before,
+   &:enabled:hover:active::before {
+-    background-color: var(--toggle-dot-background-color-on-pressed);
++    background-color: #ffffff;
+   }
+ 
+   &:-moz-locale-dir(rtl)::before,
+@@ -85,7 +112,10 @@
+ 
+ @media (prefers-reduced-motion: no-preference) {
+   .toggle-button::before {
+-    transition: translate 100ms;
++    transition:
++      translate 220ms cubic-bezier(0.34, 1.35, 0.64, 1),
++      transform 140ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 200ms cubic-bezier(0.2, 0, 0, 1);
+   }
+ }
+ 
+--- a/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
++++ b/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
+@@ -19,20 +19,20 @@
+     --toggle-border-color: light-dark(var(--color-gray-70), var(--border-color-interactive));
+     --toggle-border-color-hover: var(--toggle-border-color);
+     --toggle-border-color-active: var(--toggle-border-color);
+-    --toggle-border-radius: var(--border-radius-circle);
+-    --toggle-border-width: var(--border-width);
+-    --toggle-dot-background-color: var(--toggle-border-color);
+-    --toggle-dot-background-color-hover: var(--toggle-dot-background-color);
+-    --toggle-dot-background-color-active: var(--toggle-dot-background-color);
+-    --toggle-dot-background-color-on-pressed: var(--background-color-canvas);
+-    --toggle-dot-height: calc(var(--toggle-height) - 2 * var(--toggle-dot-margin) - 2 * var(--toggle-border-width));
+-    --toggle-dot-margin: 1px;
+-    --toggle-dot-transform-x: calc(var(--toggle-width) - 2 * var(--toggle-dot-margin) - 2px - var(--toggle-dot-width));
+-    --toggle-dot-width: var(--toggle-dot-height);
+-    --toggle-height: var(--size-item-small);
++    --toggle-border-radius: 10px;
++    --toggle-border-width: 0px;
++    --toggle-dot-background-color: light-dark(#ffffff, #dedee4);
++    --toggle-dot-background-color-hover: #ffffff;
++    --toggle-dot-background-color-active: #ffffff;
++    --toggle-dot-background-color-on-pressed: #ffffff;
++    --toggle-dot-height: 18px;
++    --toggle-dot-margin: 3px;
++    --toggle-dot-transform-x: 16px;
++    --toggle-dot-width: 18px;
++    --toggle-height: 24px;
+     --toggle-inset: -2px;
+     --toggle-opacity-disabled: var(--button-opacity-disabled);
+-    --toggle-width: var(--size-item-large);
++    --toggle-width: 40px;
+   }
+ 
+   @layer tokens-prefers-contrast {
+@@ -60,16 +60,16 @@
+ 
+   @media -moz-pref("browser.nova.enabled") {
+     @layer tokens-foundation-nova {
+-      --toggle-background-color-pressed: var(--button-background-color-primary);
+-      --toggle-background-color-pressed-hover: var(--button-background-color-primary-hover);
+-      --toggle-background-color-pressed-active: var(--button-background-color-primary-active);
+-      --toggle-border-color: var(--border-color-interactive);
+-      --toggle-border-color-hover: var(--border-color-interactive-hover);
+-      --toggle-border-color-active: var(--border-color-interactive-active);
+-      --toggle-dot-background-color: var(--toggle-border-color);
+-      --toggle-dot-background-color-hover: var(--toggle-border-color-hover);
+-      --toggle-dot-background-color-active: var(--toggle-border-color-active);
+-      --toggle-dot-background-color-on-pressed: var(--background-color-box);
++      --toggle-background-color-pressed: #4a94fb;
++      --toggle-background-color-pressed-hover: #5ca0ff;
++      --toggle-background-color-pressed-active: #3d85ee;
++      --toggle-border-color: transparent;
++      --toggle-border-color-hover: transparent;
++      --toggle-border-color-active: transparent;
++      --toggle-dot-background-color: light-dark(#ffffff, #dedee4);
++      --toggle-dot-background-color-hover: #ffffff;
++      --toggle-dot-background-color-active: #ffffff;
++      --toggle-dot-background-color-on-pressed: #ffffff;
+     }
+   }
+ }
+--- a/toolkit/content/widgets/moz-input-common.css
++++ b/toolkit/content/widgets/moz-input-common.css
+@@ -129,7 +129,110 @@
+     }
+ 
+     @media not (forced-colors) {
+-      accent-color: var(--color-accent-primary);
++      accent-color: #4a94fb;
++    }
++  }
++
++  /* Tasteful Browser: Soft Gel Squircle Checkboxes & Radio Buttons */
++  @media not ((prefers-contrast) or (forced-colors)) {
++    #input:is([type="checkbox"], [type="radio"]) {
++      appearance: none;
++      width: 18px;
++      height: 18px;
++      min-width: 18px;
++      min-height: 18px;
++      border: none;
++      background-color: light-dark(#d4d7e1, #242428);
++      background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%);
++      box-shadow:
++        inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
++        inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
++      cursor: pointer;
++      transition:
++        background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++        box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
++        transform 140ms cubic-bezier(0.2, 0, 0, 1);
++
++      &:enabled:hover {
++        background-image: linear-gradient(180deg, light-dark(#e5e8f0, #34343b) 0%, light-dark(#d3d7e2, #26262c) 100%);
++      }
++
++      &:enabled:active {
++        transform: scale(0.92);
++      }
++
++      &:focus-visible {
++        outline: var(--focus-outline);
++        outline-offset: 2px;
++      }
++
++      &:disabled {
++        opacity: 0.45;
++        cursor: default;
++      }
++    }
++
++    #input[type="checkbox"] {
++      border-radius: 6px;
++      corner-shape: squircle;
++
++      &:checked {
++        background-color: #4a94fb;
++        background-image:
++          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
++          linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++        background-position: center;
++        background-repeat: no-repeat;
++        background-size: 16px 16px, 100% 100%;
++        box-shadow:
++          inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++          inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++          0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++
++        &:enabled:hover {
++          background-image:
++            url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
++            linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
++        }
++      }
++
++      &:indeterminate {
++        background-color: #4a94fb;
++        background-image:
++          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"),
++          linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++        background-position: center;
++        background-repeat: no-repeat;
++        background-size: 16px 16px, 100% 100%;
++        box-shadow:
++          inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++          inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++          0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++      }
++    }
++
++    #input[type="radio"] {
++      border-radius: 50%;
++
++      &:checked {
++        background-color: #4a94fb;
++        background-image:
++          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
++          linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++        background-position: center;
++        background-repeat: no-repeat;
++        background-size: 18px 18px, 100% 100%;
++        box-shadow:
++          inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++          inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++          0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++
++        &:enabled:hover {
++          background-image:
++            url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
++            linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
++        }
++      }
+     }
+   }
+ 
+--- a/toolkit/content/widgets/moz-select/moz-select.css
++++ b/toolkit/content/widgets/moz-select/moz-select.css
+@@ -20,11 +20,18 @@
+   display: flex;
+   align-items: center;
+   border: none;
+-  border-radius: var(--select-border-radius);
++  border-radius: 12px;
+   corner-shape: squircle;
+-  background-color: light-dark(#ededf1, #1a1a1a);
++  background-color: light-dark(#ededf1, #1e1e22);
++  background-image: linear-gradient(180deg, light-dark(#f6f6fa, #252529) 0%, light-dark(#e9e9ef, #1b1b1f) 100%);
++  box-shadow:
++    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.08)),
++    inset 0 -1px 1px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.35)),
++    0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45));
+   color: var(--select-text-color);
+-  transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1);
++  transition:
++    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
+   margin-block: var(--select-margin-block);
+   margin-inline: var(--select-margin-inline);
+   min-width: var(--select-min-width, none);
+@@ -41,7 +48,8 @@
+   &:has(select:open),
+   &:has(+ [open]) {
+     border-color: var(--select-border-color-hover);
+-    background-color: var(--select-background-color-hover);
++    background-color: light-dark(#e6e6ed, #28282d);
++    background-image: linear-gradient(180deg, light-dark(#fafafd, #2e2e34) 0%, light-dark(#e4e4ec, #222227) 100%);
+     color: var(--select-text-color-hover);
+   }
+ 
+@@ -78,9 +86,10 @@
+ }
+ 
+ panel-item[selected]::part(button) {
+-  background-color: var(--button-background-color-selected);
+-  border-color: var(--button-border-color-selected);
+-  color: var(--button-text-color-selected);
++  background-color: rgba(74, 148, 251, 0.22);
++  border-color: transparent;
++  color: light-dark(#1a5fc9, #7cb4ff);
++  font-weight: 500;
+ }
+ 
+ :host([size="small"]) {
+--- a/toolkit/content/widgets/moz-button/moz-button.css
++++ b/toolkit/content/widgets/moz-button/moz-button.css
+@@ -123,6 +123,28 @@
+   justify-content: var(--button-content-alignment);
+   align-items: center;
+   position: relative;
++  transition:
++    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
++    transform 130ms cubic-bezier(0.2, 0, 0, 1);
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    &:not([type~="ghost"], [type~="menuitem"], [type~="toolbar"], [type="primary"], [type="destructive"]) {
++      background-image: linear-gradient(180deg, light-dark(#f6f6fa, #26262b) 0%, light-dark(#e9e9f0, #1c1c20) 100%);
++      box-shadow:
++        inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.08)),
++        inset 0 -1px 1px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.35)),
++        0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45));
++    }
++
++    button:hover:not(:disabled) > &:not([type~="ghost"], [type~="menuitem"], [type~="toolbar"], [type="primary"], [type="destructive"]) {
++      background-image: linear-gradient(180deg, light-dark(#fafafd, #303036) 0%, light-dark(#e5e5ee, #242429) 100%);
++    }
++
++    button:hover:active:not(:disabled) > &:not([type~="menuitem"], [type~="toolbar"]) {
++      transform: scale(0.97);
++    }
++  }
+ 
+   &[size="small"] {
+     min-height: var(--button-min-height-small);
+@@ -183,20 +205,27 @@
+   }
+ 
+   &[type="primary"] {
+-    background-color: var(--button-background-color-primary);
+-    border-color: var(--button-border-color-primary);
+-    color: var(--button-text-color-primary);
++    background-color: #4a94fb;
++    background-image: linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++    border-color: transparent;
++    color: #ffffff;
++    box-shadow:
++      inset 0 1px 1px rgba(255, 255, 255, 0.38),
++      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++      0 3px 10px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.26));
+ 
+     button:hover > & {
+-      background-color: var(--button-background-color-primary-hover);
+-      border-color: var(--button-border-color-primary-hover);
+-      color: var(--button-text-color-primary-hover);
++      background-color: #5ca0ff;
++      background-image: linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
++      border-color: transparent;
++      color: #ffffff;
+     }
+ 
+     button:hover:active:not(:disabled) > & {
+-      background-color: var(--button-background-color-primary-active);
+-      border-color: var(--button-border-color-primary-active);
+-      color: var(--button-text-color-primary-active);
++      background-color: #3d85ee;
++      background-image: linear-gradient(180deg, #4f96fa 0%, #3d85ee 55%, #3379e2 100%);
++      border-color: transparent;
++      color: #ffffff;
+     }
+ 
+     button:is([aria-expanded="true"], [aria-pressed="true"], [aria-selected="true"]):not(:hover, :disabled) > & {
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1280,3 +1280,125 @@
+ moz-badge {
+   font-weight: var(--font-weight-small, 500);
+ }
++
++/* ============================================================================
++ * Tasteful Browser: Soft Gel Squircle Form Controls (Checkboxes, Radios, Selects, Buttons)
++ * ============================================================================ */
++@media not ((prefers-contrast) or (forced-colors)) {
++  xul|*.checkbox-check:not([native]),
++  xul|*.radio-check:not([native]),
++  html|input:where([type="checkbox"], [type="radio"]) {
++    appearance: none !important;
++    -moz-default-appearance: none !important;
++    width: 18px;
++    height: 18px;
++    border: none !important;
++    background-color: light-dark(#d4d7e1, #242428) !important;
++    background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%) !important;
++    box-shadow:
++      inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
++      inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06)) !important;
++    cursor: pointer;
++    transition:
++      background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
++      transform 140ms cubic-bezier(0.2, 0, 0, 1);
++  }
++
++  xul|*.checkbox-check:not([native]):hover,
++  xul|*.radio-check:not([native]):hover,
++  html|input:where([type="checkbox"], [type="radio"]):enabled:hover {
++    background-image: linear-gradient(180deg, light-dark(#e5e8f0, #34343b) 0%, light-dark(#d3d7e2, #26262c) 100%) !important;
++  }
++
++  html|input:where([type="checkbox"], [type="radio"]):enabled:active {
++    transform: scale(0.92);
++  }
++
++  xul|*.checkbox-check:not([native]),
++  html|input[type="checkbox"] {
++    border-radius: 6px !important;
++    corner-shape: squircle;
++  }
++
++  xul|*.checkbox-check[checked="true"]:not([native]),
++  html|input[type="checkbox"]:checked {
++    background-color: #4a94fb !important;
++    background-image:
++      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
++      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
++    background-position: center !important;
++    background-repeat: no-repeat !important;
++    background-size: 16px 16px, 100% 100% !important;
++    box-shadow:
++      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24)) !important;
++  }
++
++  html|input[type="checkbox"]:indeterminate {
++    background-color: #4a94fb !important;
++    background-image:
++      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"),
++      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
++    background-position: center !important;
++    background-repeat: no-repeat !important;
++    background-size: 16px 16px, 100% 100% !important;
++    box-shadow:
++      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24)) !important;
++  }
++
++  xul|*.radio-check:not([native]),
++  html|input[type="radio"] {
++    border-radius: 50% !important;
++  }
++
++  xul|*.radio-check[selected="true"]:not([native]),
++  html|input[type="radio"]:checked {
++    background-color: #4a94fb !important;
++    background-image:
++      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
++      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
++    background-position: center !important;
++    background-repeat: no-repeat !important;
++    background-size: 18px 18px, 100% 100% !important;
++    box-shadow:
++      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24)) !important;
++  }
++
++  /* Soft gel cushion for light-DOM selects, menulists, and primary buttons */
++  html|select,
++  xul|menulist {
++    border-radius: 12px !important;
++    corner-shape: squircle;
++    background-color: light-dark(#ededf1, #1e1e22) !important;
++    background-image: linear-gradient(180deg, light-dark(#f6f6fa, #252529) 0%, light-dark(#e9e9ef, #1b1b1f) 100%);
++    box-shadow:
++      inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.08)),
++      inset 0 -1px 1px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.35)),
++      0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45));
++  }
++
++  button.primary,
++  html|button.primary,
++  xul|button.primary {
++    background-color: #4a94fb !important;
++    background-image: linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
++    color: #ffffff !important;
++    border: none !important;
++    box-shadow:
++      inset 0 1px 1px rgba(255, 255, 255, 0.38),
++      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++      0 3px 10px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.26)) !important;
++  }
++
++  button.primary:enabled:hover,
++  html|button.primary:enabled:hover,
++  xul|button.primary:not([disabled="true"]):hover {
++    background-image: linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%) !important;
++  }
++}
+--- a/toolkit/themes/shared/checkbox.css
++++ b/toolkit/themes/shared/checkbox.css
+@@ -39,8 +39,35 @@
+ 
+   &:not([native]) {
+     -moz-theme: non-native;
+-    width: var(--checkbox-size);
+-    height: var(--checkbox-size);
++    appearance: none;
++    -moz-default-appearance: none;
++    width: 18px;
++    height: 18px;
++    border: none;
++    border-radius: 6px;
++    corner-shape: squircle;
++    background-color: light-dark(#d4d7e1, #242428);
++    background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%);
++    box-shadow:
++      inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
++      inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
++    transition:
++      background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
++  }
++
++  &:not([native])[checked="true"] {
++    background-color: #4a94fb;
++    background-image:
++      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
++      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++    background-position: center;
++    background-repeat: no-repeat;
++    background-size: 16px 16px, 100% 100%;
++    box-shadow:
++      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
+   }
+ 
+   checkbox:focus-visible > & {
+--- a/toolkit/themes/shared/radio.css
++++ b/toolkit/themes/shared/radio.css
+@@ -29,9 +29,35 @@
+ }
+ 
+ .radio-check {
+-  appearance: auto;
+-  -moz-default-appearance: radio;
++  appearance: none;
++  -moz-default-appearance: none;
++  width: 18px;
++  height: 18px;
++  border: none;
++  border-radius: 50%;
++  background-color: light-dark(#d4d7e1, #242428);
++  background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%);
++  box-shadow:
++    inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
++    inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
+   margin: 1px 0;
++  transition:
++    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
++
++  &[selected="true"] {
++    background-color: #4a94fb;
++    background-image:
++      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
++      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++    background-position: center;
++    background-repeat: no-repeat;
++    background-size: 18px 18px, 100% 100%;
++    box-shadow:
++      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
++      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
++      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++  }
+ 
+   radiogroup:focus-visible radio[focused] > & {
+     outline-style: auto;
