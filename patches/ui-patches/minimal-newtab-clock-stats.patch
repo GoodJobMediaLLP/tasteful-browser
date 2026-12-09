@@ -182,7 +182,7 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
        return;
 --- a/browser/extensions/newtab/data/content/newtab-render.js
 +++ b/browser/extensions/newtab/data/content/newtab-render.js
-@@ -28,3 +28,263 @@
+@@ -28,3 +28,251 @@
    // exported by activity-stream.bundle.js
    window.NewtabRenderUtils.renderWithoutState();
  }
@@ -238,18 +238,10 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +      z-index: 4;
 +      display: flex;
 +      flex-direction: column;
-+      align-items: flex-start;
-+      gap: 12px;
++      align-items: center;
 +      user-select: none;
 +      font-family: system-ui, -apple-system, sans-serif;
 +      max-width: calc(100vw - 48px);
-+    }
-+    #tb-newtab-stats .tb-stats-eyebrow {
-+      font-size: 10.5px;
-+      font-weight: 600;
-+      letter-spacing: 0.08em;
-+      text-transform: uppercase;
-+      color: light-dark(#666672, #8c8c94);
 +    }
 +    #tb-newtab-stats .tb-stats-row {
 +      display: flex;
@@ -357,10 +349,6 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +  statsEl.id = "tb-newtab-stats";
 +  statsEl.setAttribute("aria-label", "Privacy and Ad-Blocker Statistics");
 +
-+  const eyebrow = document.createElement("div");
-+  eyebrow.className = "tb-stats-eyebrow";
-+  eyebrow.textContent = "STATS";
-+
 +  const row = document.createElement("div");
 +  row.className = "tb-stats-row";
 +
@@ -387,7 +375,7 @@ Tasteful Browser: Brave-style minimal OLED New Tab with live local clock and rea
 +  const timeStat = makeStat("tb-stat-time", "Time saved");
 +
 +  row.append(blockedStat.item, bwStat.item, timeStat.item);
-+  statsEl.append(eyebrow, row);
++  statsEl.append(row);
 +  document.body.appendChild(statsEl);
 +
 +  function formatBandwidth(bytes) {
