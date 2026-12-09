@@ -81,6 +81,7 @@ patches/shortcut.patch
 patches/temp-macos-fix.patch
 patches/updater.patch
 patches/vendor-name.patch
+patches/app-display-name.patch
 patches/webgl-permission.patch
 patches/windows-theming-bug.patch
 patches/window-round.patch

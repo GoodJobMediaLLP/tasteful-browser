@@ -9,7 +9,7 @@ index 335d92b853..add5c12a9a 100644
  
    aDestinationName =
 -      nsPrintfCString("org.mozilla.%s.%s", aProgram, profileName.get());
-+      nsPrintfCString("io.gitlab.%s.%s", aProgram, profileName.get());
++      nsPrintfCString("org.tastefulbrowser.%s.%s", aProgram, profileName.get());
    if (aDestinationName.Length() > DBUS_MAXIMUM_NAME_LENGTH)
      aDestinationName.Truncate(DBUS_MAXIMUM_NAME_LENGTH);
  
@@ -17,7 +17,7 @@ index 335d92b853..add5c12a9a 100644
      // We don't have a valid busName yet - try to create a default one.
      aDestinationName =
 -        nsPrintfCString("org.mozilla.%s.%s", aProgram, "default");
-+        nsPrintfCString("io.gitlab.%s.%s", aProgram, "default");
++        nsPrintfCString("org.tastefulbrowser.%s.%s", aProgram, "default");
      if (!g_dbus_is_name(aDestinationName.get())) {
        // We failed completely to get a valid bus name - just quit.
        LOG("  failed to validate profile DBus name");
@@ -26,7 +26,7 @@ index 335d92b853..add5c12a9a 100644
  
    nsAutoCString remoteInterfaceName;
 -  remoteInterfaceName = nsPrintfCString("org.mozilla.%s", appName.get());
-+  remoteInterfaceName = nsPrintfCString("io.gitlab.%s", appName.get());
++  remoteInterfaceName = nsPrintfCString("org.tastefulbrowser.%s", appName.get());
  
    LOG("  DBus destination: %s\n", destinationName.get());
    LOG("  DBus path: %s\n", pathName.get());
@@ -39,7 +39,7 @@ index 740f967a65..63777a4f10 100644
      "\"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n"
      "<node>\n"
 -    " <interface name=\"org.mozilla.%s\">\n"
-+    " <interface name=\"io.gitlab.%s\">\n"
++    " <interface name=\"org.tastefulbrowser.%s\">\n"
      "   <method name=\"OpenURL\">\n"
      "     <arg name=\"url\" direction=\"in\" type=\"ay\"/>\n"
      "   </method>\n"
@@ -48,7 +48,7 @@ index 740f967a65..63777a4f10 100644
                                         const gchar* aMethodName,
                                         Span<const gchar> aParam) {
 -  nsPrintfCString ourInterfaceName("org.mozilla.%s", mAppName.get());
-+  nsPrintfCString ourInterfaceName("io.gitlab.%s", mAppName.get());
++  nsPrintfCString ourInterfaceName("org.tastefulbrowser.%s", mAppName.get());
  
    if ((strcmp("OpenURL", aMethodName) != 0) ||
        (strcmp(ourInterfaceName.get(), aInterfaceName) != 0)) {
@@ -57,7 +57,7 @@ index 740f967a65..63777a4f10 100644
    mozilla::XREAppData::SanitizeNameForDBus(profileName);
  
 -  nsPrintfCString busName("org.mozilla.%s.%s", mAppName.get(),
-+  nsPrintfCString busName("io.gitlab.%s.%s", mAppName.get(),
++  nsPrintfCString busName("org.tastefulbrowser.%s.%s", mAppName.get(),
                            profileName.get());
    if (busName.Length() > DBUS_MAXIMUM_NAME_LENGTH) {
      busName.Truncate(DBUS_MAXIMUM_NAME_LENGTH);
@@ -66,7 +66,7 @@ index 740f967a65..63777a4f10 100644
    // We don't have a valid busName yet - try to create a default one.
    if (!g_dbus_is_name(busName.get())) {
 -    busName = nsPrintfCString("org.mozilla.%s.%s", mAppName.get(), "default");
-+    busName = nsPrintfCString("io.gitlab.%s.%s", mAppName.get(), "default");
++    busName = nsPrintfCString("org.tastefulbrowser.%s.%s", mAppName.get(), "default");
      if (!g_dbus_is_name(busName.get())) {
        // We failed completely to get a valid bus name - just quit.
        g_warning("nsDBusRemoteServer: couldn't get a valid bus name!");

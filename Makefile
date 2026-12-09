@@ -1,5 +1,5 @@
 .POSIX:
-.PHONY: help version release bootstrap build run package tarball clean
+.PHONY: help version release bootstrap build run package tarball install-desktop clean
 
 VERSION = 162.0
 RELEASE = 1
@@ -69,7 +69,10 @@ run: $(lw_source_dir)
 
 package: $(lw_source_dir)
 	(cd $(lw_source_dir) && cat browser/locales/shipped-locales | xargs ./mach package-multi-locale --locales)
-	cp -v $(lw_source_dir)/obj-*/dist/librewolf-$(VERSION)-$(RELEASE).en-US.*.tar.xz .
+	cp -v $(lw_source_dir)/obj-*/dist/tasteful-browser-$(VERSION)-$(RELEASE).en-US.*.tar.xz .
+
+install-desktop:
+	./scripts/install-desktop.sh
 
 tarball: $(lw_source_tarball)
 

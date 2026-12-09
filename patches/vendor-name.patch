@@ -33,7 +33,8 @@ index 6c033f07fc..f63621fd6b 100644
 -  if (gAppData->vendor && *gAppData->vendor) {
 -    printf("%s ", (const char*)gAppData->vendor);
 -  }
-   printf("%s ", (const char*)gAppData->name);
+-  printf("%s ", (const char*)gAppData->name);
++  printf("%s ", MOZ_APP_DISPLAYNAME);
  
    // Use the displayed version
 @@ -2282,9 +2279,6 @@ static inline void DumpVersion() {
@@ -43,6 +44,7 @@ index 6c033f07fc..f63621fd6b 100644
 -  if (gAppData->vendor && *gAppData->vendor) {
 -    printf("%s ", (const char*)gAppData->vendor);
 -  }
-   printf("%s ", (const char*)gAppData->name);
+-  printf("%s ", (const char*)gAppData->name);
++  printf("%s ", MOZ_APP_DISPLAYNAME);
  
    // Use the displayed version

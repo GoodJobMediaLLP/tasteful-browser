@@ -27,7 +27,7 @@ ac_add_options --with-l10n-base=$PWD/lw/l10n
 export MOZ_TELEMETRY_REPORTING=
 export MOZ_REQUIRE_SIGNING=
 export MOZILLA_OFFICIAL=1
-export MOZ_APP_REMOTINGNAME=TastefulBrowser
+export MOZ_APP_REMOTINGNAME=tasteful-browser
 export MOZ_PKG_VERSION=
 
 mk_add_options MOZ_CRASHREPORTER=0
