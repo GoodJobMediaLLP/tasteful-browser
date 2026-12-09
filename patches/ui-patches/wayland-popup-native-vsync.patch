@@ -57,7 +57,7 @@
    if (!GetPopupFrame()) {
 --- a/browser/components/customizableui/PanelMultiView.sys.mjs
 +++ b/browser/components/customizableui/PanelMultiView.sys.mjs
-@@ -1234,34 +1234,46 @@
+@@ -1234,34 +1234,33 @@
  
      // Set the transition style and listen for its end to clean up and make sure
      // the box sizing becomes dynamic again.
@@ -84,19 +84,6 @@
 +    let reduceMotion = !this.window.matchMedia(
 +      "(prefers-reduced-motion: no-preference)"
 +    ).matches;
-+    if (!reduceMotion && !viewNode.getAttribute("no-panelview-transition")) {
-+      previousViewNode.style.willChange = "opacity";
-+      viewNode.style.willChange = "opacity";
-+      previousViewNode.style.opacity = "1";
-+      viewNode.style.opacity = "0.25";
-+      previousViewNode.style.transition =
-+        "opacity 200ms cubic-bezier(0.22, 1, 0.36, 1)";
-+      viewNode.style.transition =
-+        "opacity 200ms cubic-bezier(0.22, 1, 0.36, 1)";
-+    }
-+
-+    details.previousViewNode = previousViewNode;
-+    details.viewNode = viewNode;
  
      // Now that all the elements are in place for the start of the transition,
 -    // give the layout code a chance to set the initial values.
@@ -122,7 +109,7 @@
      details.phase = TRANSITION_PHASES.TRANSITION;
  
      // If we're going to show the main view, we can remove the
-@@ -1275,13 +1287,11 @@
+@@ -1275,11 +1274,7 @@
      }
  
      // Avoid transforming element if the user has prefers-reduced-motion set
@@ -134,12 +121,8 @@
 +    if (!reduceMotion && !viewNode.getAttribute("no-panelview-transition")) {
        this._viewStack.style.transform =
          "translateX(" + (moveToLeft ? "" : "-") + deltaX + "px)";
-+      previousViewNode.style.opacity = "0.3";
-+      viewNode.style.opacity = "1";
  
-       await new Promise(resolve => {
-         details.resolve = resolve;
-@@ -1330,7 +1340,6 @@
+@@ -1330,7 +1325,6 @@
  
      // This will complete the operation by removing any transition properties.
      nextPanelView.node.style.removeProperty("width");
@@ -147,15 +130,7 @@
      this.#cleanupTransitionPhase();
      // Ensure the newly-visible view has been through a layout flush before we
      // attempt to focus anything in it.
-@@ -1350,12 +1359,15 @@
-       return;
-     }
- 
--    let { phase, resolve, listener, cancelListener } = this._transitionDetails;
-+    let { phase, resolve, listener, cancelListener, previousViewNode, viewNode } =
-+      this._transitionDetails;
-     this._transitionDetails = null;
- 
+@@ -1356,6 +1350,8 @@
      if (phase >= TRANSITION_PHASES.START) {
        this.#panel.removeAttribute("width");
        this.#panel.removeAttribute("height");
@@ -164,18 +139,11 @@
        this._viewContainer.style.removeProperty("height");
        this._viewContainer.style.removeProperty("width");
      }
-@@ -1363,6 +1375,14 @@
+@@ -1363,6 +1359,7 @@
        this.#transitioning = false;
        this._viewStack.style.removeProperty("margin-inline-start");
        this._viewStack.style.removeProperty("transition");
 +      this._viewStack.style.removeProperty("will-change");
-+      for (const n of [previousViewNode, viewNode]) {
-+        if (n) {
-+          n.style.removeProperty("opacity");
-+          n.style.removeProperty("transition");
-+          n.style.removeProperty("will-change");
-+        }
-+      }
      }
      if (phase >= TRANSITION_PHASES.TRANSITION) {
        this._viewStack.style.removeProperty("transform");

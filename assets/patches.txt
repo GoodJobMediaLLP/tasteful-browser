@@ -64,6 +64,7 @@ patches/ui-patches/monotone-light-mode.patch
 patches/ui-patches/tasteful-welcome-onboarding.patch
 patches/ui-patches/extensions-pinned-by-default.patch
 patches/ui-patches/wayland-popup-native-vsync.patch
+patches/ui-patches/compact-topbar-icon-spacing.patch
 patches/ui-patches/pref-naming.patch
 patches/ui-patches/remove-branding.patch
 patches/ui-patches/settings-redesign.patch
