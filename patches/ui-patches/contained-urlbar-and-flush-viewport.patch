@@ -1,0 +1,292 @@
+Tasteful Browser: Contain active/open URL bar within its resting bounds, unify its dropdown sheet, and remove website viewport padding and rounding
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1873,6 +1873,17 @@
+   --urlbar-basic-component-size: 26px;
+   --urlbar-icon-padding: 5px;
+   --urlbar-component-gap: 4px;
++
++  /* Contained open URL bar: zero breakout overhang so it never collides with tabs or buttons */
++  --urlbar-background-overhang-open: 0px;
++  --urlbarview-margin-inline: 0px;
++  --urlbarview-margin-block: 0px;
++  --urlbarview-joint-background-outset-inline: 0px;
++  --urlbarview-joint-background-outset-block: 0px;
++  --urlbar-joint-background-overlap: 28px;
++  --urlbar-joint-background-shadow-margin: 36px;
++  --urlbarview-row-gutter: 2px;
++  --urlbarview-padding: 0px;
+ }
+ 
+ /* --- Unified Merged Top Header (Tabs + URL Bar + Bookmarks on One Surface) --- */
+@@ -2003,14 +2014,42 @@
+   --urlbar-component-gap: 4px;
+   --urlbar-border-radius: 9px;
+   --urlbar-inner-border-radius: 6px;
++  --urlbar-background-overhang-open: 0px;
++  --urlbar-input-growth-open-inline: 0px;
++  --urlbar-input-growth-open-block: 0px;
++  --urlbar-input-container-outline-open: none;
++  --urlbar-input-container-outline-open-focused: none;
++  --urlbar-background-border-radius: 9px;
++  --urlbar-background-border-top-radius-open: 9px;
++  --urlbarview-margin-inline: 0px;
++  --urlbarview-margin-block: 0px;
++  --urlbarview-joint-background-outset-inline: 0px;
++  --urlbarview-joint-background-outset-block: 0px;
++  --urlbar-joint-background-overlap: 28px;
++  --urlbar-joint-background-shadow-margin: 36px;
++  --urlbarview-row-gutter: 2px;
++  --urlbarview-padding: 0px;
++  --tb-urlbar-open-bg: light-dark(#ffffff, #1b1b1b);
++  --tb-urlbar-open-shadow:
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.08)),
++    0 8px 20px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.56));
++  --urlbarview-background-color-hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
++  --urlbarview-background-color-selected: light-dark(rgba(0, 0, 0, 0.085), rgba(255, 255, 255, 0.1));
++  --urlbarview-separator-color: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.07));
+   min-height: 32px !important;
+ }
+ 
++#urlbar-container {
++  margin-inline: 6px !important;
++}
++
+ #urlbar > .urlbar-input-container,
+ .urlbar > .urlbar-input-container {
+   padding-block: 0 !important;
+   padding-inline: 3px !important;
++  margin: 0 !important;
+   border: none !important;
++  outline: none !important;
+   border-radius: 9px !important;
+   corner-shape: squircle;
+ }
+@@ -2028,44 +2067,102 @@
+     box-shadow var(--tb-motion) !important;
+ }
+ 
+-#urlbar:hover:not([focused]) > #urlbar-background,
+-.urlbar:hover:not([focused]) > .urlbar-background {
++#urlbar:hover:not([focused], [popover-open]) > #urlbar-background,
++.urlbar:hover:not([focused], [popover-open]) > .urlbar-background {
+   background-color: light-dark(#e2e2e2, #1f1f1f) !important;
+   box-shadow: none !important;
+ }
+ 
+-#urlbar[focused] > #urlbar-background,
+-.urlbar[focused] > .urlbar-background {
+-  background-color: light-dark(#ffffff, #212121) !important;
++#urlbar[focused]:not([popover-open]) > #urlbar-background,
++.urlbar[focused]:not([popover-open]) > .urlbar-background {
++  background-color: light-dark(#ffffff, #202020) !important;
+   border: none !important;
+   outline: none !important;
+-  box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.08)) !important;
++  box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, 0.13), rgba(255, 255, 255, 0.09)) !important;
+ }
+ 
+-/* Open URL bar floating sheet: 15px outer, calm matte floating tier */
+-#urlbar[open] > #urlbar-background,
+-.urlbar[open] > .urlbar-background {
+-  border-radius: 15px !important;
++/* Contained open URL bar sheet: stays strictly within its resting width and top edge */
++#urlbar[popover-open] > #urlbar-background,
++.urlbar[popover-open] > .urlbar-background {
++  inset-inline: 0 !important;
++  inset-block-start: 0 !important;
++  border-start-start-radius: 9px !important;
++  border-start-end-radius: 9px !important;
++  border-end-start-radius: 0 !important;
++  border-end-end-radius: 0 !important;
+   corner-shape: squircle;
+-  background-color: light-dark(#ffffff, #1b1b1b) !important;
++  background-color: var(--tb-urlbar-open-bg) !important;
+   border: none !important;
+-  box-shadow:
+-    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.04)),
+-    0 8px 24px light-dark(rgba(0, 0, 0, 0.11), rgba(0, 0, 0, 0.6)) !important;
++  outline: none !important;
++  box-shadow: var(--tb-urlbar-open-shadow) !important;
++  transition: none !important;
+ }
+ 
+-/* Concentric result rows inside 15px open sheet with 6px inset = 9px */
+-.urlbarView-row,
+-.urlbarView-row-inner {
+-  border-radius: 9px !important;
++#urlbar > .urlbarView,
++.urlbar > .urlbarView {
++  margin: 0 !important;
++  padding: 0 1px 1px 1px !important;
++}
++
++#urlbar[noresults] > .urlbarView,
++.urlbar[noresults] > .urlbarView {
++  padding-block: 0 !important;
++}
++
++/* Subtle inset hairline dividing the input row from suggestions */
++#urlbar:not([noresults]) > .urlbarView::before,
++.urlbar:not([noresults]) > .urlbarView::before {
++  content: "";
++  display: block;
++  height: 1px;
++  margin: 0 7px 2px 7px;
++  background-color: var(--urlbarview-separator-color);
++  flex-shrink: 0;
++}
++
++#urlbar > .urlbarView > .urlbarView-background,
++.urlbar > .urlbarView > .urlbarView-background {
++  inset-inline: 0 !important;
++  border-start-start-radius: 0 !important;
++  border-start-end-radius: 0 !important;
++  border-end-start-radius: 9px !important;
++  border-end-end-radius: 9px !important;
++  corner-shape: squircle;
++  background-color: var(--tb-urlbar-open-bg) !important;
++  border: none !important;
++  box-shadow: var(--tb-urlbar-open-shadow) !important;
++}
++
++#urlbar > .urlbarView > .urlbarView-results,
++.urlbar > .urlbarView > .urlbarView-results {
++  margin-inline: 0 !important;
++  width: auto !important;
++  padding-block: 0 !important;
++  border-top: none !important;
++}
++
++#urlbar .search-one-offs:not([hidden]) {
++  padding-inline: 8px !important;
++  padding-block: 8px !important;
++}
++
++/* Concentric result rows: 9px outer sheet - (1px view + 2px row gutter = 3px inset) = 6px visible radius (8px - 2px padding) */
++.urlbarView-row {
++  padding: 2px !important;
++  border-radius: 8px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+ 
++.urlbarView-row-inner {
++  border-radius: 6px !important;
++  corner-shape: squircle;
++}
++
+ @keyframes tb-urlbar-view-enter {
+   from {
+     opacity: 0;
+-    transform: translateY(-4px);
++    transform: translateY(-3px);
+   }
+   to {
+     opacity: 1;
+@@ -2074,9 +2171,9 @@
+ }
+ 
+ @media (prefers-reduced-motion: no-preference) {
+-  #urlbar[open] > .urlbarView,
+-  .urlbar[open] > .urlbarView {
+-    animation: tb-urlbar-view-enter 125ms cubic-bezier(0.2, 0.9, 0.25, 1);
++  #urlbar[open] > .urlbarView > .urlbarView-results,
++  .urlbar[open] > .urlbarView > .urlbarView-results {
++    animation: tb-urlbar-view-enter 110ms cubic-bezier(0.2, 0.9, 0.25, 1);
+   }
+ }
+ 
+@@ -2147,27 +2244,41 @@
+   background-color: light-dark(rgba(0, 0, 0, 0.06), #1b1b1b) !important;
+ }
+ 
+-/* --- Material 3 Floating Squircle Content Sheet & Sidebar (Calm Matte Framing) --- */
+-:root:not([inFullscreen], [chromehidden~="toolbar"]) #tabbrowser-tabbox {
+-  margin: 0 5px 5px 5px !important;
+-  border-radius: 12px !important;
+-  corner-shape: squircle;
+-  overflow: clip !important;
++/* --- Flush Edge-to-Edge Website Viewport (Zero Framing Margin/Padding & Sharp Corners) --- */
++:root #tabbrowser-tabbox:not([sidebar-launcher-expanded]) {
++  margin: 0 !important;
++}
++
++:root #tabbrowser-tabbox {
++  margin-block: 0 !important;
++  padding: 0 !important;
++  border-radius: 0 !important;
++  corner-shape: round !important;
+   border: none !important;
+   box-shadow: none !important;
+ }
+ 
+-:root:not([inFullscreen], [chromehidden~="toolbar"]) #tabbrowser-tabpanels,
+-:root:not([inFullscreen], [chromehidden~="toolbar"]) .browserContainer,
+-:root:not([inFullscreen], [chromehidden~="toolbar"]) .browserStack {
+-  border-radius: 12px !important;
+-  corner-shape: squircle;
++:root #tabbrowser-tabpanels,
++:root #tabbrowser-tabpanels > :not(.split-view-panel) .browserContainer,
++:root .browserContainer,
++:root .browserStack {
++  --content-area-start-radius: 0px !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  border-radius: 0 !important;
++  border-start-start-radius: 0 !important;
++  border-start-end-radius: 0 !important;
++  border-end-start-radius: 0 !important;
++  border-end-end-radius: 0 !important;
++  corner-shape: round !important;
++  outline: none !important;
++  box-shadow: none !important;
+ }
+ 
+ :root:not([inFullscreen]) #sidebar-box {
+-  margin: 0 0 5px 5px !important;
+-  border-radius: 12px !important;
+-  corner-shape: squircle;
++  margin: 0 !important;
++  border-radius: 0 !important;
++  corner-shape: round !important;
+   overflow: clip !important;
+   border: none !important;
+   background-color: light-dark(#f4f4f6, #0c0c0c) !important;
+@@ -2349,9 +2460,33 @@
+     display: none !important;
+   }
+ 
+-  /* Keep the open URL bar dropdown spacious and legible over the single row */
+-  #urlbar[open] > .urlbarView {
++  /* Keep the open URL bar dropdown cleanly detached & spacious below the compact row */
++  #urlbar[popover-open] > #urlbar-background,
++  #urlbar[popover-open] > .urlbar-background {
++    inset: 0 !important;
++    clip-path: none !important;
++    border-radius: 9px !important;
++    background-color: light-dark(#ffffff, #202020) !important;
++    box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, 0.13), rgba(255, 255, 255, 0.09)) !important;
++  }
++
++  #urlbar[popover-open] > .urlbarView {
++    position-area: block-end span-inline-end !important;
++    justify-self: start !important;
++    margin-block-start: 4px !important;
++    padding: 3px 1px 1px 1px !important;
+     min-width: min(560px, calc(100vw - 48px));
++    max-width: calc(100vw - 24px);
++  }
++
++  #urlbar[popover-open] > .urlbarView::before {
++    display: none !important;
++  }
++
++  #urlbar[popover-open] > .urlbarView > .urlbarView-background {
++    inset: 0 !important;
++    clip-path: none !important;
++    border-radius: 9px !important;
+   }
+ 
+   #tb-compact-tabs-slot {
