@@ -1,0 +1,1614 @@
+Tasteful Browser: Restrained matte depth, crisp tightened concentric radii, monotone borderless sidebar, optical toggle alignment, hover corner consistency, and snappy popup/control animations
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1839,21 +1839,21 @@
+ :root {
+   --tb-motion: 180ms cubic-bezier(0.2, 0, 0, 1);
+ 
+-  /* Expressive Material 3 squircle radius scale (concentric-aligned) */
+-  --border-radius-xsmall: 8px;
+-  --border-radius-small: 12px;
+-  --border-radius-medium: 16px;
+-  --border-radius-large: 20px;
+-  --border-radius-xlarge: 24px;
+-  --button-border-radius: 12px;
+-  --toolbarbutton-border-radius: 14px;
+-  --tab-border-radius: 16px;
+-  --urlbar-border-radius: 16px;
+-  --urlbarview-border-radius: 16px;
+-  --popup-border-radius: 20px;
+-  --panel-border-radius: 20px;
+-  --panel-menuitem-border-radius: 12px;
+-  --menuitem-border-radius: 12px;
++  /* Crisp Material 3 squircle radius scale (concentric-aligned) */
++  --border-radius-xsmall: 5px;
++  --border-radius-small: 8px;
++  --border-radius-medium: 11px;
++  --border-radius-large: 14px;
++  --border-radius-xlarge: 16px;
++  --button-border-radius: 8px;
++  --toolbarbutton-border-radius: 9px;
++  --tab-border-radius: 11px;
++  --urlbar-border-radius: 11px;
++  --urlbarview-border-radius: 11px;
++  --popup-border-radius: 14px;
++  --panel-border-radius: 14px;
++  --panel-menuitem-border-radius: 8px;
++  --menuitem-border-radius: 8px;
+ 
+   /* Comfortable Material 3 chrome proportions (exact concentric math) */
+   --tab-min-height: 36px;
+@@ -1878,7 +1878,7 @@
+ }
+ 
+ .tab-background {
+-  border-radius: 16px !important;
++  border-radius: 11px !important;
+   corner-shape: squircle;
+   transition:
+     background-color var(--tb-motion),
+@@ -1895,15 +1895,13 @@
+ 
+ .tabbrowser-tab[selected] > .tab-stack > .tab-background {
+   border: none !important;
+-  background-color: light-dark(#ffffff, #191919) !important;
+-  box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.09)),
+-    0 4px 14px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.7)) !important;
++  background-color: light-dark(#ffffff, #181818) !important;
++  box-shadow: 0 1px 3px light-dark(rgba(0, 0, 0, 0.05), transparent) !important;
+ }
+ 
+-/* Concentric with 16px tab radius minus 6px inset = 10px */
++/* Concentric with 11px tab radius minus 5px inset = 6px */
+ .tab-close-button {
+-  border-radius: 10px !important;
++  border-radius: 6px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+@@ -1914,18 +1912,16 @@
+   border-bottom: none !important;
+ }
+ 
+-/* Nav bar: 20px outer radius, 6px uniform corner padding -> 14px buttons */
++/* Nav bar: calm single matte tonal deck — 14px outer radius, 5px padding -> 9px buttons */
+ #nav-bar {
+   margin: 2px 6px 4px 6px !important;
+-  padding-block: 6px !important;
+-  padding-inline: 6px !important;
+-  border-radius: 20px !important;
++  padding-block: 5px !important;
++  padding-inline: 5px !important;
++  border-radius: 14px !important;
+   corner-shape: squircle;
+   border: none !important;
+-  background-color: light-dark(#ffffff, #0f0f0f) !important;
+-  box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.06)),
+-    0 4px 16px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.65)) !important;
++  background-color: light-dark(#ffffff, #0e0e0e) !important;
++  box-shadow: none !important;
+ }
+ 
+ /* URL bar: exact 36px height, exact 4px padding on all 4 sides -> 28px pills */
+@@ -1938,8 +1934,8 @@
+   --urlbar-basic-component-size: 28px;
+   --urlbar-icon-padding: 6px;
+   --urlbar-component-gap: 4px;
+-  --urlbar-border-radius: 16px;
+-  --urlbar-inner-border-radius: 12px;
++  --urlbar-border-radius: 11px;
++  --urlbar-inner-border-radius: 7px;
+   min-height: 36px !important;
+ }
+ 
+@@ -1948,20 +1944,18 @@
+   padding-block: 4px !important;
+   padding-inline: 4px !important;
+   border: none !important;
+-  border-radius: 16px !important;
++  border-radius: 11px !important;
+   corner-shape: squircle;
+ }
+ 
+-/* Closed URL bar: 16px outer radius, 4px inset -> 12px inner pills (16 - 4 = 12) */
++/* Closed URL bar: 11px outer radius, 4px inset -> 7px inner pills (11 - 4 = 7) */
+ #urlbar-background,
+ .urlbar-background {
+-  border-radius: 16px !important;
++  border-radius: 11px !important;
+   corner-shape: squircle;
+   border: none !important;
+   background-color: light-dark(#f1f1f5, #1b1b1b) !important;
+-  box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.06)),
+-    0 2px 8px light-dark(rgba(0, 0, 0, 0.04), rgba(0, 0, 0, 0.45)) !important;
++  box-shadow: none !important;
+   transition:
+     background-color var(--tb-motion),
+     box-shadow var(--tb-motion) !important;
+@@ -1969,78 +1963,89 @@
+ 
+ #urlbar:hover:not([focused]) > #urlbar-background,
+ .urlbar:hover:not([focused]) > .urlbar-background {
+-  background-color: light-dark(#e9e9ef, #222222) !important;
+-  box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.08)),
+-    0 3px 10px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.55)) !important;
++  background-color: light-dark(#e9e9ef, #212121) !important;
++  box-shadow: none !important;
+ }
+ 
+ #urlbar[focused] > #urlbar-background,
+ .urlbar[focused] > .urlbar-background {
+-  background-color: light-dark(#ffffff, #202020) !important;
++  background-color: light-dark(#ffffff, #1f1f1f) !important;
+   border: none !important;
+   outline: none !important;
+-  box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.1)),
+-    0 6px 24px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.78)),
+-    0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14)) !important;
++  box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.07)) !important;
+ }
+ 
+-/* Open URL bar floating sheet: 24px outer (16 + 8 overhang), lifted #1c1c1c tier */
++/* Open URL bar floating sheet: 17px outer, calm matte floating tier */
+ #urlbar[open] > #urlbar-background,
+ .urlbar[open] > .urlbar-background {
+-  border-radius: 24px !important;
++  border-radius: 17px !important;
+   corner-shape: squircle;
+-  background-color: light-dark(#ffffff, #1c1c1c) !important;
++  background-color: light-dark(#ffffff, #1b1b1b) !important;
+   border: none !important;
+   box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.09)),
+-    0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
+-    0 18px 46px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
+-    0 4px 14px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72)) !important;
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.035)),
++    0 8px 24px light-dark(rgba(0, 0, 0, 0.11), rgba(0, 0, 0, 0.6)) !important;
+ }
+ 
+-/* Concentric result rows inside 24px open sheet with 8px overhang (24 - 8 = 16) */
++/* Concentric result rows inside 17px open sheet with 6px inset = 11px */
+ .urlbarView-row,
+ .urlbarView-row-inner {
+-  border-radius: 16px !important;
++  border-radius: 11px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+ 
+-/* Concentric inner URL bar pills: 16px outer - 4px padding = 12px */
++@keyframes tb-urlbar-view-enter {
++  from {
++    opacity: 0;
++    transform: translateY(-4px);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0);
++  }
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  #urlbar[open] > .urlbarView,
++  .urlbar[open] > .urlbarView {
++    animation: tb-urlbar-view-enter 125ms cubic-bezier(0.2, 0.9, 0.25, 1);
++  }
++}
++
++/* Concentric inner URL bar pills: 11px outer - 4px padding = 7px */
+ .urlbar-page-action,
+ #identity-box > box,
+ #tracking-protection-icon-container,
+ #urlbar-zoom-button,
+ #urlbar-label-box,
+ .searchmode-switcher {
+-  border-radius: 12px !important;
++  border-radius: 7px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+ 
+-/* Sculpted inner pills inside the URL bar (e.g., Tasteful Browser badge, shield) */
++/* Quiet tonal inner pills inside the URL bar (e.g., Tasteful Browser badge, shield) */
+ #identity-box > box:not([hidden]),
+ #tracking-protection-icon-container:not([hidden]) {
+-  background-color: light-dark(rgba(0, 0, 0, 0.05), #262626) !important;
+-  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.055)) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.05), #252525) !important;
++  box-shadow: none !important;
+ }
+ 
+ #identity-box > box:hover,
+ #tracking-protection-icon-container:hover {
+-  background-color: light-dark(rgba(0, 0, 0, 0.09), #323232) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.09), #2f2f2f) !important;
+ }
+ 
+ /* --- Material Squircle Toolbar Buttons & Bookmarks --- */
+-/* Concentric with 20px nav bar radius minus 6px padding = 14px */
++/* Concentric with 14px nav bar radius minus 5px padding = 9px */
+ toolbar .toolbarbutton-1 > .toolbarbutton-icon,
+ toolbar .toolbarbutton-1 > .toolbarbutton-text,
+ toolbar .toolbarbutton-1 > .toolbarbutton-badge-stack,
+ #tabs-newtab-button > .toolbarbutton-icon,
+ #new-tab-button > .toolbarbutton-icon,
+ #alltabs-button > .toolbarbutton-badge-stack {
+-  border-radius: 14px !important;
++  border-radius: 9px !important;
+   corner-shape: squircle;
+   transition:
+     background-color var(--tb-motion),
+@@ -2052,23 +2057,23 @@
+ toolbar .toolbarbutton-1:not([disabled="true"]):hover > .toolbarbutton-badge-stack,
+ #tabs-newtab-button:hover > .toolbarbutton-icon,
+ #new-tab-button:hover > .toolbarbutton-icon {
+-  background-color: light-dark(rgba(0, 0, 0, 0.07), #222222) !important;
+-  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.07)) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.065), #1f1f1f) !important;
++  box-shadow: none !important;
+ }
+ 
+-/* Bookmarks bar: 14px outer radius, 4px uniform padding -> 10px bookmark chips */
++/* Bookmarks bar: quiet transparent strip directly on canvas (no extra stacked box) */
+ #PersonalToolbar {
+-  margin: 0 6px 4px 6px !important;
+-  padding-inline: 4px !important;
+-  padding-block: 4px !important;
+-  border-radius: 14px !important;
++  margin: 0 6px 2px 6px !important;
++  padding-inline: 6px !important;
++  padding-block: 2px !important;
++  border-radius: 10px !important;
+   corner-shape: squircle;
+-  background-color: light-dark(#f6f6f9, #090909) !important;
+-  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.035)) !important;
++  background-color: transparent !important;
++  box-shadow: none !important;
+ }
+ 
+ toolbarbutton.bookmark-item:not(.subviewbutton) {
+-  border-radius: 10px !important;
++  border-radius: 7px !important;
+   corner-shape: squircle;
+   padding: 4px 10px !important;
+   transition: background-color var(--tb-motion) !important;
+@@ -2078,41 +2083,39 @@
+   background-color: light-dark(rgba(0, 0, 0, 0.06), #1b1b1b) !important;
+ }
+ 
+-/* --- Material 3 Floating Squircle Content Sheet & Sidebar (Borderless with Depth) --- */
++/* --- Material 3 Floating Squircle Content Sheet & Sidebar (Calm Matte Framing) --- */
+ :root:not([inFullscreen], [chromehidden~="toolbar"]) #tabbrowser-tabbox {
+   margin: 2px 6px 6px 6px !important;
+-  border-radius: 18px !important;
++  border-radius: 12px !important;
+   corner-shape: squircle;
+   overflow: clip !important;
+   border: none !important;
+-  box-shadow:
+-    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.055)),
+-    0 6px 28px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.75)) !important;
++  box-shadow: none !important;
+ }
+ 
+ :root:not([inFullscreen], [chromehidden~="toolbar"]) #tabbrowser-tabpanels,
+ :root:not([inFullscreen], [chromehidden~="toolbar"]) .browserContainer,
+ :root:not([inFullscreen], [chromehidden~="toolbar"]) .browserStack {
+-  border-radius: 18px !important;
++  border-radius: 12px !important;
+   corner-shape: squircle;
+ }
+ 
+ :root:not([inFullscreen]) #sidebar-box {
+   margin: 0 0 6px 6px !important;
+-  border-radius: 18px !important;
++  border-radius: 12px !important;
+   corner-shape: squircle;
+   overflow: clip !important;
+   border: none !important;
+   background-color: light-dark(#f4f4f6, #0c0c0c) !important;
+-  box-shadow: 0 4px 20px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.55)) !important;
++  box-shadow: none !important;
+ }
+ 
+-/* --- Material Squircle Hamburger Menu & Panel Items --- */
++/* --- Material Squircle Hamburger Menu & Panel Items (14px outer - 6px pad = 8px) --- */
+ .subviewbutton,
+ panelview toolbarbutton,
+ .panel-subview-footer-button,
+ .PanelUI-subView toolbarbutton {
+-  border-radius: 12px !important;
++  border-radius: 8px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+@@ -2122,13 +2125,13 @@
+ .findbar-find-previous,
+ .findbar-find-next,
+ .findbar-closebutton {
+-  border-radius: 14px !important;
++  border-radius: 8px !important;
+   corner-shape: squircle;
+   border: none !important;
+ }
+ 
+ #statuspanel-label {
+-  border-radius: 12px !important;
++  border-radius: 8px !important;
+   corner-shape: squircle;
+   margin: 6px !important;
+   padding: 5px 12px !important;
+--- a/browser/themes/shared/tabbrowser/tab-hover-preview.css
++++ b/browser/themes/shared/tabbrowser/tab-hover-preview.css
+@@ -5,12 +5,12 @@
+ #tab-preview-panel {
+   --panel-width: 280px;
+   --panel-padding: 0;
+-  --panel-background-color: light-dark(#ffffff, #1c1c1c);
+-  --panel-border-radius: 22px;
++  --panel-background-color: light-dark(#ffffff, #1b1b1b);
++  --panel-border-radius: 14px;
+ 
+   @media -moz-pref("browser.nova.enabled") {
+     --panel-padding: 0;
+-    --panel-border-radius: 22px;
++    --panel-border-radius: 14px;
+   }
+ 
+   @media not -moz-pref("browser.tabs.notes.enabled") {
+@@ -120,7 +120,7 @@
+     width: 100%;
+     animation: tab-hover-preview-fadein 0.2s ease;
+     border: none;
+-    border-radius: 14px;
++    border-radius: 8px;
+     corner-shape: squircle;
+     box-sizing: border-box;
+   }
+--- a/toolkit/content/widgets/moz-box-common.css
++++ b/toolkit/content/widgets/moz-box-common.css
+@@ -6,18 +6,26 @@
+ 
+ @layer box-common {
+   :host {
+-    border-inline-start: var(--box-border-inline-start, var(--box-border));
+-    border-inline-end: var(--box-border-inline-end, var(--box-border));
+-    border-block-start: var(--box-border-block-start, var(--box-border));
+-    border-block-end: var(--box-border-block-end, var(--box-border));
++    border: none;
+     border-start-start-radius: var(--box-border-radius-start, var(--box-border-radius));
+     border-start-end-radius: var(--box-border-radius-start, var(--box-border-radius));
+     border-end-start-radius: var(--box-border-radius-end, var(--box-border-radius));
+     border-end-end-radius: var(--box-border-radius-end, var(--box-border-radius));
++    corner-shape: squircle;
++    overflow: clip;
+     display: block;
+     position: relative;
+   }
+ 
++  @media (prefers-contrast), (forced-colors) {
++    :host {
++      border-inline-start: var(--box-border-inline-start, var(--box-border));
++      border-inline-end: var(--box-border-inline-end, var(--box-border));
++      border-block-start: var(--box-border-block-start, var(--box-border));
++      border-block-end: var(--box-border-block-end, var(--box-border));
++    }
++  }
++
+   :host([layout="medium-icon"]) {
+     --box-icon-size: var(--icon-size-large);
+   }
+@@ -115,10 +123,12 @@
+   gap: var(--space-small);
+   text-align: start;
+   border: none;
+-  border-start-start-radius: var(--box-border-radius-start, var(--box-border-radius-inner));
+-  border-start-end-radius: var(--box-border-radius-start, var(--box-border-radius-inner));
+-  border-end-start-radius: var(--box-border-radius-end, var(--box-border-radius-inner));
+-  border-end-end-radius: var(--box-border-radius-end, var(--box-border-radius-inner));
++  border-start-start-radius: var(--box-border-radius-start, var(--box-border-radius));
++  border-start-end-radius: var(--box-border-radius-start, var(--box-border-radius));
++  border-end-start-radius: var(--box-border-radius-end, var(--box-border-radius));
++  border-end-end-radius: var(--box-border-radius-end, var(--box-border-radius));
++  corner-shape: squircle;
++  transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1);
+ 
+   &:focus-visible {
+     outline: var(--focus-outline);
+--- a/toolkit/content/widgets/moz-button/moz-button.css
++++ b/toolkit/content/widgets/moz-button/moz-button.css
+@@ -126,23 +126,11 @@
+   transition:
+     background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+     box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
+-    transform 130ms cubic-bezier(0.2, 0, 0, 1);
++    transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+ 
+   @media not ((prefers-contrast) or (forced-colors)) {
+-    &:not([type~="ghost"], [type~="menuitem"], [type~="toolbar"], [type="primary"], [type="destructive"]) {
+-      background-image: linear-gradient(180deg, light-dark(#f6f6fa, #26262b) 0%, light-dark(#e9e9f0, #1c1c20) 100%);
+-      box-shadow:
+-        inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.08)),
+-        inset 0 -1px 1px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.35)),
+-        0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45));
+-    }
+-
+-    button:hover:not(:disabled) > &:not([type~="ghost"], [type~="menuitem"], [type~="toolbar"], [type="primary"], [type="destructive"]) {
+-      background-image: linear-gradient(180deg, light-dark(#fafafd, #303036) 0%, light-dark(#e5e5ee, #242429) 100%);
+-    }
+-
+     button:hover:active:not(:disabled) > &:not([type~="menuitem"], [type~="toolbar"]) {
+-      transform: scale(0.97);
++      transform: scale(0.96);
+     }
+   }
+ 
+@@ -206,24 +194,20 @@
+ 
+   &[type="primary"] {
+     background-color: #4a94fb;
+-    background-image: linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
+     border-color: transparent;
+     color: #ffffff;
+     box-shadow:
+-      inset 0 1px 1px rgba(255, 255, 255, 0.38),
+-      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-      0 3px 10px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.26));
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+ 
+     button:hover > & {
+-      background-color: #5ca0ff;
+-      background-image: linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
++      background-color: #589eff;
+       border-color: transparent;
+       color: #ffffff;
+     }
+ 
+     button:hover:active:not(:disabled) > & {
+-      background-color: #3d85ee;
+-      background-image: linear-gradient(180deg, #4f96fa 0%, #3d85ee 55%, #3379e2 100%);
++      background-color: #3f87ee;
+       border-color: transparent;
+       color: #ffffff;
+     }
+--- a/toolkit/content/widgets/moz-card/moz-card.css
++++ b/toolkit/content/widgets/moz-card/moz-card.css
+@@ -80,6 +80,7 @@
+   gap: var(--card-gap);
+   padding-inline: var(--card-heading-padding-inline, var(--card-padding));
+   border-radius: var(--card-border-radius);
++  corner-shape: squircle;
+ 
+   .chevron-icon {
+     background-image: var(--card-accordion-closed-icon, url("chrome://global/skin/icons/arrow-down.svg"));
+@@ -120,6 +121,7 @@
+   padding-inline: var(--card-padding-inline, var(--card-padding));
+   border-end-start-radius: var(--card-border-radius);
+   border-end-end-radius: var(--card-border-radius);
++  corner-shape: squircle;
+ 
+   @media (prefers-contrast) {
+     :host([type="accordion"]) & {
+@@ -136,6 +138,7 @@
+     color: var(--card-header-text-color);
+     list-style: none;
+     border-radius: var(--card-border-radius);
++    corner-shape: squircle;
+     cursor: pointer;
+ 
+     &:hover {
+--- a/toolkit/content/widgets/moz-input-common.css
++++ b/toolkit/content/widgets/moz-input-common.css
+@@ -133,7 +133,37 @@
+     }
+   }
+ 
+-  /* Tasteful Browser: Soft Gel Squircle Checkboxes & Radio Buttons */
++  /* Tasteful Browser: Matte Soft-Gel Squircle Checkboxes & Radio Buttons with Spring Animations */
++  @keyframes tb-check-spring {
++    0% {
++      transform: scale(0.86);
++      background-size: 6px 6px;
++    }
++    55% {
++      transform: scale(1.06);
++      background-size: 18px 18px;
++    }
++    100% {
++      transform: scale(1);
++      background-size: 16px 16px;
++    }
++  }
++
++  @keyframes tb-radio-spring {
++    0% {
++      transform: scale(0.86);
++      background-size: 6px 6px;
++    }
++    55% {
++      transform: scale(1.06);
++      background-size: 20px 20px;
++    }
++    100% {
++      transform: scale(1);
++      background-size: 18px 18px;
++    }
++  }
++
+   @media not ((prefers-contrast) or (forced-colors)) {
+     #input:is([type="checkbox"], [type="radio"]) {
+       appearance: none;
+@@ -141,24 +171,22 @@
+       height: 18px;
+       min-width: 18px;
+       min-height: 18px;
++      margin-block: calc((1lh - 18px) / 2 - 1px);
+       border: none;
+-      background-color: light-dark(#d4d7e1, #242428);
+-      background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%);
+-      box-shadow:
+-        inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
+-        inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
++      background-color: light-dark(#d2d5df, #26262a);
++      box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+       cursor: pointer;
+       transition:
+-        background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+-        box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
+-        transform 140ms cubic-bezier(0.2, 0, 0, 1);
++        background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++        box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++        transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+ 
+       &:enabled:hover {
+-        background-image: linear-gradient(180deg, light-dark(#e5e8f0, #34343b) 0%, light-dark(#d3d7e2, #26262c) 100%);
++        background-color: light-dark(#c7cbd7, #303036);
+       }
+ 
+       &:enabled:active {
+-        transform: scale(0.92);
++        transform: scale(0.88);
+       }
+ 
+       &:focus-visible {
+@@ -173,41 +201,41 @@
+     }
+ 
+     #input[type="checkbox"] {
+-      border-radius: 6px;
++      border-radius: 5px;
+       corner-shape: squircle;
+ 
+       &:checked {
+         background-color: #4a94fb;
+-        background-image:
+-          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+-          linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+         background-position: center;
+         background-repeat: no-repeat;
+-        background-size: 16px 16px, 100% 100%;
++        background-size: 16px 16px;
+         box-shadow:
+-          inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-          inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-          0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++          inset 0 1px 0 rgba(255, 255, 255, 0.16),
++          inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++
++        @media (prefers-reduced-motion: no-preference) {
++          animation: tb-check-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
++        }
+ 
+         &:enabled:hover {
+-          background-image:
+-            url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+-            linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
++          background-color: #589eff;
+         }
+       }
+ 
+       &:indeterminate {
+         background-color: #4a94fb;
+-        background-image:
+-          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"),
+-          linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
+         background-position: center;
+         background-repeat: no-repeat;
+-        background-size: 16px 16px, 100% 100%;
++        background-size: 16px 16px;
+         box-shadow:
+-          inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-          inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-          0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++          inset 0 1px 0 rgba(255, 255, 255, 0.16),
++          inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++
++        @media (prefers-reduced-motion: no-preference) {
++          animation: tb-check-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
++        }
+       }
+     }
+ 
+@@ -216,21 +244,20 @@
+ 
+       &:checked {
+         background-color: #4a94fb;
+-        background-image:
+-          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
+-          linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='0.9' flood-color='%2308235c' flood-opacity='0.3'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E");
+         background-position: center;
+         background-repeat: no-repeat;
+-        background-size: 18px 18px, 100% 100%;
++        background-size: 18px 18px;
+         box-shadow:
+-          inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-          inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-          0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++          inset 0 1px 0 rgba(255, 255, 255, 0.16),
++          inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++
++        @media (prefers-reduced-motion: no-preference) {
++          animation: tb-radio-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
++        }
+ 
+         &:enabled:hover {
+-          background-image:
+-            url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
+-            linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
++          background-color: #589eff;
+         }
+       }
+     }
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav-button.css
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav-button.css
+@@ -82,43 +82,20 @@
+   &[selected] {
+     color: var(--page-nav-button-text-color-selected);
+     background-color: var(--page-nav-button-background-color-selected);
+-    box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.5), rgba(74, 148, 251, 0.2));
+     font-weight: 500;
+ 
+     @media (prefers-contrast) {
+       border-color: var(--border-color-selected);
+     }
+ 
+-    &::before {
+-      background-color: var(--page-nav-button-indicator-background-color);
+-      box-shadow: 0 0 8px rgba(74, 148, 251, 0.45);
+-      transform: translateY(-50%) scaleY(1);
+-    }
+-
+     & > .page-nav-icon {
+       opacity: 1;
+-      color: light-dark(#2a76e8, #7cb4ff);
++      color: inherit;
+     }
+   }
+ 
+   &::before {
+-    content: "";
+-    display: block;
+-    position: absolute;
+-    inset-block-start: 50%;
+-    inset-inline-start: 0;
+-    height: 18px;
+-    width: var(--page-nav-button-indicator-width);
+-    background-color: transparent;
+-    border-radius: 999px;
+-    transform: translateY(-50%) scaleY(0.4);
+-    transition:
+-      background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+-      transform 200ms cubic-bezier(0.34, 1.4, 0.64, 1);
+-
+-    @media (prefers-contrast) {
+-      border-radius: 0;
+-    }
++    display: none;
+   }
+ }
+ 
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
+@@ -12,23 +12,23 @@
+   @layer tokens-foundation {
+     --page-nav-border-color: var(--border-color-transparent);
+     --page-nav-button-background-color: transparent;
+-    --page-nav-button-background-color-hover: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.055));
+-    --page-nav-button-background-color-active: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.09));
+-    --page-nav-button-background-color-selected: light-dark(rgba(74, 148, 251, 0.12), rgba(74, 148, 251, 0.14));
++    --page-nav-button-background-color-hover: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.05));
++    --page-nav-button-background-color-active: light-dark(rgba(0, 0, 0, 0.075), rgba(255, 255, 255, 0.085));
++    --page-nav-button-background-color-selected: light-dark(rgba(0, 0, 0, 0.075), #1c1c1e);
+     --page-nav-button-border-color: unset;
+     --page-nav-button-border-color-hover: transparent;
+     --page-nav-button-border-color-active: transparent;
+-    --page-nav-button-border-radius: 12px;
+-    --page-nav-button-border-radius-focused: 12px;
++    --page-nav-button-border-radius: 9px;
++    --page-nav-button-border-radius-focused: 9px;
+     --page-nav-button-gap: 2px;
+-    --page-nav-button-indicator-background-color: #4a94fb;
+-    --page-nav-button-indicator-width: 3px;
++    --page-nav-button-indicator-background-color: transparent;
++    --page-nav-button-indicator-width: 0px;
+     --page-nav-button-padding: 9px 12px;
+     --page-nav-button-padding-small: 9px;
+-    --page-nav-button-text-color: light-dark(#52525b, #94949c);
++    --page-nav-button-text-color: light-dark(#52525b, #8e8e96);
+     --page-nav-button-text-color-hover: light-dark(#18181b, #ededed);
+     --page-nav-button-text-color-active: light-dark(#111114, #ffffff);
+-    --page-nav-button-text-color-selected: light-dark(#1a5fc9, #ffffff);
++    --page-nav-button-text-color-selected: light-dark(#111114, #ffffff);
+     --page-nav-focus-outline-offset: var(--focus-outline-inset);
+     --page-nav-focus-padding: 0px;
+     --page-nav-gap: 14px;
+@@ -41,20 +41,20 @@
+   @media -moz-pref("browser.nova.enabled") {
+     @layer tokens-foundation-nova {
+       --page-nav-button-background-color: transparent;
+-      --page-nav-button-background-color-hover: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.055));
+-      --page-nav-button-background-color-active: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.09));
+-      --page-nav-button-background-color-selected: light-dark(rgba(74, 148, 251, 0.12), rgba(74, 148, 251, 0.14));
++      --page-nav-button-background-color-hover: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.05));
++      --page-nav-button-background-color-active: light-dark(rgba(0, 0, 0, 0.075), rgba(255, 255, 255, 0.085));
++      --page-nav-button-background-color-selected: light-dark(rgba(0, 0, 0, 0.075), #1c1c1e);
+       --page-nav-button-border-color: var(--border-color-transparent);
+-      --page-nav-button-border-radius: 12px;
+-      --page-nav-button-border-radius-focused: 12px;
+-      --page-nav-button-indicator-background-color: #4a94fb;
+-      --page-nav-button-indicator-width: 3px;
++      --page-nav-button-border-radius: 9px;
++      --page-nav-button-border-radius-focused: 9px;
++      --page-nav-button-indicator-background-color: transparent;
++      --page-nav-button-indicator-width: 0px;
+       --page-nav-button-padding: 9px 12px;
+       --page-nav-button-padding-small: 9px;
+-      --page-nav-button-text-color: light-dark(#52525b, #94949c);
++      --page-nav-button-text-color: light-dark(#52525b, #8e8e96);
+       --page-nav-button-text-color-hover: light-dark(#18181b, #ededed);
+       --page-nav-button-text-color-active: light-dark(#111114, #ffffff);
+-      --page-nav-button-text-color-selected: light-dark(#1a5fc9, #ffffff);
++      --page-nav-button-text-color-selected: light-dark(#111114, #ffffff);
+       --page-nav-focus-outline-offset: var(--focus-outline-offset);
+       --page-nav-focus-padding: calc(var(--focus-outline-offset) + var(--focus-outline-width));
+       --page-nav-hr-background-color: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.07));
+--- a/toolkit/content/widgets/moz-select/moz-select.css
++++ b/toolkit/content/widgets/moz-select/moz-select.css
+@@ -20,18 +20,14 @@
+   display: flex;
+   align-items: center;
+   border: none;
+-  border-radius: 12px;
++  border-radius: 8px;
+   corner-shape: squircle;
+-  background-color: light-dark(#ededf1, #1e1e22);
+-  background-image: linear-gradient(180deg, light-dark(#f6f6fa, #252529) 0%, light-dark(#e9e9ef, #1b1b1f) 100%);
+-  box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.08)),
+-    inset 0 -1px 1px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.35)),
+-    0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45));
++  background-color: light-dark(#ededf1, #1d1d20);
++  box-shadow: none;
+   color: var(--select-text-color);
+   transition:
+     background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+-    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
++    transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+   margin-block: var(--select-margin-block);
+   margin-inline: var(--select-margin-inline);
+   min-width: var(--select-min-width, none);
+@@ -48,11 +44,14 @@
+   &:has(select:open),
+   &:has(+ [open]) {
+     border-color: var(--select-border-color-hover);
+-    background-color: light-dark(#e6e6ed, #28282d);
+-    background-image: linear-gradient(180deg, light-dark(#fafafd, #2e2e34) 0%, light-dark(#e4e4ec, #222227) 100%);
++    background-color: light-dark(#e4e4ec, #26262a);
+     color: var(--select-text-color-hover);
+   }
+ 
++  &:active {
++    transform: scale(0.985);
++  }
++
+   /* stylelint-disable-next-line stylelint-plugin-mozilla/no-has-selector */
+   &:has(> :disabled) {
+     border-color: var(--select-border-color-disabled);
+--- a/toolkit/content/widgets/moz-toggle/moz-toggle.css
++++ b/toolkit/content/widgets/moz-toggle/moz-toggle.css
+@@ -6,6 +6,8 @@
+ 
+ :host {
+   --input-width: var(--toggle-width);
++  --input-height: var(--toggle-height);
++  --input-margin-block-adjust: calc((1lh - var(--toggle-height)) / 2 - 1px);
+ }
+ 
+ .toggle-button {
+@@ -14,13 +16,10 @@
+   border: none;
+   height: var(--toggle-height);
+   width: var(--toggle-width);
+-  border-radius: 10px;
++  border-radius: 8px;
+   corner-shape: squircle;
+-  background-color: light-dark(#cfd2dc, #242428);
+-  background-image: linear-gradient(180deg, light-dark(#d8dbe4, #2b2b30) 0%, light-dark(#c6cad6, #1e1e22) 100%);
+-  box-shadow:
+-    inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.62)),
+-    inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
++  background-color: light-dark(#d2d5df, #26262a);
++  box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+   box-sizing: border-box;
+   cursor: pointer;
+   transition:
+@@ -33,34 +32,29 @@
+   }
+ 
+   &:enabled:hover {
+-    background-image: linear-gradient(180deg, light-dark(#dfe2ea, #333339) 0%, light-dark(#cdd1dc, #25252a) 100%);
++    background-color: light-dark(#c7cbd7, #2f2f34);
+   }
+ 
+   &:enabled:hover:active {
+-    background-image: linear-gradient(180deg, light-dark(#c8ccd8, #242429) 0%, light-dark(#bcc0ce, #1b1b20) 100%);
++    background-color: light-dark(#bdc2d0, #222226);
+   }
+ 
+-  /* Concentric soft-gel squircle thumb: 10px outer - 3px inset = 7px inner */
++  /* Concentric soft-gel squircle thumb: 8px outer - 3px inset = 5px inner */
+   &::before {
+     display: block;
+     content: "";
+-    background-color: light-dark(#ffffff, #e4e4e8);
+-    background-image: linear-gradient(180deg, #ffffff 0%, light-dark(#f4f6fa, #d8d8de) 100%);
++    background-color: light-dark(#ffffff, #e6e6ea);
+     height: var(--toggle-dot-height);
+     width: var(--toggle-dot-width);
+     margin: var(--toggle-dot-margin);
+-    border-radius: 7px;
++    border-radius: 5px;
+     corner-shape: squircle;
+-    box-shadow:
+-      inset 0 1px 0.5px rgba(255, 255, 255, 0.92),
+-      0 2px 6px rgba(0, 0, 0, 0.34),
+-      0 1px 2px rgba(0, 0, 0, 0.22);
++    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.26);
+     translate: 0;
+   }
+ 
+   &:enabled:hover::before {
+     background-color: #ffffff;
+-    background-image: linear-gradient(180deg, #ffffff 0%, #f5f7fb 100%);
+   }
+ 
+   &:enabled:hover:active::before {
+@@ -70,33 +64,25 @@
+ 
+ .toggle-button[aria-pressed="true"] {
+   background-color: #4a94fb;
+-  background-image: linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
+   border-color: transparent;
+   box-shadow:
+-    inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-    inset 0 -1.5px 2.5px rgba(10, 55, 140, 0.24),
+-    0 2px 10px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++    inset 0 1px 0 rgba(255, 255, 255, 0.16),
++    inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+ 
+   &:enabled:hover {
+-    background-color: #5ca0ff;
+-    background-image: linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%);
++    background-color: #589eff;
+     border-color: transparent;
+   }
+ 
+   &:enabled:hover:active {
+-    background-color: #3d85ee;
+-    background-image: linear-gradient(180deg, #4f96fa 0%, #3d85ee 55%, #3379e2 100%);
++    background-color: #3f87ee;
+     border-color: transparent;
+   }
+ 
+   &::before {
+     translate: var(--toggle-dot-transform-x);
+     background-color: #ffffff;
+-    background-image: linear-gradient(180deg, #ffffff 0%, #f7f9fc 100%);
+-    box-shadow:
+-      inset 0 1px 0.5px rgba(255, 255, 255, 0.95),
+-      0 2px 7px rgba(8, 35, 92, 0.36),
+-      0 1px 2px rgba(8, 35, 92, 0.24);
++    box-shadow: 0 2px 6px rgba(8, 35, 92, 0.3);
+   }
+ 
+   &:enabled:hover::before,
+--- a/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
++++ b/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
+@@ -19,7 +19,7 @@
+     --toggle-border-color: light-dark(var(--color-gray-70), var(--border-color-interactive));
+     --toggle-border-color-hover: var(--toggle-border-color);
+     --toggle-border-color-active: var(--toggle-border-color);
+-    --toggle-border-radius: 10px;
++    --toggle-border-radius: 8px;
+     --toggle-border-width: 0px;
+     --toggle-dot-background-color: light-dark(#ffffff, #dedee4);
+     --toggle-dot-background-color-hover: #ffffff;
+--- a/toolkit/content/widgets/panel-list/panel-item.css
++++ b/toolkit/content/widgets/panel-list/panel-item.css
+@@ -21,7 +21,7 @@
+   background-size: var(--icon-size);
+   color: inherit;
+   border: none;
+-  border-radius: 12px;
++  border-radius: 8px;
+   corner-shape: squircle;
+   margin: 1px 0;
+   position: relative;
+--- a/toolkit/content/widgets/panel-list/panel-list.css
++++ b/toolkit/content/widgets/panel-list/panel-list.css
+@@ -11,8 +11,8 @@
+ :host([popover]) {
+   margin: 0;
+   inset: auto;
+-  /* Uniform 8px padding on all sides for concentric 20px outer -> 12px inner radii */
+-  padding: 8px;
++  /* Uniform 6px padding on all sides for concentric 14px outer -> 8px inner radii */
++  padding: 6px;
+ }
+ 
+ :host([showing]) {
+@@ -30,7 +30,7 @@
+   display: block;
+   position: absolute;
+   font: menu;
+-  padding: 8px;
++  padding: 6px;
+   margin-block-end: var(--space-large);
+   min-width: 12em;
+   z-index: var(--z-index-popup, 10);
+@@ -66,11 +66,30 @@
+   background-color: var(--panel-list-background-color);
+   color: var(--panel-list-text-color);
+   border: none;
+-  border-radius: 20px;
++  border-radius: 14px;
+   corner-shape: squircle;
+   box-shadow: var(--panel-list-box-shadow);
+ }
+ 
++@keyframes tb-panel-list-enter {
++  from {
++    opacity: 0;
++    transform: translateY(-4px) scale(0.975);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  :host([open]:not([showing], [inxulpanel])),
++  :host([popover]:popover-open:not([showing], [inxulpanel])) {
++    animation: tb-panel-list-enter 125ms cubic-bezier(0.2, 0.9, 0.25, 1);
++    transform-origin: top center;
++  }
++}
++
+ @media (prefers-contrast), (forced-colors) {
+   :host(:not([inxulpanel])) {
+     border: 1px solid var(--panel-list-border-color);
+--- a/toolkit/content/xul.css
++++ b/toolkit/content/xul.css
+@@ -339,6 +339,17 @@
+ 
+ menupopup,
+ panel,
++@keyframes tb-tooltip-enter {
++  from {
++    opacity: 0;
++    transform: translateY(-2px) scale(0.98);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++}
++
+ tooltip {
+   position: fixed;
+   -moz-top-layer: auto;
+@@ -370,13 +381,19 @@
+   overflow: visible;
+   pointer-events: none;
+   border: none;
+-  border-radius: 14px;
++  border-radius: 9px;
+   corner-shape: squircle;
+   box-shadow:
+-    0 10px 28px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.8)),
+-    0 3px 10px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.55));
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
++    0 6px 18px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.65));
+   margin: 10px;
+ 
++  @media (prefers-reduced-motion: no-preference) {
++    &[panelopen] {
++      animation: tb-tooltip-enter 110ms cubic-bezier(0.2, 0.9, 0.25, 1);
++    }
++  }
++
+   /**
+    * Enforce wrapping and some per-platform styles in the UA sheet so these
+    * rules apply in native anonymous content tooltips which lack author styles.
+--- a/toolkit/themes/shared/checkbox.css
++++ b/toolkit/themes/shared/checkbox.css
+@@ -44,30 +44,25 @@
+     width: 18px;
+     height: 18px;
+     border: none;
+-    border-radius: 6px;
++    border-radius: 5px;
+     corner-shape: squircle;
+-    background-color: light-dark(#d4d7e1, #242428);
+-    background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%);
+-    box-shadow:
+-      inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
+-      inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
++    background-color: light-dark(#d2d5df, #26262a);
++    box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+     transition:
+-      background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+-      box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
++      background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++      transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+   }
+ 
+   &:not([native])[checked="true"] {
+     background-color: #4a94fb;
+-    background-image:
+-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+-      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+     background-position: center;
+     background-repeat: no-repeat;
+-    background-size: 16px 16px, 100% 100%;
++    background-size: 16px 16px;
+     box-shadow:
+-      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ 
+   checkbox:focus-visible > & {
+--- a/toolkit/themes/shared/design-system/dist/tokens-brand.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-brand.css
+@@ -41,12 +41,12 @@
+     --button-text-color-destructive: light-dark(var(--color-white), #000000);
+     --button-text-color-primary: light-dark(var(--color-white), #000000);
+ 
+-    /** card — borderless tonal elevation + soft shadow **/
++    /** card — borderless tonal elevation + quiet shadow **/
+     --card-background-color: var(--background-color-box);
+     --card-border-color: transparent;
+     --card-border: none;
+-    --card-box-shadow: 0 4px 20px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.55));
+-    --card-box-shadow-hover: 0 8px 28px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.72));
++    --card-box-shadow: 0 2px 10px light-dark(rgba(0, 0, 0, 0.045), rgba(0, 0, 0, 0.38));
++    --card-box-shadow-hover: 0 4px 16px light-dark(rgba(0, 0, 0, 0.075), rgba(0, 0, 0, 0.52));
+ 
+     /** color **/
+     --color-accent-attention: light-dark(#2ac3a2, #ffffff);
+@@ -84,16 +84,14 @@
+     --page-main-content-width: 664px;
+     --page-space-block-start: 64px;
+ 
+-    /** panel & popup — lifted floating tonal sheet + rim + deep shadow **/
+-    --panel-background-color: light-dark(var(--color-white), #1c1c1c);
++    /** panel & popup — lifted matte tonal sheet + quiet shadow **/
++    --panel-background-color: light-dark(var(--color-white), #1b1b1b);
+     --panel-text-color: light-dark(var(--color-black), #ededed);
+-    --popup-background-color: light-dark(var(--color-white), #1c1c1c);
++    --popup-background-color: light-dark(var(--color-white), #1b1b1b);
+     --popup-border-color: transparent;
+     --popup-box-shadow:
+-      inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
+-      0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
+-      0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
+-      0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
++      0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
++      0 10px 28px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.72));
+ 
+     /** sidebar **/
+     --sidebar-background-color: light-dark(white, #000000);
+@@ -160,8 +158,8 @@
+       /** card **/
+       --card-border-color: transparent;
+       --card-border: none;
+-      --card-box-shadow: 0 4px 20px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.55));
+-      --card-box-shadow-hover: 0 8px 28px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.72));
++      --card-box-shadow: 0 2px 10px light-dark(rgba(0, 0, 0, 0.045), rgba(0, 0, 0, 0.38));
++      --card-box-shadow-hover: 0 4px 16px light-dark(rgba(0, 0, 0, 0.075), rgba(0, 0, 0, 0.52));
+ 
+       /** color **/
+       --color-accent-attention: light-dark(var(--color-green-50), #ffffff);
+@@ -182,13 +180,11 @@
+       --input-border-color: transparent;
+ 
+       /** popup **/
+-      --popup-background-color: light-dark(var(--color-white), #1c1c1c);
++      --popup-background-color: light-dark(var(--color-white), #1b1b1b);
+       --popup-border-color: transparent;
+       --popup-box-shadow:
+-        inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
+-        0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
+-        0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
+-        0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
++        0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
++        0 10px 28px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.72));
+ 
+       /** table **/
+       /* TODO Bug 1821203 - Gray use needs to be consolidated */
+--- a/toolkit/themes/shared/design-system/dist/tokens-platform.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-platform.css
+@@ -62,13 +62,11 @@
+     --panel-separator-color: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08));
+ 
+     /** popup **/
+-    --popup-background-color: light-dark(var(--color-white), #1c1c1c);
++    --popup-background-color: light-dark(var(--color-white), #1b1b1b);
+     --popup-border-color: transparent;
+     --popup-box-shadow:
+-      inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
+-      0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
+-      0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
+-      0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
++      0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
++      0 10px 28px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.72));
+ 
+     /** sidebar **/
+     --sidebar-background-color: light-dark(-moz-sidebar, #000000);
+--- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+@@ -461,11 +461,11 @@
+     --panel-menuitem-padding: var(--panel-menuitem-padding-block) var(--panel-menuitem-padding-inline);
+     --panel-menuitem-padding-block: 8px;
+     --panel-menuitem-padding-inline: 8px;
+-    --panel-motion-duration-enter: 150ms;
+-    --panel-motion-duration-exit: 120ms;
+-    --panel-motion-duration-fade: 120ms;
+-    --panel-motion-easing: var(--motion-easing-emphasized);
+-    --panel-motion-scale: 0.96;
++    --panel-motion-duration-enter: 120ms;
++    --panel-motion-duration-exit: 85ms;
++    --panel-motion-duration-fade: 100ms;
++    --panel-motion-easing: cubic-bezier(0.2, 0.9, 0.25, 1);
++    --panel-motion-scale: 0.975;
+     --panel-motion-translate-y: -4px;
+     --panel-padding: 16px;
+     --panel-padding-block: 4px;
+@@ -1036,12 +1036,12 @@
+ 
+       /** panel **/
+       --panel-background-color: var(--popup-background-color);
+-      --panel-menuitem-border-radius: 12px;
++      --panel-menuitem-border-radius: 8px;
+       --panel-text-color: var(--text-color);
+ 
+       /** popup **/
+       --popup-border-color: var(--border-color-deemphasized);
+-      --popup-border-radius: 20px;
++      --popup-border-radius: 14px;
+ 
+       /** sidebar **/
+       --sidebar-border-color: var(--chrome-content-separator-color);
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1129,20 +1129,20 @@
+ 
+ :root,
+ :host(.anonymous-content-host) {
+-  --border-radius-xsmall: 8px;
+-  --border-radius-small: 12px;
+-  --border-radius-medium: 16px;
+-  --border-radius-large: 20px;
+-  --border-radius-xlarge: 24px;
+-  --button-border-radius: 12px;
+-  --card-border-radius: 24px;
+-  --card-border-radius-compact: 18px;
+-  --input-border-radius: 12px;
+-  --input-search-border-radius: 18px;
+-  --popup-border-radius: 20px;
+-  --panel-border-radius: 20px;
+-  --panel-menuitem-border-radius: 12px;
+-  --page-nav-button-border-radius: 14px;
++  --border-radius-xsmall: 5px;
++  --border-radius-small: 8px;
++  --border-radius-medium: 11px;
++  --border-radius-large: 14px;
++  --border-radius-xlarge: 16px;
++  --button-border-radius: 8px;
++  --card-border-radius: 16px;
++  --card-border-radius-compact: 12px;
++  --input-border-radius: 8px;
++  --input-search-border-radius: 11px;
++  --popup-border-radius: 14px;
++  --panel-border-radius: 14px;
++  --panel-menuitem-border-radius: 8px;
++  --page-nav-button-border-radius: 9px;
+   --button-background-color-menu: transparent;
+   --button-background-color-menu-disabled: transparent;
+ }
+@@ -1244,6 +1244,12 @@
+     box-shadow: var(--popup-box-shadow);
+   }
+ 
++  @media (prefers-reduced-motion: no-preference) {
++    .dialogBox {
++      animation: tb-dialog-enter 140ms cubic-bezier(0.2, 0.9, 0.25, 1);
++    }
++  }
++
+   xul|tabs {
+     border-bottom: none;
+   }
+@@ -1282,8 +1288,49 @@
+ }
+ 
+ /* ============================================================================
+- * Tasteful Browser: Soft Gel Squircle Form Controls (Checkboxes, Radios, Selects, Buttons)
++ * Tasteful Browser: Matte Soft-Gel Squircle Controls & Springy Micro-Animations
+  * ============================================================================ */
++@keyframes tb-dialog-enter {
++  from {
++    opacity: 0;
++    transform: translateY(6px) scale(0.975);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++}
++
++@keyframes tb-check-spring {
++  0% {
++    transform: scale(0.86);
++    background-size: 6px 6px;
++  }
++  55% {
++    transform: scale(1.06);
++    background-size: 18px 18px;
++  }
++  100% {
++    transform: scale(1);
++    background-size: 16px 16px;
++  }
++}
++
++@keyframes tb-radio-spring {
++  0% {
++    transform: scale(0.86);
++    background-size: 6px 6px;
++  }
++  55% {
++    transform: scale(1.06);
++    background-size: 20px 20px;
++  }
++  100% {
++    transform: scale(1);
++    background-size: 18px 18px;
++  }
++}
++
+ @media not ((prefers-contrast) or (forced-colors)) {
+   xul|*.checkbox-check:not([native]),
+   xul|*.radio-check:not([native]),
+@@ -1293,61 +1340,52 @@
+     width: 18px;
+     height: 18px;
+     border: none !important;
+-    background-color: light-dark(#d4d7e1, #242428) !important;
+-    background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%) !important;
+-    box-shadow:
+-      inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
+-      inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06)) !important;
++    background-color: light-dark(#d2d5df, #26262a) !important;
++    box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4)) !important;
+     cursor: pointer;
+     transition:
+-      background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+-      box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
+-      transform 140ms cubic-bezier(0.2, 0, 0, 1);
++      background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++      transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+   }
+ 
+   xul|*.checkbox-check:not([native]):hover,
+   xul|*.radio-check:not([native]):hover,
+   html|input:where([type="checkbox"], [type="radio"]):enabled:hover {
+-    background-image: linear-gradient(180deg, light-dark(#e5e8f0, #34343b) 0%, light-dark(#d3d7e2, #26262c) 100%) !important;
++    background-color: light-dark(#c7cbd7, #303036) !important;
+   }
+ 
+   html|input:where([type="checkbox"], [type="radio"]):enabled:active {
+-    transform: scale(0.92);
++    transform: scale(0.88);
+   }
+ 
+   xul|*.checkbox-check:not([native]),
+   html|input[type="checkbox"] {
+-    border-radius: 6px !important;
++    border-radius: 5px !important;
+     corner-shape: squircle;
+   }
+ 
+   xul|*.checkbox-check[checked="true"]:not([native]),
+   html|input[type="checkbox"]:checked {
+     background-color: #4a94fb !important;
+-    background-image:
+-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+-      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
++    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.3 7.6 12.4 13.7 6.1' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+     background-position: center !important;
+     background-repeat: no-repeat !important;
+-    background-size: 16px 16px, 100% 100% !important;
++    background-size: 16px 16px !important;
+     box-shadow:
+-      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24)) !important;
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14) !important;
+   }
+ 
+   html|input[type="checkbox"]:indeterminate {
+     background-color: #4a94fb !important;
+-    background-image:
+-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"),
+-      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
++    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9h8' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") !important;
+     background-position: center !important;
+     background-repeat: no-repeat !important;
+-    background-size: 16px 16px, 100% 100% !important;
++    background-size: 16px 16px !important;
+     box-shadow:
+-      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24)) !important;
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14) !important;
+   }
+ 
+   xul|*.radio-check:not([native]),
+@@ -1358,47 +1396,59 @@
+   xul|*.radio-check[selected="true"]:not([native]),
+   html|input[type="radio"]:checked {
+     background-color: #4a94fb !important;
+-    background-image:
+-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
+-      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
++    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='0.9' flood-color='%2308235c' flood-opacity='0.3'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E") !important;
+     background-position: center !important;
+     background-repeat: no-repeat !important;
+-    background-size: 18px 18px, 100% 100% !important;
++    background-size: 18px 18px !important;
+     box-shadow:
+-      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24)) !important;
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14) !important;
++  }
++
++  @media (prefers-reduced-motion: no-preference) {
++    xul|*.checkbox-check[checked="true"]:not([native]),
++    html|input[type="checkbox"]:checked,
++    html|input[type="checkbox"]:indeterminate {
++      animation: tb-check-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
++    }
++
++    xul|*.radio-check[selected="true"]:not([native]),
++    html|input[type="radio"]:checked {
++      animation: tb-radio-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
++    }
+   }
+ 
+-  /* Soft gel cushion for light-DOM selects, menulists, and primary buttons */
++  /* Quiet matte squircle selects, menulists, and primary buttons */
+   html|select,
+   xul|menulist {
+-    border-radius: 12px !important;
++    border-radius: 8px !important;
+     corner-shape: squircle;
+-    background-color: light-dark(#ededf1, #1e1e22) !important;
+-    background-image: linear-gradient(180deg, light-dark(#f6f6fa, #252529) 0%, light-dark(#e9e9ef, #1b1b1f) 100%);
+-    box-shadow:
+-      inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.08)),
+-      inset 0 -1px 1px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.35)),
+-      0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45));
++    background-color: light-dark(#ededf1, #1d1d20) !important;
++    box-shadow: none !important;
++    transition:
++      background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++      transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
++  }
++
++  button:enabled:active,
++  html|button:enabled:active {
++    transform: scale(0.96);
+   }
+ 
+   button.primary,
+   html|button.primary,
+   xul|button.primary {
+     background-color: #4a94fb !important;
+-    background-image: linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%) !important;
+     color: #ffffff !important;
+     border: none !important;
+     box-shadow:
+-      inset 0 1px 1px rgba(255, 255, 255, 0.38),
+-      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-      0 3px 10px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.26)) !important;
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14) !important;
+   }
+ 
+   button.primary:enabled:hover,
+   html|button.primary:enabled:hover,
+   xul|button.primary:not([disabled="true"]):hover {
+-    background-image: linear-gradient(180deg, #6eaeff 0%, #569dff 55%, #468ef4 100%) !important;
++    background-color: #589eff !important;
+   }
+ }
+--- a/toolkit/themes/shared/menu.css
++++ b/toolkit/themes/shared/menu.css
+@@ -25,7 +25,7 @@
+ panel {
+   --menu-arrow-opacity: 1;
+   --menu-arrow-size: 1em;
+-  --menuitem-border-radius: 12px;
++  --menuitem-border-radius: 8px;
+   --menuitem-margin: 1px 0;
+   --menuitem-padding-block: 0.45em;
+   --menuitem-padding-inline: 0.75em;
+@@ -64,8 +64,8 @@
+   font: menu;
+ 
+   --menuitem-icon-fill: currentColor;
+-  /* Uniform 8px padding on all sides for exact concentricity (20px - 8px = 12px) */
+-  --panel-padding: 8px;
++  /* Uniform 6px padding on all sides for exact concentricity (14px - 6px = 8px) */
++  --panel-padding: 6px;
+ 
+   @media (-moz-windows-mica-popups) {
+     appearance: auto;
+--- a/toolkit/themes/shared/popup.css
++++ b/toolkit/themes/shared/popup.css
+@@ -12,17 +12,15 @@
+ 
+ :is(menupopup, panel):where(:not([type="arrow"])) {
+   --panel-icon-fill: currentColor;
+-  --panel-background-color: light-dark(Menu, #1c1c1c);
++  --panel-background-color: light-dark(Menu, #1b1b1b);
+   --panel-text-color: light-dark(MenuText, #ededed);
+   --panel-border-color: transparent;
+   --panel-box-shadow:
+-    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.09)),
+-    0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08)),
+-    0 16px 42px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.92)),
+-    0 4px 12px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.72));
+-  --panel-padding: 8px;
+-  /* Expressive Material 3 squircle menu radius: 20px outer - 8px padding = 12px items */
+-  --panel-border-radius: 20px;
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
++    0 10px 28px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.72));
++  --panel-padding: 6px;
++  /* Crisp concentric squircle menu radius: 14px outer - 6px padding = 8px items */
++  --panel-border-radius: 14px;
+ 
+   @media (-moz-platform: macos) {
+     --panel-background-color: none;
+@@ -96,6 +94,19 @@
+     overflow: clip; /* Don't let panel content overflow the border */
+   }
+ 
++  /* Tasteful Browser: Snappy, GPU-composited enter animation for all popups & menu dropdowns */
++  @media (prefers-reduced-motion: no-preference) {
++    &[panelopen]::part(content) {
++      animation: tb-popup-enter 125ms cubic-bezier(0.2, 0.9, 0.25, 1);
++      transform-origin: top center;
++    }
++
++    &[panelopen][side="bottom"]::part(content) {
++      animation: tb-popup-enter-up 125ms cubic-bezier(0.2, 0.9, 0.25, 1);
++      transform-origin: bottom center;
++    }
++  }
++
+   &[orient="vertical"]::part(content) {
+     flex-direction: column;
+   }
+@@ -108,6 +119,28 @@
+   }
+ }
+ 
++@keyframes tb-popup-enter {
++  from {
++    opacity: 0;
++    transform: translateY(-4px) scale(0.975);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++}
++
++@keyframes tb-popup-enter-up {
++  from {
++    opacity: 0;
++    transform: translateY(4px) scale(0.975);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++}
++
+ /* ::::: arrow panel ::::: */
+ 
+ panel:where([type="arrow"]) {
+--- a/toolkit/themes/shared/radio.css
++++ b/toolkit/themes/shared/radio.css
+@@ -35,28 +35,23 @@
+   height: 18px;
+   border: none;
+   border-radius: 50%;
+-  background-color: light-dark(#d4d7e1, #242428);
+-  background-image: linear-gradient(180deg, light-dark(#dde0e9, #2b2b30) 0%, light-dark(#cbd0dc, #1e1e22) 100%);
+-  box-shadow:
+-    inset 0 1.5px 3px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)),
+-    inset 0 -1px 0.5px light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06));
++  background-color: light-dark(#d2d5df, #26262a);
++  box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+   margin: 1px 0;
+   transition:
+-    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+-    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
++    background-color 200ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
++    transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+ 
+   &[selected="true"] {
+     background-color: #4a94fb;
+-    background-image:
+-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1.1' flood-color='%2308235c' flood-opacity='0.36'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E"),
+-      linear-gradient(180deg, #5da2ff 0%, #4a94fb 55%, #3d85ee 100%);
++    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cdefs%3E%3Cfilter id='s' x='-30%25' y='-20%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='0.9' flood-color='%2308235c' flood-opacity='0.3'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='4.1' fill='%23ffffff' filter='url(%23s)'/%3E%3C/svg%3E");
+     background-position: center;
+     background-repeat: no-repeat;
+-    background-size: 18px 18px, 100% 100%;
++    background-size: 18px 18px;
+     box-shadow:
+-      inset 0 1px 1.5px rgba(255, 255, 255, 0.38),
+-      inset 0 -1.5px 2px rgba(10, 55, 140, 0.24),
+-      0 2px 8px light-dark(rgba(74, 148, 251, 0.34), rgba(74, 148, 251, 0.24));
++      inset 0 1px 0 rgba(255, 255, 255, 0.16),
++      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ 
+   radiogroup:focus-visible radio[focused] > & {
