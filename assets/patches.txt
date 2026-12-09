@@ -41,6 +41,9 @@ patches/ui-patches/hide-refresh-troubleshoot.patch
 patches/ui-patches/identity-block.patch
 patches/ui-patches/lw-logo-devtools.patch
 patches/ui-patches/newtab-wordmark-css.patch
+patches/ui-patches/oled-monotone-dark-incontent.patch
+patches/ui-patches/oled-monotone-dark-chrome.patch
+patches/ui-patches/material-squircle-ui.patch
 patches/ui-patches/pref-naming.patch
 patches/ui-patches/remove-branding.patch
 patches/ui-patches/settings-redesign.patch

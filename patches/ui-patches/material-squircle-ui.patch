@@ -1,0 +1,402 @@
+Tasteful Browser: Material 3 expressive styling with native CSS superellipse/squircle continuous corners
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1831,3 +1831,200 @@
+ #bookmarksToolbarFolderMenu {
+   --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
+ }
++
++/* ============================================================================
++ * Tasteful Browser: Material 3 + Continuous Squircle (Superellipse) Chrome UI
++ * ============================================================================ */
++
++:root {
++  --tb-motion: 180ms cubic-bezier(0.2, 0, 0, 1);
++
++  /* Expressive Material 3 squircle radius scale */
++  --border-radius-xsmall: 8px;
++  --border-radius-small: 12px;
++  --border-radius-medium: 16px;
++  --border-radius-large: 22px;
++  --border-radius-xlarge: 28px;
++  --button-border-radius: 14px;
++  --toolbarbutton-border-radius: 14px;
++  --tab-border-radius: 16px;
++  --urlbar-border-radius: 20px;
++  --urlbarview-border-radius: 14px;
++  --popup-border-radius: 22px;
++  --panel-border-radius: 22px;
++  --panel-menuitem-border-radius: 12px;
++  --menuitem-border-radius: 12px;
++
++  /* Comfortable Material 3 chrome proportions */
++  --tab-min-height: 36px;
++  --tab-margin-block: 5px;
++  --urlbar-min-height: 38px;
++}
++
++/* --- Tab Strip & Material Squircle Tabs --- */
++#TabsToolbar {
++  padding-inline: 6px;
++}
++
++.tabbrowser-tab {
++  padding-inline: 3px !important;
++}
++
++.tab-background {
++  border-radius: 16px !important;
++  corner-shape: squircle;
++  transition:
++    background-color var(--tb-motion),
++    border-color var(--tb-motion),
++    box-shadow var(--tb-motion) !important;
++}
++
++.tabbrowser-tab[selected] > .tab-stack > .tab-background {
++  border: 1px solid light-dark(rgba(0, 0, 0, 0.08), #2a2a2a) !important;
++  box-shadow: light-dark(0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.55)) !important;
++}
++
++.tab-close-button {
++  border-radius: 10px !important;
++  corner-shape: squircle;
++  transition: background-color var(--tb-motion) !important;
++}
++
++/* --- Navigation Toolbar & Material Search / URL Bar --- */
++#nav-bar {
++  padding-block: 4px 6px !important;
++  padding-inline: 8px !important;
++  border-bottom: none !important;
++  box-shadow: none !important;
++}
++
++#navigator-toolbox {
++  border-bottom: none !important;
++}
++
++#urlbar,
++.urlbar {
++  --urlbar-height: 38px;
++  --urlbar-toolbar-height: 44px;
++}
++
++#urlbar-background,
++.urlbar-background {
++  border-radius: 20px !important;
++  corner-shape: squircle;
++  border: 1px solid light-dark(rgba(0, 0, 0, 0.1), #262626) !important;
++  transition:
++    background-color var(--tb-motion),
++    border-color var(--tb-motion),
++    box-shadow var(--tb-motion) !important;
++}
++
++#urlbar:hover:not([focused]) > #urlbar-background,
++.urlbar:hover:not([focused]) > .urlbar-background {
++  background-color: light-dark(rgba(0, 0, 0, 0.07), #141414) !important;
++  border-color: light-dark(rgba(0, 0, 0, 0.16), #333333) !important;
++}
++
++#urlbar[focused] > #urlbar-background,
++.urlbar[focused] > .urlbar-background {
++  border-color: light-dark(rgba(0, 0, 0, 0.28), #4a4a4a) !important;
++  outline: none !important;
++  box-shadow: light-dark(0 4px 16px rgba(0, 0, 0, 0.1), 0 6px 24px rgba(0, 0, 0, 0.75)) !important;
++}
++
++#urlbar[open] > #urlbar-background,
++.urlbar[open] > .urlbar-background {
++  border-radius: 24px !important;
++  corner-shape: squircle;
++  background-color: light-dark(#ffffff, #0b0b0b) !important;
++  border-color: light-dark(rgba(0, 0, 0, 0.14), #2c2c2c) !important;
++}
++
++.urlbarView-row-inner,
++.urlbarView-row,
++.urlbar-page-action,
++#identity-box > box,
++#tracking-protection-icon-container,
++#urlbar-zoom-button,
++.searchmode-switcher {
++  border-radius: 14px !important;
++  corner-shape: squircle;
++  transition: background-color var(--tb-motion) !important;
++}
++
++/* --- Material Squircle Toolbar Buttons & Bookmarks --- */
++toolbar .toolbarbutton-1 > .toolbarbutton-icon,
++toolbar .toolbarbutton-1 > .toolbarbutton-text,
++toolbar .toolbarbutton-1 > .toolbarbutton-badge-stack,
++#tabs-newtab-button > .toolbarbutton-icon,
++#new-tab-button > .toolbarbutton-icon,
++#alltabs-button > .toolbarbutton-badge-stack {
++  border-radius: 14px !important;
++  corner-shape: squircle;
++  transition:
++    background-color var(--tb-motion),
++    transform var(--tb-motion) !important;
++}
++
++#PersonalToolbar {
++  padding-inline: 8px !important;
++  padding-block: 2px 6px !important;
++}
++
++toolbarbutton.bookmark-item:not(.subviewbutton) {
++  border-radius: 12px !important;
++  corner-shape: squircle;
++  padding: 4px 10px !important;
++  transition: background-color var(--tb-motion) !important;
++}
++
++/* --- Material 3 Floating Squircle Content Sheet & Sidebar --- */
++:root:not([inFullscreen], [chromehidden~="toolbar"]) #tabbrowser-tabbox {
++  margin: 0 6px 6px 6px !important;
++  border-radius: 18px !important;
++  corner-shape: squircle;
++  overflow: clip !important;
++  border: 1px solid light-dark(rgba(0, 0, 0, 0.08), #1f1f1f) !important;
++}
++
++:root:not([inFullscreen], [chromehidden~="toolbar"]) #tabbrowser-tabpanels,
++:root:not([inFullscreen], [chromehidden~="toolbar"]) .browserContainer,
++:root:not([inFullscreen], [chromehidden~="toolbar"]) .browserStack {
++  border-radius: 17px !important;
++  corner-shape: squircle;
++}
++
++:root:not([inFullscreen]) #sidebar-box {
++  margin: 0 0 6px 6px !important;
++  border-radius: 18px !important;
++  corner-shape: squircle;
++  overflow: clip !important;
++  border: 1px solid light-dark(rgba(0, 0, 0, 0.08), #1f1f1f) !important;
++}
++
++/* --- Material Squircle Hamburger Menu & Panel Items --- */
++.subviewbutton,
++panelview toolbarbutton,
++.panel-subview-footer-button,
++.PanelUI-subView toolbarbutton {
++  border-radius: 12px !important;
++  corner-shape: squircle;
++  transition: background-color var(--tb-motion) !important;
++}
++
++/* --- Findbar & Status Pill --- */
++.findbar-textbox,
++.findbar-find-previous,
++.findbar-find-next,
++.findbar-closebutton {
++  border-radius: 14px !important;
++  corner-shape: squircle;
++}
++
++#statuspanel-label {
++  border-radius: 12px !important;
++  corner-shape: squircle;
++  margin: 6px !important;
++  padding: 4px 10px !important;
++  border: 1px solid light-dark(#dddddd, #262626) !important;
++}
+--- a/browser/themes/shared/urlbar.css
++++ b/browser/themes/shared/urlbar.css
+@@ -99,7 +99,7 @@
+   @media -moz-pref("browser.nova.enabled") {
+     @media not ((-moz-native-theme) or (forced-colors)) {
+       :root:is([theme-in-app], :not([lwtheme])) & {
+-        --chrome-box-shadow: light-dark(rgba(89, 57, 168, 0.15), rgba(152, 113, 255, 0.15));
++        --chrome-box-shadow: light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.65));
+       }
+     }
+   }
+--- a/toolkit/themes/shared/popup.css
++++ b/toolkit/themes/shared/popup.css
+@@ -16,8 +16,8 @@
+   --panel-text-color: light-dark(MenuText, #ededed);
+   --panel-border-color: light-dark(var(--popup-border-color), #262626);
+   --panel-padding: var(--panel-padding-block) 0;
+-  /* This should match GetMenuCornerRadius() on macOS, or be overridden below */
+-  --panel-border-radius: 6px;
++  /* Expressive Material 3 squircle menu radius */
++  --panel-border-radius: 20px;
+ 
+   @media (-moz-platform: macos) {
+     --panel-background-color: none;
+@@ -71,6 +71,7 @@
+     color: var(--panel-text-color);
+     background: var(--panel-background-color);
+     border-radius: var(--panel-border-radius);
++    corner-shape: squircle;
+     border: 1px solid var(--panel-border-color);
+     width: var(--panel-width);
+     box-shadow: var(--panel-box-shadow);
+--- a/toolkit/themes/shared/menu.css
++++ b/toolkit/themes/shared/menu.css
+@@ -25,18 +25,18 @@
+ panel {
+   --menu-arrow-opacity: 1;
+   --menu-arrow-size: 1em;
+-  --menuitem-border-radius: var(--border-radius-xsmall);
+-  --menuitem-margin: 0;
+-  --menuitem-padding-block: 0.5em;
+-  --menuitem-padding-inline: 1em;
++  --menuitem-border-radius: 12px;
++  --menuitem-margin: 2px 6px;
++  --menuitem-padding-block: 0.45em;
++  --menuitem-padding-inline: 0.85em;
+   --menuitem-max-width: 42em;
+   --menuitem-height: calc(
+     2 * var(--menuitem-padding-block) + max(1lh + 2 * var(--menuitem-text-padding-block), var(--icon-size) + 2 * var(--menuitem-icon-margin-block))
+   );
+ 
+   @media (-moz-platform: linux) {
+-    --menuitem-padding-block: 0.25em;
+-    --menuitem-padding-inline: 0.5em;
++    --menuitem-padding-block: 0.42em;
++    --menuitem-padding-inline: 0.75em;
+   }
+   @media (-moz-platform: macos) {
+     /* Space tokens don't match native macOS dimensions. */
+@@ -254,6 +254,7 @@
+ menuitem,
+ menucaption {
+   border-radius: var(--menuitem-border-radius);
++  corner-shape: squircle;
+   /* --menuitem-padding-* use px values on macOS to match native menus. */
+   /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+   padding: var(--menuitem-padding-block) var(--menuitem-padding-inline);
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1122,3 +1122,68 @@
+ .back-button:dir(rtl) {
+   transform: scaleX(-1);
+ }
++
++/* ============================================================================
++ * Tasteful Browser: Material 3 + Continuous Squircle (Superellipse) In-Content
++ * ============================================================================ */
++
++:root,
++:host(.anonymous-content-host) {
++  --border-radius-xsmall: 8px;
++  --border-radius-small: 12px;
++  --border-radius-medium: 16px;
++  --border-radius-large: 22px;
++  --border-radius-xlarge: 28px;
++  --button-border-radius: 16px;
++  --card-border-radius: 24px;
++  --card-border-radius-compact: 18px;
++  --input-border-radius: 16px;
++  --input-search-border-radius: 20px;
++  --popup-border-radius: 22px;
++  --panel-border-radius: 22px;
++  --panel-menuitem-border-radius: 12px;
++  --page-nav-button-border-radius: 16px;
++}
++
++button,
++html|button,
++html|select,
++html|input,
++html|textarea,
++xul|menulist,
++xul|button,
++xul|search-textbox,
++.card,
++.addon-card,
++.dialogBox,
++.category,
++.sidebar-footer-link,
++.search-wrapper input,
++.top-site-outer .tile,
++.card-outer,
++moz-card,
++moz-button,
++moz-message-bar,
++moz-promo,
++moz-page-nav-button,
++moz-box-item,
++moz-box-button,
++moz-box-link,
++moz-box-group,
++panel-list,
++panel-item,
++content-search-handoff-ui {
++  corner-shape: squircle;
++}
++
++button,
++html|button,
++.category,
++moz-card,
++.card,
++.addon-card {
++  transition:
++    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++    border-color 180ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
++}
+--- a/toolkit/content/widgets/moz-card/moz-card.css
++++ b/toolkit/content/widgets/moz-card/moz-card.css
+@@ -7,6 +7,7 @@
+   flex-direction: column;
+   border: var(--card-border);
+   border-radius: var(--card-border-radius);
++  corner-shape: squircle;
+   background-color: var(--card-background-color);
+   box-shadow: var(--card-box-shadow);
+   box-sizing: border-box;
+--- a/toolkit/content/widgets/moz-button/moz-button.css
++++ b/toolkit/content/widgets/moz-button/moz-button.css
+@@ -112,6 +112,7 @@
+   min-height: var(--button-min-height);
+   border: var(--button-border);
+   border-radius: var(--button-border-radius);
++  corner-shape: squircle;
+   background-color: var(--button-background-color);
+   color: var(--button-text-color);
+   padding: var(--button-padding);
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav-button.css
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav-button.css
+@@ -33,6 +33,7 @@
+   font-size: inherit;
+   font-weight: normal;
+   border-radius: var(--page-nav-button-border-radius);
++  corner-shape: squircle;
+   color: var(--page-nav-button-text-color);
+   text-align: start;
+   padding: var(--page-nav-button-padding);
+--- a/toolkit/content/widgets/moz-message-bar/moz-message-bar.css
++++ b/toolkit/content/widgets/moz-message-bar/moz-message-bar.css
+@@ -10,6 +10,7 @@
+   background-color: var(--message-bar-background-color);
+   border: var(--message-bar-border-width) solid var(--message-bar-border-color);
+   border-radius: var(--message-bar-border-radius);
++  corner-shape: squircle;
+   color: var(--message-bar-text-color);
+   text-align: start;
+ }
+--- a/browser/components/search/content/contentSearchHandoffUI.css
++++ b/browser/components/search/content/contentSearchHandoffUI.css
+@@ -10,7 +10,7 @@
+   --content-search-handoff-ui-fill: FieldText;
+   --content-search-handoff-ui-caret-color: FieldText;
+   --content-search-handoff-ui-border-width: 1px;
+-  --content-search-handoff-ui-border-radius: var(--border-radius-circle);
++  --content-search-handoff-ui-border-radius: 22px;
+   --content-search-handoff-ui-engine-icon: var(--newtab-search-icon);
+   --content-search-handoff-ui-unfocused-border-color: transparent;
+   --content-search-handoff-ui-fakefocus-border-color: SelectedItem;
+@@ -55,6 +55,7 @@
+   box-shadow: var(--box-shadow-level-3);
+   border: var(--content-search-handoff-ui-border-width) solid var(--content-search-handoff-ui-unfocused-border-color);
+   border-radius: var(--content-search-handoff-ui-border-radius);
++  corner-shape: squircle;
+   color: var(--content-search-handoff-ui-color);
+   -moz-context-properties: fill;
+   fill: var(--content-search-handoff-ui-fill);

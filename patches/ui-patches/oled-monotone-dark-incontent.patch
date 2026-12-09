@@ -1,0 +1,563 @@
+Tasteful Browser: Monotone OLED dark mode palette for internal pages
+---
+--- a/toolkit/themes/shared/design-system/dist/tokens-brand.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-brand.css
+@@ -11,42 +11,97 @@
+ :host(.anonymous-content-host) {
+   @layer tokens-foundation-brand {
+     /** background-color **/
+-    --background-color-box-info: light-dark(var(--color-gray-20), var(--color-gray-80));
+-    --background-color-canvas: light-dark(var(--color-white), var(--color-gray-90));
+-    --background-color-list-item-hover: color-mix(in srgb, var(--color-accent-primary) 20%, transparent);
++    --background-color-box: light-dark(var(--color-white), #0a0a0a);
++    --background-color-box-info: light-dark(var(--color-gray-20), #121212);
++    --background-color-canvas: light-dark(var(--color-white), #000000);
++    --background-color-critical: light-dark(var(--color-red-0), #161616);
++    --background-color-information: light-dark(var(--color-blue-0), #121212);
++    --background-color-list-item-hover: light-dark(color-mix(in srgb, var(--color-accent-primary) 20%, transparent), rgba(255, 255, 255, 0.08));
++    --background-color-success: light-dark(var(--color-green-0), #121212);
++    --background-color-warning: light-dark(var(--color-yellow-0), #141414);
+ 
+     /** border **/
+-    --border-color: light-dark(var(--color-gray-50), var(--color-gray-70));
+-    --border-color-interactive: light-dark(var(--color-gray-60), var(--color-gray-50));
++    --border-color: light-dark(var(--color-gray-50), #242424);
++    --border-color-deemphasized: light-dark(color-mix(in srgb, currentColor 24%, transparent), #1f1f1f);
++    --border-color-error: light-dark(var(--color-red-70), #a3a3a3);
++    --border-color-interactive: light-dark(var(--color-gray-60), #3a3a3a);
++    --border-color-interactive-hover: light-dark(var(--color-gray-60), #5c5c5c);
++    --border-color-interactive-active: light-dark(var(--color-gray-60), #808080);
+ 
+     /** button **/
+     /* TODO Bug 1821203 - Gray use needs to be consolidated */
+-    --button-background-color: color-mix(in srgb, currentColor 7%, transparent);
+-    --button-background-color-hover: color-mix(in srgb, currentColor 14%, transparent);
+-    --button-background-color-active: color-mix(in srgb, currentColor 21%, transparent);
+-    --button-text-color: light-dark(var(--color-gray-100), var(--color-gray-0));
+-    --button-text-color-primary: light-dark(var(--color-white), var(--color-gray-100));
++    --button-background-color: light-dark(color-mix(in srgb, currentColor 7%, transparent), #141414);
++    --button-background-color-hover: light-dark(color-mix(in srgb, currentColor 14%, transparent), #222222);
++    --button-background-color-active: light-dark(color-mix(in srgb, currentColor 21%, transparent), #2e2e2e);
++    --button-background-color-destructive: light-dark(var(--color-red-60), #d4d4d4);
++    --button-background-color-destructive-hover: light-dark(var(--color-red-70), #ffffff);
++    --button-background-color-destructive-active: light-dark(var(--color-red-80), #b8b8b8);
++    --button-border-color: light-dark(transparent, #242424);
++    --button-text-color: light-dark(var(--color-gray-100), #ededed);
++    --button-text-color-destructive: light-dark(var(--color-white), #000000);
++    --button-text-color-primary: light-dark(var(--color-white), #000000);
++
++    /** card **/
++    --card-background-color: var(--background-color-box);
++    --card-border-color: light-dark(color-mix(in srgb, currentColor 10%, transparent), #1f1f1f);
++
++    /** color **/
++    --color-accent-attention: light-dark(#2ac3a2, #ffffff);
++    --color-accent-primary: light-dark(var(--color-blue-60), #e5e5e5);
++    --color-accent-primary-hover: light-dark(var(--color-blue-70), #ffffff);
++    --color-accent-primary-active: light-dark(var(--color-blue-80), #c8c8c8);
++    --color-accent-primary-selected: light-dark(var(--color-blue-60), #e5e5e5);
++
++    /** focus-outline **/
++    --focus-outline-color: light-dark(var(--color-accent-primary), #d4d4d4);
+ 
+     /** font-size **/
+     --font-size-root: 15px;
+     /* 13px in-content, unset in platform (we want to avoid going too small when the root font size is already quite small) */
+     --font-size-small: 0.867rem;
+ 
++    /** icon **/
++    --icon-color: light-dark(var(--color-gray-70), #e5e5e5);
++    --icon-color-critical: light-dark(var(--color-red-60), #ffffff);
++    --icon-color-information: light-dark(var(--color-blue-60), #d4d4d4);
++    --icon-color-success: light-dark(var(--color-green-60), #e5e5e5);
++    --icon-color-warning: light-dark(var(--color-yellow-60), #cccccc);
++
+     /** input **/
++    --input-background-color: light-dark(var(--color-white), #080808);
+     --input-text-color: var(--text-color);
+ 
++    /** link **/
++    --link-color: light-dark(var(--color-blue-60), #e5e5e5);
++    --link-color-hover: light-dark(var(--color-blue-70), #ffffff);
++    --link-color-active: light-dark(var(--color-blue-80), #bfbfbf);
++
+     /** page **/
+     --page-main-content-width: 664px;
+     --page-space-block-start: 64px;
+ 
++    /** panel & popup **/
++    --panel-background-color: light-dark(var(--color-white), #0d0d0d);
++    --panel-text-color: light-dark(var(--color-black), #ededed);
++    --popup-background-color: light-dark(var(--color-white), #0d0d0d);
++    --popup-border-color: light-dark(rgb(240, 240, 244), #262626);
++
++    /** sidebar **/
++    --sidebar-background-color: light-dark(white, #000000);
++    --sidebar-text-color: light-dark(rgb(21, 20, 26), #ededed);
++
+     /** table **/
+-    --table-header-text-color: light-dark(var(--color-white), var(--color-gray-100));
++    --table-background-color: light-dark(#f8f8fa, #0a0a0a);
++    --table-header-background-color: light-dark(var(--color-accent-primary), #1a1a1a);
++    --table-header-text-color: light-dark(var(--color-white), #ededed);
+     /* TODO Bug 1821203 - Gray use needs to be consolidated */
+-    --table-row-background-color-alternate: light-dark(#f0f0f4, var(--color-gray-80));
++    --table-row-background-color-alternate: light-dark(#f0f0f4, #0d0d0d);
+ 
+     /** text-color **/
+-    --text-color: light-dark(var(--color-gray-100), var(--color-gray-0));
+-    --text-color-accent-primary-selected: light-dark(var(--color-white), var(--color-gray-100));
++    --text-color: light-dark(var(--color-gray-100), #ededed);
++    --text-color-deemphasized: light-dark(color-mix(in srgb, currentColor 69%, transparent), #999999);
++    --text-color-error: light-dark(var(--color-red-70), #d4d4d4);
++    --text-color-accent-primary-selected: light-dark(var(--color-white), #000000);
+   }
+ 
+   @layer tokens-forced-colors {
+@@ -60,25 +115,60 @@
+   @media -moz-pref("browser.nova.enabled") {
+     @layer tokens-foundation-brand-nova {
+       /** background-color **/
+-      --background-color-box: light-dark(var(--color-white), var(--color-gray-70));
+-      --background-color-box-info: light-dark(var(--color-gray-15), var(--color-gray-65));
+-      --background-color-canvas: light-dark(var(--color-gray-05), var(--color-gray-85));
++      --background-color-box: light-dark(var(--color-white), #0a0a0a);
++      --background-color-box-info: light-dark(var(--color-gray-15), #121212);
++      --background-color-canvas: light-dark(var(--color-gray-05), #000000);
++      --background-color-critical: light-dark(var(--color-red-10), #161616);
++      --background-color-information: light-dark(var(--color-violet-10), #121212);
++      --background-color-success: light-dark(var(--color-green-10), #121212);
++      --background-color-warning: light-dark(var(--color-yellow-10), #141414);
+ 
+       /** border **/
+-      --border-color: light-dark(var(--color-gray-30), var(--color-gray-40));
++      --border-color: light-dark(var(--color-gray-30), #242424);
++      --border-color-error: light-dark(var(--color-red-50), #a3a3a3);
++      --border-color-interactive: light-dark(var(--color-gray-45), #3a3a3a);
++      --border-color-interactive-hover: light-dark(var(--color-gray-50), #5c5c5c);
++      --border-color-interactive-active: light-dark(var(--color-gray-50), #808080);
+ 
+       /** button **/
+-      --button-background-color-hover: light-dark(var(--color-violet-desaturated-20), var(--color-violet-desaturated-50));
+-      --button-background-color-active: light-dark(var(--color-violet-desaturated-30), var(--color-violet-desaturated-40));
++      --button-background-color-hover: light-dark(var(--color-violet-desaturated-20), #1e1e1e);
++      --button-background-color-active: light-dark(var(--color-violet-desaturated-30), #2b2b2b);
++      --button-background-color-destructive: light-dark(var(--color-red-50), #d4d4d4);
++      --button-background-color-destructive-hover: light-dark(var(--color-red-60), #ffffff);
++      --button-background-color-destructive-active: light-dark(var(--color-red-70), #b8b8b8);
++      --button-background-color-muted: light-dark(var(--color-gray-20), #161616);
++      --button-background-color-muted-hover: light-dark(var(--color-gray-30), #242424);
++      --button-background-color-muted-active: light-dark(var(--color-gray-40), #323232);
++      --button-background-color-primary-disabled: light-dark(var(--color-violet-desaturated-50), #3a3a3a);
++      --button-text-color: light-dark(var(--color-violet-90), #ededed);
+       --button-text-color-ghost: var(--button-text-color);
+       --button-text-color-ghost-disabled: var(--button-text-color-ghost);
++      --button-text-color-primary: light-dark(var(--color-white), #000000);
++
++      /** color **/
++      --color-accent-attention: light-dark(var(--color-green-50), #ffffff);
++      --color-accent-primary: light-dark(var(--color-violet-50), #e5e5e5);
++      --color-accent-primary-hover: light-dark(var(--color-violet-60), #ffffff);
++      --color-accent-primary-active: light-dark(var(--color-violet-70), #c8c8c8);
++
++      /** icon **/
++      --icon-color-accent-primary-desaturated: light-dark(var(--color-violet-desaturated-60), #b5b5b5);
++      --icon-color-critical: light-dark(var(--color-red-50), #ffffff);
++      --icon-color-information: light-dark(var(--color-violet-50), #d4d4d4);
++      --icon-color-success: light-dark(var(--color-green-50), #e5e5e5);
++      --icon-color-warning: light-dark(var(--color-yellow-50), #cccccc);
++
++      /** info-bar **/
++      --info-bar-border-color: light-dark(var(--color-violet-desaturated-20), #262626);
+ 
+       /** table **/
+       /* TODO Bug 1821203 - Gray use needs to be consolidated */
+-      --table-row-background-color-alternate: light-dark(var(--color-gray-20), var(--color-gray-65));
++      --table-row-background-color-alternate: light-dark(var(--color-gray-20), #0d0d0d);
+ 
+       /** text-color **/
+-      --text-color-accent-primary-selected: light-dark(var(--color-white), var(--color-gray-55));
++      --text-color: light-dark(var(--color-violet-desaturated-90), #ededed);
++      --text-color-error: light-dark(var(--color-red-50), #d4d4d4);
++      --text-color-accent-primary-selected: light-dark(var(--color-white), #000000);
+     }
+ 
+     @layer tokens-forced-colors-nova {
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -22,7 +22,7 @@
+   --card-padding-block: var(--card-padding-inline);
+ 
+   @media -moz-pref("browser.settings-redesign.enabled") {
+-    --background-color-canvas: light-dark(var(--color-gray-0), var(--color-gray-90));
++    --background-color-canvas: light-dark(var(--color-gray-0), #000000);
+   }
+ 
+   user-select: text;
+--- a/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
++++ b/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
+@@ -6,10 +6,10 @@
+ 
+ @media not (prefers-contrast) {
+   html.private {
+-    --background-color-canvas: #25003e;
+-    --link-color: white;
+-    --link-color-hover: white;
+-    --link-color-active: white;
++    --background-color-canvas: #000000;
++    --link-color: #e5e5e5;
++    --link-color-hover: #ffffff;
++    --link-color-active: #c8c8c8;
+ 
+     color-scheme: dark;
+   }
+@@ -181,15 +181,15 @@
+ }
+ 
+ content-search-handoff-ui {
+-  --content-search-handoff-ui-background-color: #321c64;
+-  --content-search-handoff-ui-color: #fbfbfe;
+-  --content-search-handoff-ui-fill: rgb(251, 251, 254);
+-  --content-search-handoff-ui-caret-color: #fbfbfe;
+-  --content-search-handoff-ui-border-width: 3px;
+-  --content-search-handoff-ui-unfocused-border-color: rgb(149, 43, 185);
+-  --content-search-handoff-ui-fakefocus-border-color: #0060df;
+-  --content-search-handoff-ui-fakefocus-box-shadow-inner: #0060df;
+-  --content-search-handoff-ui-fakefocus-box-shadow-outer: rgba(0, 96, 223, 0.3);
++  --content-search-handoff-ui-background-color: #0d0d0d;
++  --content-search-handoff-ui-color: #ededed;
++  --content-search-handoff-ui-fill: #ededed;
++  --content-search-handoff-ui-caret-color: #ededed;
++  --content-search-handoff-ui-border-width: 1px;
++  --content-search-handoff-ui-unfocused-border-color: #2c2c2c;
++  --content-search-handoff-ui-fakefocus-border-color: #e5e5e5;
++  --content-search-handoff-ui-fakefocus-box-shadow-inner: #e5e5e5;
++  --content-search-handoff-ui-fakefocus-box-shadow-outer: rgba(255, 255, 255, 0.18);
+   --content-search-handoff-ui-engine-icon: url(chrome://global/skin/icons/search-glass.svg);
+ 
+   @media (forced-colors) {
+@@ -474,15 +474,13 @@
+   margin-block: 0 25px;
+ 
+   @media not (prefers-contrast) {
+-    /* Private browsing brand purple; no matching background-color token. */
+-    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-    background-color: #321c64;
++    background-color: #0d0d0d;
+   }
+ }
+ 
+ @media not (prefers-contrast) {
+   html.private {
+-    background: linear-gradient(45deg, #722291 0%, #45278d 50%, #393473 100%);
++    background: #000000;
+   }
+ }
+ 
+@@ -494,25 +492,16 @@
+ @media -moz-pref("browser.nova.enabled") {
+   @media not (prefers-contrast) {
+     html.private {
+-      /* Re-assert the token default to override the legacy
+-         `--background-color-canvas: #25003e` set on `html.private` above. */
+-      --background-color-canvas: light-dark(var(--color-gray-0), var(--color-gray-90));
++      --background-color-canvas: light-dark(var(--color-gray-0), #000000);
+       background: var(--background-color-canvas);
+-      color: white;
+-      /* Reset the legacy `--link-color: white` set on `html.private` above
+-         back to the Nova design-system link tokens (accent primary). */
++      color: #ededed;
+       --link-color: var(--color-accent-primary);
+       --link-color-hover: var(--color-accent-primary-hover);
+       --link-color-active: var(--color-accent-primary-active);
+     }
+ 
+     html.private body::before {
+-      content: "";
+-      position: fixed;
+-      inset: 0;
+-      background: url("chrome://browser/skin/privatebrowsing/fox-tail.svg") no-repeat bottom right / cover;
+-      pointer-events: none;
+-      z-index: -1;
++      display: none;
+     }
+ 
+     /* The fox-tail is a directional decoration; mirror it in RTL so the
+@@ -568,13 +557,13 @@
+     --content-search-handoff-ui-engine-icon: var(--newtab-search-icon);
+ 
+     @media not (prefers-contrast) {
+-      --content-search-handoff-ui-background-color: var(--color-violet-desaturated-70);
++      --content-search-handoff-ui-background-color: #0d0d0d;
+       /* Reset the legacy 3px PBM border back to the standard field border */
+       --content-search-handoff-ui-border-width: var(--border-width);
+-      --content-search-handoff-ui-unfocused-border-color: var(--color-violet-desaturated-50);
++      --content-search-handoff-ui-unfocused-border-color: #2c2c2c;
+       --content-search-handoff-ui-fakefocus-border-color: var(--color-accent-primary);
+       --content-search-handoff-ui-fakefocus-box-shadow-inner: var(--color-accent-primary);
+-      --content-search-handoff-ui-fakefocus-box-shadow-outer: color-mix(in srgb, var(--color-accent-primary) 30%, transparent);
++      --content-search-handoff-ui-fakefocus-box-shadow-outer: color-mix(in srgb, var(--color-accent-primary) 24%, transparent);
+     }
+   }
+ 
+@@ -647,8 +636,8 @@
+   @media -moz-pref("browser.privateWindowRedesign.enabled") {
+     @media not (prefers-contrast) {
+       html.private {
+-        --background-color-canvas: var(--color-violet-desaturated-80);
+-        --link-color: var(--color-violet-10);
++        --background-color-canvas: #000000;
++        --link-color: #e5e5e5;
+       }
+     }
+ 
+--- a/browser/themes/shared/tabbrowser/content-area.css
++++ b/browser/themes/shared/tabbrowser/content-area.css
+@@ -10,18 +10,13 @@
+      (browser/extensions/newtab/content-src/styles/_variables.scss) */
+   --tabpanel-background-color: #f9f9fb;
+   @media (-moz-content-prefers-color-scheme: dark) {
+-    --tabpanel-background-color: #2b2a33;
++    --tabpanel-background-color: #000000;
+   }
+   &[privatebrowsingmode="temporary"] {
+-    --tabpanel-background-color: linear-gradient(45deg, #722291 0%, #45278d 50%, #393473 100%) !important;
++    --tabpanel-background-color: #000000 !important;
+ 
+     @media -moz-pref("browser.nova.enabled") {
+-      /* Override the legacy purple gradient so the content-area backdrop behind
+-         the <browser> matches the nova start page instead of flashing purple
+-         before content paints. This must mirror the --background-color-canvas
+-         set on html.private in aboutPrivateBrowsing.css; keep the two in sync.
+-         Bug 2049373 / Bug 2049985. */
+-      --tabpanel-background-color: light-dark(var(--color-gray-0), var(--color-gray-90)) !important;
++      --tabpanel-background-color: light-dark(var(--color-gray-0), #000000) !important;
+     }
+   }
+ }
+--- a/browser/extensions/newtab/content-src/styles/_theme.scss
++++ b/browser/extensions/newtab/content-src/styles/_theme.scss
+@@ -36,7 +36,7 @@
+   --newtab-contextual-text-secondary-color: color-mix(in srgb, var(--newtab-contextual-text-primary-color) 70%, transparent);
+ 
+   // A background color for weather widget to help with wallpaper contrast.
+-  --newtab-weather-background-color: light-dark(rgba(255, 255, 255, 85%), rgba(66, 65, 77, 85%));
++  --newtab-weather-background-color: light-dark(rgba(255, 255, 255, 85%), rgba(10, 10, 10, 90%));
+ 
+   // --newtab-element-*-color is used when an element needs to be set off from
+   // the primary background color.
+@@ -53,10 +53,10 @@
+ 
+   // --newtab-button-static*-color is used on pocket cards and require a
+   // static color unit due to transparency issues with `color-mix`
+-  --newtab-button-static-background: light-dark(#F0F0F4, #2B2A33);
++  --newtab-button-static-background: light-dark(#F0F0F4, #141414);
+   --newtab-button-static-focus-background: var(--newtab-button-static-background);
+-  --newtab-button-static-hover-background: light-dark(#E0E0E6, #52525E);
+-  --newtab-button-static-active-background: light-dark(#CFCFD8, #5B5B66);
++  --newtab-button-static-hover-background: light-dark(#E0E0E6, #242424);
++  --newtab-button-static-active-background: light-dark(#CFCFD8, #323232);
+ 
+   // --newtab-element-secondary*-color is used when an element needs to be set
+   // off from the secondary background color.
+@@ -92,8 +92,8 @@
+     color-scheme: dark;
+     // General styles
+     --newtab-text-primary-color: #{$in-content-page-color-dark};
+-    --newtab-text-topic-label-color: var(--color-violet-30);
+-    --newtab-text-secondary-text: #FBFBFEB0;
++    --newtab-text-topic-label-color: #a3a3a3;
++    --newtab-text-secondary-text: rgba(237, 237, 237, 0.68);
+ 
+     --newtab-contextual-text-primary-color: light-dark(#{$in-content-page-color}, var(--newtab-text-primary-color));
+     --newtab-primary-action-background-pocket: #{$primary-blue-dark};
+@@ -101,15 +101,15 @@
+ 
+     --newtab-primary-element-hover-pocket-color: color-mix(in srgb, var(--newtab-primary-action-background-pocket) 55%, #{$white});
+ 
+-    --newtab-element-hover-color: color-mix(in srgb, var(--newtab-background-color) 80%, #{$white});
+-    --newtab-element-active-color:  color-mix(in srgb, var(--newtab-background-color) 60%, #{$white});
++    --newtab-element-hover-color: #161616;
++    --newtab-element-active-color: #242424;
+     --newtab-section-card-box-shadow-color: rgba(0, 0, 0, 80%);
+-    --newtab-element-secondary-color: color-mix(in srgb, currentColor 10%, transparent);
+-    --newtab-element-secondary-hover-color: color-mix(in srgb, currentColor 17%, transparent);
+-    --newtab-element-secondary-active-color: color-mix(in srgb, currentColor 30%, transparent);
++    --newtab-element-secondary-color: color-mix(in srgb, currentColor 8%, transparent);
++    --newtab-element-secondary-hover-color: color-mix(in srgb, currentColor 14%, transparent);
++    --newtab-element-secondary-active-color: color-mix(in srgb, currentColor 22%, transparent);
+ 
+-    --newtab-primary-element-text-color: #{$primary-text-color-dark};
+-    --newtab-status-success: #{$status-dark-green};
++    --newtab-primary-element-text-color: #000000;
++    --newtab-status-success: #e5e5e5;
+   }
+ }
+ 
+@@ -125,19 +125,19 @@
+   :root:not([lwt-newtab]) {
+     color-scheme: dark;
+     --newtab-text-primary-color: #{$in-content-page-color-dark};
+-    --newtab-text-topic-label-color: var(--color-violet-30);
+-    --newtab-text-secondary-text: #FBFBFEB0;
++    --newtab-text-topic-label-color: #a3a3a3;
++    --newtab-text-secondary-text: rgba(237, 237, 237, 0.68);
+     --newtab-primary-action-background-pocket: #{$primary-blue-dark};
+     --newtab-primary-action-background-pocket-dimmed: color-mix(in srgb, var(--newtab-primary-action-background) 25%, transparent);
+     --newtab-primary-element-hover-pocket-color: color-mix(in srgb, var(--newtab-primary-action-background-pocket) 55%, #{$white});
+-    --newtab-element-hover-color: color-mix(in srgb, var(--newtab-background-color) 80%, #{$white});
+-    --newtab-element-active-color: color-mix(in srgb, var(--newtab-background-color) 60%, #{$white});
++    --newtab-element-hover-color: #161616;
++    --newtab-element-active-color: #242424;
+     --newtab-section-card-box-shadow-color: rgba(0, 0, 0, 80%);
+-    --newtab-element-secondary-color: color-mix(in srgb, currentColor 10%, transparent);
+-    --newtab-element-secondary-hover-color: color-mix(in srgb, currentColor 17%, transparent);
+-    --newtab-element-secondary-active-color: color-mix(in srgb, currentColor 30%, transparent);
+-    --newtab-primary-element-text-color: #{$primary-text-color-dark};
+-    --newtab-status-success: #{$status-dark-green};
++    --newtab-element-secondary-color: color-mix(in srgb, currentColor 8%, transparent);
++    --newtab-element-secondary-hover-color: color-mix(in srgb, currentColor 14%, transparent);
++    --newtab-element-secondary-active-color: color-mix(in srgb, currentColor 22%, transparent);
++    --newtab-primary-element-text-color: #000000;
++    --newtab-status-success: #e5e5e5;
+   }
+ }
+ 
+--- a/browser/extensions/newtab/content-src/styles/nova/_tokens.scss
++++ b/browser/extensions/newtab/content-src/styles/nova/_tokens.scss
+@@ -18,22 +18,22 @@
+ @layer tokens-foundation-nova {
+   :root.nova-tokens {
+     /** background-color **/
+-    --background-color-box: light-dark(var(--color-white), var(--color-gray-70));
+-    --background-color-box-info: light-dark(var(--color-gray-15), var(--color-gray-65));
+-    --background-color-canvas: light-dark(var(--color-gray-05), var(--color-gray-85));
+-    --background-color-critical: light-dark(var(--color-red-10), var(--color-red-70));
+-    --background-color-information: light-dark(var(--color-violet-10), var(--color-violet-70));
+-    --background-color-success: light-dark(var(--color-green-10), var(--color-green-70));
+-    --background-color-warning: light-dark(var(--color-yellow-10), var(--color-yellow-70));
++    --background-color-box: light-dark(var(--color-white), #0a0a0a);
++    --background-color-box-info: light-dark(var(--color-gray-15), #121212);
++    --background-color-canvas: light-dark(var(--color-gray-05), #000000);
++    --background-color-critical: light-dark(var(--color-red-10), #161616);
++    --background-color-information: light-dark(var(--color-violet-10), #121212);
++    --background-color-success: light-dark(var(--color-green-10), #121212);
++    --background-color-warning: light-dark(var(--color-yellow-10), #141414);
+ 
+     /** border **/
+-    --border-color: light-dark(var(--color-gray-30), var(--color-gray-40));
+-    --border-color-deemphasized: color-mix(in srgb, currentColor 24%, transparent);
+-    --border-color-error: light-dark(var(--color-red-50), var(--color-red-20));
+-    --border-color-interactive-hover: light-dark(var(--color-gray-50), var(--color-gray-20));
+-    --border-color-interactive-active: light-dark(var(--color-gray-50), var(--color-gray-15));
+-    --border-color-interactive-disabled: light-dark(var(--color-gray-25), var(--color-gray-55));
+-    --border-color-interactive: light-dark(var(--color-gray-45), var(--color-gray-40));
++    --border-color: light-dark(var(--color-gray-30), #242424);
++    --border-color-deemphasized: light-dark(color-mix(in srgb, currentColor 24%, transparent), #1f1f1f);
++    --border-color-error: light-dark(var(--color-red-50), #a3a3a3);
++    --border-color-interactive-hover: light-dark(var(--color-gray-50), #5c5c5c);
++    --border-color-interactive-active: light-dark(var(--color-gray-50), #808080);
++    --border-color-interactive-disabled: light-dark(var(--color-gray-25), #262626);
++    --border-color-interactive: light-dark(var(--color-gray-45), #3a3a3a);
+     --border-radius-xsmall: 4px;
+     --border-radius-small: 8px;
+     --border-radius-medium: 12px;
+@@ -50,22 +50,22 @@
+ 
+     /* TODO Bug 1821203 - Gray use needs to be consolidated */
+     --button-background-color: transparent;
+-    --button-background-color-hover: light-dark(var(--color-violet-desaturated-20), var(--color-violet-desaturated-50));
+-    --button-background-color-active: light-dark(var(--color-violet-desaturated-30), var(--color-violet-desaturated-40));
+-    --button-background-color-destructive: light-dark(var(--color-red-50), var(--color-red-30));
+-    --button-background-color-destructive-hover: light-dark(var(--color-red-60), var(--color-red-20));
+-    --button-background-color-destructive-active: light-dark(var(--color-red-70), var(--color-red-10));
++    --button-background-color-hover: light-dark(var(--color-violet-desaturated-20), #1e1e1e);
++    --button-background-color-active: light-dark(var(--color-violet-desaturated-30), #2b2b2b);
++    --button-background-color-destructive: light-dark(var(--color-red-50), #d4d4d4);
++    --button-background-color-destructive-hover: light-dark(var(--color-red-60), #ffffff);
++    --button-background-color-destructive-active: light-dark(var(--color-red-70), #b8b8b8);
+     --button-background-color-ghost: var(--button-background-color);
+     --button-background-color-ghost-selected: var(--button-background-color-selected);
+-    --button-background-color-muted: light-dark(var(--color-gray-20), var(--color-gray-55));
+-    --button-background-color-muted-hover: light-dark(var(--color-gray-30), var(--color-gray-45));
+-    --button-background-color-muted-active: light-dark(var(--color-gray-40), var(--color-gray-35));
++    --button-background-color-muted: light-dark(var(--color-gray-20), #161616);
++    --button-background-color-muted-hover: light-dark(var(--color-gray-30), #242424);
++    --button-background-color-muted-active: light-dark(var(--color-gray-40), #323232);
+     --button-background-color-muted-disabled: var(--button-background-color-muted);
+     --button-background-color-muted-selected: var(--button-background-color-muted-active);
+     --button-background-color-primary: var(--color-accent-primary);
+     --button-background-color-primary-hover: var(--color-accent-primary-hover);
+     --button-background-color-primary-active: var(--color-accent-primary-active);
+-    --button-background-color-primary-disabled: light-dark(var(--color-violet-desaturated-50), var(--color-violet-desaturated-40));
++    --button-background-color-primary-disabled: light-dark(var(--color-violet-desaturated-50), #3a3a3a);
+     --button-background-color-selected: var(--button-background-color-active);
+     --button-border-color: var(--color-accent-primary);
+     --button-border-color-destructive: var(--button-border-color-ghost);
+@@ -88,7 +88,7 @@
+     --button-gap-split: 0;
+     --button-padding-inline-small: var(--space-medium);
+     --button-split-separator-background-color: var(--button-border-color);
+-    --button-text-color: light-dark(var(--color-violet-90), var(--color-gray-0));
++    --button-text-color: light-dark(var(--color-violet-90), #ededed);
+     --button-text-color-destructive: light-dark(var(--color-white), var(--button-text-color-primary));
+     --button-text-color-destructive-disabled: var(--button-text-color-destructive);
+     --button-text-color-destructive-selected: light-dark(var(--button-text-color-destructive), var(--button-text-color-destructive-active));
+@@ -107,7 +107,7 @@
+     --button-text-color-muted-active: var(--button-text-color-muted);
+     --button-text-color-muted-disabled: var(--button-text-color-muted);
+     --button-text-color-muted-selected: var(--button-text-color-muted-active);
+-    --button-text-color-primary: light-dark(var(--color-white), var(--color-gray-70));
++    --button-text-color-primary: light-dark(var(--color-white), #000000);
+     --button-text-color-primary-active: var(--button-text-color-primary);
+     --button-text-color-selected: var(--button-text-color);
+ 
+@@ -117,10 +117,10 @@
+     --card-header-border-color: transparent;
+ 
+     /** color **/
+-    --color-accent-attention: light-dark(var(--color-green-50), var(--color-green-20));
+-    --color-accent-primary: light-dark(var(--color-violet-50), var(--color-violet-30));
+-    --color-accent-primary-hover: light-dark(var(--color-violet-60), var(--color-violet-20));
+-    --color-accent-primary-active: light-dark(var(--color-violet-70), var(--color-violet-10));
++    --color-accent-attention: light-dark(var(--color-green-50), #ffffff);
++    --color-accent-primary: light-dark(var(--color-violet-50), #e5e5e5);
++    --color-accent-primary-hover: light-dark(var(--color-violet-60), #ffffff);
++    --color-accent-primary-active: light-dark(var(--color-violet-70), #c8c8c8);
+     --color-accent-primary-selected: var(--button-background-color-primary-active);
+     --color-blue-0: #ECF3F8;
+     --color-blue-10: #C5EAFE;
+@@ -244,11 +244,11 @@
+ 
+     /** icon **/
+     --icon-color: var(--text-color);
+-    --icon-color-accent-primary-desaturated: light-dark(var(--color-violet-desaturated-60), var(--color-violet-desaturated-40));
+-    --icon-color-critical: light-dark(var(--color-red-50), var(--color-red-20));
+-    --icon-color-information: light-dark(var(--color-violet-50), var(--color-violet-20));
+-    --icon-color-success: light-dark(var(--color-green-50), var(--color-green-20));
+-    --icon-color-warning: light-dark(var(--color-yellow-50), var(--color-yellow-20));
++    --icon-color-accent-primary-desaturated: light-dark(var(--color-violet-desaturated-60), #b5b5b5);
++    --icon-color-critical: light-dark(var(--color-red-50), #ffffff);
++    --icon-color-information: light-dark(var(--color-violet-50), #d4d4d4);
++    --icon-color-success: light-dark(var(--color-green-50), #e5e5e5);
++    --icon-color-warning: light-dark(var(--color-yellow-50), #cccccc);
+     --icon-size-xsmall: var(--size-item-xsmall);
+     --icon-size-small: var(--size-item-small);
+     --icon-size-large: var(--size-item-medium);
+@@ -285,12 +285,12 @@
+     /** table **/
+ 
+     /* TODO Bug 1821203 - Gray use needs to be consolidated */
+-    --table-row-background-color-alternate: light-dark(var(--color-gray-20), var(--color-gray-65));
++    --table-row-background-color-alternate: light-dark(var(--color-gray-20), #0d0d0d);
+ 
+     /** text-color **/
+-    --text-color: light-dark(var(--color-violet-desaturated-90), var(--color-violet-desaturated-0));
+-    --text-color-accent-primary-selected: light-dark(var(--color-white), var(--color-gray-55));
+-    --text-color-error: light-dark(var(--color-red-50), var(--color-red-20));
++    --text-color: light-dark(var(--color-violet-desaturated-90), #ededed);
++    --text-color-accent-primary-selected: light-dark(var(--color-white), #000000);
++    --text-color-error: light-dark(var(--color-red-50), #d4d4d4);
+ 
+     /** toolbar **/
+     --toolbar-background-color: light-dark(rgba(255, 255, 255, 40%), rgba(0, 0, 0, 20%));

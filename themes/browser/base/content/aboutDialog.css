@@ -3,7 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #aboutDialog {
-  border-bottom: #00acff 2px solid;
+  background-color: light-dark(#ffffff, #000000);
+  color: light-dark(#15141a, #ededed);
+  border-bottom: light-dark(#d4d4d4, #262626) 2px solid;
 }
 
 #grid {
@@ -36,10 +38,10 @@
 }
 
 #wordmark {
-  color: #00acff;
-  font-size: 30px;
+  color: light-dark(#15141a, #ededed);
+  font-size: 26px;
   font-weight: bold;
-  line-height: 1em;
+  line-height: 1.1em;
 }
 
 #version {
