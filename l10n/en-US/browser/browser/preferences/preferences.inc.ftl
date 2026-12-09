@@ -219,3 +219,35 @@ tasteful-layout-dynamic =
 
 tasteful-layout-compact =
     .label = Compact
+
+## Parallel & Resumable Downloads
+
+tasteful-downloads-parallel-enabled =
+    .label = Enable parallel segmented downloads
+    .description = Split large downloads across multiple connections with dynamic work-stealing for maximum speed.
+
+tasteful-downloads-parallel-connections =
+    .label = Parallel connections per download
+
+tasteful-downloads-connections-4 =
+    .label = 4 connections
+
+tasteful-downloads-connections-6 =
+    .label = 6 connections
+
+tasteful-downloads-connections-8 =
+    .label = 8 connections (Recommended)
+
+tasteful-downloads-connections-12 =
+    .label = 12 connections
+
+tasteful-downloads-connections-16 =
+    .label = 16 connections
+
+tasteful-downloads-auto-retry =
+    .label = Automatically resume after connection drops or stalls
+    .description = Retries dropped segments with backoff and waits automatically while offline.
+
+tasteful-downloads-keep-partial =
+    .label = Keep partial data when canceling downloads
+    .description = Allows resuming canceled downloads or switching to another mirror link without losing progress.

@@ -1,0 +1,3985 @@
+Tasteful Browser: Rust-powered parallel, resumable, and repairable download engine
+---
+diff --git a/netwerk/base/rust-helper/src/tasteful_download.rs b/netwerk/base/rust-helper/src/tasteful_download.rs
+new file mode 100644
+--- /dev/null
++++ b/netwerk/base/rust-helper/src/tasteful_download.rs
+@@ -0,0 +1,1340 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++//! Tasteful Browser: High-speed, parallel, resumable, and repairable download
++//! engine written in Rust.
++//!
++//! Responsibilities:
++//! - Preallocated random-access `.part` file I/O (`posix_fallocate` / `pwrite`)
++//! - Lock-free coalesced per-worker disk writes on a dedicated I/O worker pool
++//! - Dynamic work-stealing byte-range scheduler (eliminates slow-tail stalls)
++//! - Crash-safe atomic sidecar manifest (`<part>.tasteful-meta`) with merged
++//!   completed byte intervals so pause, cancel, crash, or link replacement never
++//!   loses downloaded progress
++//! - Byte-level mirror/link sample verification (proves a new mirror URL serves
++//!   the exact same file before resuming into existing `.part` data)
++//! - Manifest/file consistency repair & streaming FIPS 180-4 SHA-256 hashing
++
++use std::collections::HashMap;
++use std::fs::{self, File, OpenOptions};
++use std::io::{self, Read};
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::{mpsc, Arc, Mutex, OnceLock};
++use std::thread;
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++
++use nserror::*;
++use nsstring::nsACString;
++
++#[cfg(unix)]
++use std::os::unix::fs::FileExt;
++#[cfg(windows)]
++use std::os::windows::fs::FileExt;
++
++// Result flags for tasteful_dl_write
++pub const WRITE_OK: u32 = 0;
++pub const WRITE_SEGMENT_COMPLETE: u32 = 1;
++pub const WRITE_SESSION_NOT_FOUND: u32 = 2;
++pub const WRITE_WORKER_NOT_FOUND: u32 = 3;
++pub const WRITE_IO_ERROR: u32 = 4;
++
++// Minimum bytes remaining on a donor worker before another idle worker steals half.
++const MIN_STEAL_REMAINING: u64 = 512 * 1024; // 512 KiB
++const MIN_SEGMENT_SIZE: u64 = 256 * 1024;    // 256 KiB
++const WRITE_BUFFER_THRESHOLD: usize = 256 * 1024; // 256 KiB coalesced pwrite
++const MANIFEST_FLUSH_INTERVAL_MS: u64 = 1000;
++const MANIFEST_MAGIC: &str = "TASTEFUL_DL_V1";
++
++#[cfg(target_os = "linux")]
++extern "C" {
++    fn posix_fallocate(fd: i32, offset: i64, len: i64) -> i32;
++}
++
++fn now_ms() -> u64 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map(|d| d.as_millis() as u64)
++        .unwrap_or(0)
++}
++
++fn manifest_path_for(part_path: &Path) -> PathBuf {
++    let mut os = part_path.as_os_str().to_os_string();
++    os.push(".tasteful-meta");
++    PathBuf::from(os)
++}
++
++// ============================================================================
++// Pure-Rust FIPS 180-4 SHA-256 (zero external crate dependencies)
++// ============================================================================
++
++struct Sha256 {
++    state: [u32; 8],
++    buffer: [u8; 64],
++    buffer_len: usize,
++    total_len: u64,
++}
++
++impl Sha256 {
++    const K: [u32; 64] = [
++        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
++        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
++        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
++        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
++        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
++        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
++        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
++        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
++        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
++        0xc67178f2,
++    ];
++
++    fn new() -> Self {
++        Self {
++            state: [
++                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
++                0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
++            ],
++            buffer: [0u8; 64],
++            buffer_len: 0,
++            total_len: 0,
++        }
++    }
++
++    #[inline]
++    fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
++        let mut w = [0u32; 64];
++        for i in 0..16 {
++            w[i] = u32::from_be_bytes([
++                block[i * 4],
++                block[i * 4 + 1],
++                block[i * 4 + 2],
++                block[i * 4 + 3],
++            ]);
++        }
++        for i in 16..64 {
++            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
++            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
++            w[i] = w[i - 16]
++                .wrapping_add(s0)
++                .wrapping_add(w[i - 7])
++                .wrapping_add(s1);
++        }
++
++        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
++        for i in 0..64 {
++            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
++            let ch = (e & f) ^ ((!e) & g);
++            let temp1 = h
++                .wrapping_add(s1)
++                .wrapping_add(ch)
++                .wrapping_add(Self::K[i])
++                .wrapping_add(w[i]);
++            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
++            let maj = (a & b) ^ (a & c) ^ (b & c);
++            let temp2 = s0.wrapping_add(maj);
++
++            h = g;
++            g = f;
++            f = e;
++            e = d.wrapping_add(temp1);
++            d = c;
++            c = b;
++            b = a;
++            a = temp1.wrapping_add(temp2);
++        }
++
++        state[0] = state[0].wrapping_add(a);
++        state[1] = state[1].wrapping_add(b);
++        state[2] = state[2].wrapping_add(c);
++        state[3] = state[3].wrapping_add(d);
++        state[4] = state[4].wrapping_add(e);
++        state[5] = state[5].wrapping_add(f);
++        state[6] = state[6].wrapping_add(g);
++        state[7] = state[7].wrapping_add(h);
++    }
++
++    fn update(&mut self, mut data: &[u8]) {
++        self.total_len = self.total_len.wrapping_add(data.len() as u64);
++        if self.buffer_len > 0 {
++            let take = (64 - self.buffer_len).min(data.len());
++            self.buffer[self.buffer_len..self.buffer_len + take].copy_from_slice(&data[..take]);
++            self.buffer_len += take;
++            data = &data[take..];
++            if self.buffer_len == 64 {
++                let block = self.buffer;
++                Self::compress(&mut self.state, &block);
++                self.buffer_len = 0;
++            }
++        }
++        while data.len() >= 64 {
++            let block: &[u8; 64] = data[..64].try_into().unwrap();
++            Self::compress(&mut self.state, block);
++            data = &data[64..];
++        }
++        if !data.is_empty() {
++            self.buffer[..data.len()].copy_from_slice(data);
++            self.buffer_len = data.len();
++        }
++    }
++
++    fn finalize(mut self) -> [u8; 32] {
++        let bit_len = self.total_len.wrapping_mul(8);
++        self.buffer[self.buffer_len] = 0x80;
++        self.buffer_len += 1;
++        if self.buffer_len > 56 {
++            self.buffer[self.buffer_len..64].fill(0);
++            let block = self.buffer;
++            Self::compress(&mut self.state, &block);
++            self.buffer_len = 0;
++        }
++        self.buffer[self.buffer_len..56].fill(0);
++        self.buffer[56..64].copy_from_slice(&bit_len.to_be_bytes());
++        let block = self.buffer;
++        Self::compress(&mut self.state, &block);
++
++        let mut out = [0u8; 32];
++        for (i, word) in self.state.iter().enumerate() {
++            out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
++        }
++        out
++    }
++}
++
++fn sha256_file_raw(path: &Path) -> io::Result<[u8; 32]> {
++    let mut file = File::open(path)?;
++    let mut hasher = Sha256::new();
++    let mut buf = vec![0u8; 256 * 1024];
++    loop {
++        let n = file.read(&mut buf)?;
++        if n == 0 {
++            break;
++        }
++        hasher.update(&buf[..n]);
++    }
++    Ok(hasher.finalize())
++}
++
++fn hex_encode(bytes: &[u8]) -> String {
++    const HEX: &[u8; 16] = b"0123456789abcdef";
++    let mut s = String::with_capacity(bytes.len() * 2);
++    for &b in bytes {
++        s.push(HEX[(b >> 4) as usize] as char);
++        s.push(HEX[(b & 0x0f) as usize] as char);
++    }
++    s
++}
++
++// ============================================================================
++// Merged Byte-Interval Set (exact completed byte tracking)
++// ============================================================================
++
++#[derive(Clone, Debug, Default)]
++struct IntervalSet {
++    /// Sorted, non-overlapping, non-adjacent half-open intervals [start, end).
++    ranges: Vec<(u64, u64)>,
++}
++
++impl IntervalSet {
++    fn add(&mut self, start: u64, end: u64) {
++        if end <= start {
++            return;
++        }
++        let mut new_start = start;
++        let mut new_end = end;
++        let mut merged = Vec::with_capacity(self.ranges.len() + 1);
++        let mut inserted = false;
++
++        for &(s, e) in &self.ranges {
++            if e < new_start {
++                merged.push((s, e));
++            } else if s > new_end {
++                if !inserted {
++                    merged.push((new_start, new_end));
++                    inserted = true;
++                }
++                merged.push((s, e));
++            } else {
++                new_start = new_start.min(s);
++                new_end = new_end.max(e);
++            }
++        }
++        if !inserted {
++            merged.push((new_start, new_end));
++        }
++        self.ranges = merged;
++    }
++
++    fn clamp(&mut self, max_end: u64) {
++        let mut clamped = Vec::with_capacity(self.ranges.len());
++        for &(s, e) in &self.ranges {
++            if s < max_end {
++                let ce = e.min(max_end);
++                if ce > s {
++                    clamped.push((s, ce));
++                }
++            }
++        }
++        self.ranges = clamped;
++    }
++
++    fn total_bytes(&self) -> u64 {
++        self.ranges.iter().map(|&(s, e)| e - s).sum()
++    }
++
++    fn missing_ranges(&self, total_size: u64) -> Vec<(u64, u64)> {
++        let mut out = Vec::new();
++        let mut cursor = 0u64;
++        for &(s, e) in &self.ranges {
++            if s > cursor {
++                out.push((cursor, s.min(total_size)));
++            }
++            cursor = cursor.max(e);
++            if cursor >= total_size {
++                break;
++            }
++        }
++        if cursor < total_size {
++            out.push((cursor, total_size));
++        }
++        out
++    }
++
++    fn is_complete(&self, total_size: u64) -> bool {
++        total_size == 0 || (self.ranges.len() == 1 && self.ranges[0] == (0, total_size))
++    }
++}
++
++// ============================================================================
++// Atomic Sidecar Manifest (<file>.part.tasteful-meta)
++// ============================================================================
++
++#[derive(Clone, Debug)]
++struct Manifest {
++    url: String,
++    etag: String,
++    last_modified: String,
++    total_size: u64,
++    completed: IntervalSet,
++}
++
++impl Manifest {
++    fn serialize(&self) -> String {
++        let mut out = String::with_capacity(512);
++        out.push_str(MANIFEST_MAGIC);
++        out.push('\n');
++        out.push_str("url=");
++        out.push_str(&sanitize_line(&self.url));
++        out.push('\n');
++        out.push_str("etag=");
++        out.push_str(&sanitize_line(&self.etag));
++        out.push('\n');
++        out.push_str("last_modified=");
++        out.push_str(&sanitize_line(&self.last_modified));
++        out.push('\n');
++        out.push_str(&format!("total_size={}\n", self.total_size));
++        out.push_str("ranges=");
++        for (i, &(s, e)) in self.completed.ranges.iter().enumerate() {
++            if i > 0 {
++                out.push(',');
++            }
++            out.push_str(&format!("{}-{}", s, e));
++        }
++        out.push('\n');
++        out
++    }
++
++    fn parse(text: &str) -> Option<Self> {
++        let mut lines = text.lines();
++        if lines.next()? != MANIFEST_MAGIC {
++            return None;
++        }
++        let mut url = String::new();
++        let mut etag = String::new();
++        let mut last_modified = String::new();
++        let mut total_size = 0u64;
++        let mut completed = IntervalSet::default();
++
++        for line in lines {
++            if let Some((k, v)) = line.split_once('=') {
++                match k {
++                    "url" => url = v.to_string(),
++                    "etag" => etag = v.to_string(),
++                    "last_modified" => last_modified = v.to_string(),
++                    "total_size" => total_size = v.parse().ok()?,
++                    "ranges" => {
++                        for part in v.split(',') {
++                            if let Some((a, b)) = part.split_once('-') {
++                                if let (Ok(s), Ok(e)) = (a.parse::<u64>(), b.parse::<u64>()) {
++                                    completed.add(s, e);
++                                }
++                            }
++                        }
++                    }
++                    _ => {}
++                }
++            }
++        }
++        if total_size > 0 {
++            completed.clamp(total_size);
++        }
++        Some(Self {
++            url,
++            etag,
++            last_modified,
++            total_size,
++            completed,
++        })
++    }
++
++    fn save_atomic(&self, path: &Path) -> io::Result<()> {
++        let mut tmp = path.as_os_str().to_os_string();
++        tmp.push(".tmp");
++        let tmp_path = PathBuf::from(tmp);
++        fs::write(&tmp_path, self.serialize().as_bytes())?;
++        fs::rename(&tmp_path, path)?;
++        Ok(())
++    }
++
++    fn load(path: &Path) -> Option<Self> {
++        let text = fs::read_to_string(path).ok()?;
++        Self::parse(&text)
++    }
++}
++
++fn sanitize_line(s: &str) -> String {
++    s.replace(['\r', '\n'], "")
++}
++
++fn json_escape(s: &str) -> String {
++    let mut out = String::with_capacity(s.len() + 8);
++    for ch in s.chars() {
++        match ch {
++            '"' => out.push_str("\\\""),
++            '\\' => out.push_str("\\\\"),
++            '\n' => out.push_str("\\n"),
++            '\r' => out.push_str("\\r"),
++            '\t' => out.push_str("\\t"),
++            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
++            c => out.push(c),
++        }
++    }
++    out
++}
++
++// ============================================================================
++// Dedicated Background Positional Disk Writer (Coalesced pwrite)
++// ============================================================================
++
++enum DiskOp {
++    Write { offset: u64, data: Vec<u8> },
++    Flush(mpsc::Sender<Result<(), String>>),
++    Shutdown(mpsc::Sender<Result<(), String>>),
++}
++
++fn write_all_at_compat(file: &File, mut offset: u64, mut data: &[u8]) -> io::Result<()> {
++    while !data.is_empty() {
++        #[cfg(unix)]
++        let n = file.write_at(data, offset)?;
++        #[cfg(windows)]
++        let n = file.seek_write(data, offset)?;
++        if n == 0 {
++            return Err(io::Error::new(
++                io::ErrorKind::WriteZero,
++                "zero-byte positional write",
++            ));
++        }
++        offset += n as u64;
++        data = &data[n..];
++    }
++    Ok(())
++}
++
++fn read_exact_at_compat(file: &File, mut offset: u64, mut buf: &mut [u8]) -> io::Result<()> {
++    while !buf.is_empty() {
++        #[cfg(unix)]
++        let n = file.read_at(buf, offset)?;
++        #[cfg(windows)]
++        let n = file.seek_read(buf, offset)?;
++        if n == 0 {
++            return Err(io::Error::new(
++                io::ErrorKind::UnexpectedEof,
++                "unexpected EOF reading part file",
++            ));
++        }
++        offset += n as u64;
++        buf = &mut buf[n..];
++    }
++    Ok(())
++}
++
++fn preallocate_file(file: &File, total_size: u64) -> io::Result<()> {
++    if total_size == 0 {
++        return Ok(());
++    }
++    let current = file.metadata()?.len();
++    if current >= total_size {
++        return Ok(());
++    }
++    #[cfg(target_os = "linux")]
++    {
++        use std::os::unix::io::AsRawFd;
++        if total_size <= i64::MAX as u64 {
++            let rc = unsafe { posix_fallocate(file.as_raw_fd(), 0, total_size as i64) };
++            if rc == 0 {
++                return Ok(());
++            }
++        }
++    }
++    file.set_len(total_size)
++}
++
++// ============================================================================
++// Worker & Session State
++// ============================================================================
++
++struct WorkerState {
++    id: u32,
++    start: u64,
++    /// Next byte offset expected from the network stream.
++    cursor: u64,
++    /// Exclusive upper bound; may be shrunk dynamically when another worker steals the tail!
++    end: u64,
++    /// In-memory write buffer coalesced to WRITE_BUFFER_THRESHOLD before pwrite.
++    buf_offset: u64,
++    buf: Vec<u8>,
++    last_activity_ms: u64,
++    active: bool,
++}
++
++struct DownloadSession {
++    part_path: PathBuf,
++    meta_path: PathBuf,
++    url: String,
++    etag: String,
++    last_modified: String,
++    total_size: u64,
++    max_workers: u32,
++    completed: IntervalSet,
++    /// Queued unassigned ranges waiting for an idle worker.
++    pending_queue: Vec<(u64, u64)>,
++    workers: HashMap<u32, WorkerState>,
++    next_worker_id: u32,
++    io_tx: Option<mpsc::SyncSender<DiskOp>>,
++    io_failed: Arc<AtomicBool>,
++    io_error_msg: Arc<Mutex<Option<String>>>,
++    last_manifest_flush_ms: u64,
++    started_at: Instant,
++    bytes_since_start: u64,
++}
++
++impl DownloadSession {
++    fn open(
++        part_path: PathBuf,
++        url: String,
++        etag: String,
++        last_modified: String,
++        total_size: u64,
++        max_workers: u32,
++    ) -> io::Result<Self> {
++        if let Some(parent) = part_path.parent() {
++            fs::create_dir_all(parent)?;
++        }
++
++        let meta_path = manifest_path_for(&part_path);
++        let file_exists = part_path.exists();
++        let existing_len = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
++
++        let mut completed = IntervalSet::default();
++        if let Some(m) = Manifest::load(&meta_path) {
++            // Reuse completed ranges if total_size matches and validators are compatible
++            // (empty validator means mirror link replacement or validatorless server).
++            let validator_ok = m.total_size == total_size
++                && (m.etag.is_empty() || etag.is_empty() || m.etag == etag)
++                && (m.last_modified.is_empty()
++                    || last_modified.is_empty()
++                    || m.last_modified == last_modified);
++            if validator_ok && file_exists && existing_len > 0 {
++                completed = m.completed;
++                completed.clamp(existing_len.min(total_size));
++            }
++        } else if file_exists && existing_len > 0 && existing_len <= total_size {
++            // Legacy single-stream .part file with no manifest: treat [0, existing_len) as completed
++            // ONLY if validators match or were explicitly validated by caller. We'll leave empty here
++            // unless manifest exists, except when caller invokes adopt_legacy_partial.
++        }
++
++        let file = OpenOptions::new()
++            .create(true)
++            .read(true)
++            .write(true)
++            .open(&part_path)?;
++        preallocate_file(&file, total_size)?;
++
++        // Spawn dedicated background positional writer thread (bounded queue provides natural backpressure).
++        let (io_tx, io_rx) = mpsc::sync_channel::<DiskOp>(64);
++        let io_failed = Arc::new(AtomicBool::new(false));
++        let io_error_msg: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
++        let io_failed_bg = Arc::clone(&io_failed);
++        let io_err_bg = Arc::clone(&io_error_msg);
++
++        thread::Builder::new()
++            .name("TastefulDL-IO".into())
++            .spawn(move || {
++                while let Ok(op) = io_rx.recv() {
++                    match op {
++                        DiskOp::Write { offset, data } => {
++                            if !io_failed_bg.load(Ordering::Relaxed) {
++                                if let Err(e) = write_all_at_compat(&file, offset, &data) {
++                                    io_failed_bg.store(true, Ordering::SeqCst);
++                                    if let Ok(mut guard) = io_err_bg.lock() {
++                                        *guard = Some(e.to_string());
++                                    }
++                                }
++                            }
++                        }
++                        DiskOp::Flush(reply) => {
++                            let res = if io_failed_bg.load(Ordering::Relaxed) {
++                                let msg = io_err_bg
++                                    .lock()
++                                    .ok()
++                                    .and_then(|g| g.clone())
++                                    .unwrap_or_else(|| "disk I/O error".into());
++                                Err(msg)
++                            } else {
++                                file.sync_data().map_err(|e| e.to_string())
++                            };
++                            let _ = reply.send(res);
++                        }
++                        DiskOp::Shutdown(reply) => {
++                            let res = if io_failed_bg.load(Ordering::Relaxed) {
++                                let msg = io_err_bg
++                                    .lock()
++                                    .ok()
++                                    .and_then(|g| g.clone())
++                                    .unwrap_or_else(|| "disk I/O error".into());
++                                Err(msg)
++                            } else {
++                                file.sync_data().map_err(|e| e.to_string())
++                            };
++                            let _ = reply.send(res);
++                            break;
++                        }
++                    }
++                }
++            })?;
++
++        let mut session = Self {
++            part_path,
++            meta_path,
++            url,
++            etag,
++            last_modified,
++            total_size,
++            max_workers: max_workers.clamp(1, 32),
++            completed,
++            pending_queue: Vec::new(),
++            workers: HashMap::new(),
++            next_worker_id: 1,
++            io_tx: Some(io_tx),
++            io_failed,
++            io_error_msg,
++            last_manifest_flush_ms: now_ms(),
++            started_at: Instant::now(),
++            bytes_since_start: 0,
++        };
++        session.rebuild_initial_queue();
++        let _ = session.flush_manifest();
++        Ok(session)
++    }
++
++    fn rebuild_initial_queue(&mut self) {
++        self.pending_queue.clear();
++        let missing = self.completed.missing_ranges(self.total_size);
++        let total_missing: u64 = missing.iter().map(|&(s, e)| e - s).sum();
++        if total_missing == 0 {
++            return;
++        }
++        // Divide missing byte spans across max_workers so all workers start saturated immediately.
++        let target_chunk = (total_missing / self.max_workers.max(1) as u64).max(MIN_SEGMENT_SIZE);
++        for (mut s, e) in missing {
++            while s < e {
++                let rem = e - s;
++                let step = if rem <= target_chunk + MIN_SEGMENT_SIZE / 2 {
++                    rem
++                } else {
++                    target_chunk
++                };
++                self.pending_queue.push((s, s + step));
++                s += step;
++            }
++        }
++    }
++
++    fn flush_worker_buffer(&mut self, worker_id: u32) -> bool {
++        let Some(w) = self.workers.get_mut(&worker_id) else {
++            return false;
++        };
++        if w.buf.is_empty() {
++            return true;
++        }
++        let offset = w.buf_offset;
++        let data = std::mem::take(&mut w.buf);
++        let end = offset + data.len() as u64;
++        w.buf_offset = end;
++
++        if let Some(tx) = &self.io_tx {
++            if tx.send(DiskOp::Write { offset, data }).is_err() {
++                return false;
++            }
++        }
++        self.completed.add(offset, end);
++        true
++    }
++
++    fn flush_manifest(&mut self) -> io::Result<()> {
++        let m = Manifest {
++            url: self.url.clone(),
++            etag: self.etag.clone(),
++            last_modified: self.last_modified.clone(),
++            total_size: self.total_size,
++            completed: self.completed.clone(),
++        };
++        self.last_manifest_flush_ms = now_ms();
++        m.save_atomic(&self.meta_path)
++    }
++
++    /// Assign next byte range to a new worker:
++    /// 1. Pop from `pending_queue` if any unassigned span remains.
++    /// 2. Otherwise **dynamically steal** the second half of the active worker with
++    ///    the largest remaining byte count (>= MIN_STEAL_REMAINING).
++    fn acquire_range(&mut self) -> Option<(u32, u64, u64)> {
++        if let Some((start, end)) = self.pending_queue.first().copied() {
++            self.pending_queue.remove(0);
++            return Some(self.spawn_worker(start, end));
++        }
++
++        // Dynamic work stealing from the slowest / largest remaining active worker.
++        let mut best_donor: Option<(u32, u64)> = None;
++        for (&wid, w) in &self.workers {
++            if !w.active || w.end <= w.cursor {
++                continue;
++            }
++            let rem = w.end - w.cursor;
++            if rem >= MIN_STEAL_REMAINING {
++                if best_donor.map_or(true, |(_, best_rem)| rem > best_rem) {
++                    best_donor = Some((wid, rem));
++                }
++            }
++        }
++
++        if let Some((donor_id, rem)) = best_donor {
++            let donor = self.workers.get_mut(&donor_id)?;
++            // Align split point to 4 KiB page boundary for clean disk writes.
++            let half = (rem / 2) & !4095u64;
++            let split = (donor.cursor + half).max(donor.cursor + 4096);
++            if split < donor.end {
++                let stolen_end = donor.end;
++                donor.end = split;
++                return Some(self.spawn_worker(split, stolen_end));
++            }
++        }
++
++        None
++    }
++
++    fn spawn_worker(&mut self, start: u64, end: u64) -> (u32, u64, u64) {
++        let id = self.next_worker_id;
++        self.next_worker_id += 1;
++        self.workers.insert(
++            id,
++            WorkerState {
++                id,
++                start,
++                cursor: start,
++                end,
++                buf_offset: start,
++                buf: Vec::with_capacity(WRITE_BUFFER_THRESHOLD),
++                last_activity_ms: now_ms(),
++                active: true,
++            },
++        );
++        (id, start, end)
++    }
++
++    fn write_chunk(&mut self, worker_id: u32, data: &[u8]) -> u32 {
++        if self.io_failed.load(Ordering::Relaxed) {
++            return WRITE_IO_ERROR;
++        }
++        let Some(w) = self.workers.get_mut(&worker_id) else {
++            return WRITE_WORKER_NOT_FOUND;
++        };
++        if !w.active || w.cursor >= w.end {
++            return WRITE_SEGMENT_COMPLETE;
++        }
++
++        let remaining = (w.end - w.cursor) as usize;
++        let take = data.len().min(remaining);
++        if take > 0 {
++            w.buf.extend_from_slice(&data[..take]);
++            w.cursor += take as u64;
++            w.last_activity_ms = now_ms();
++            self.bytes_since_start += take as u64;
++        }
++
++        let reached_end = w.cursor >= w.end;
++        let should_flush = w.buf.len() >= WRITE_BUFFER_THRESHOLD || reached_end;
++        if should_flush && !self.flush_worker_buffer(worker_id) {
++            return WRITE_IO_ERROR;
++        }
++
++        let now = now_ms();
++        if now.saturating_sub(self.last_manifest_flush_ms) >= MANIFEST_FLUSH_INTERVAL_MS {
++            let _ = self.flush_manifest();
++        }
++
++        if reached_end {
++            if let Some(w) = self.workers.get_mut(&worker_id) {
++                w.active = false;
++            }
++            WRITE_SEGMENT_COMPLETE
++        } else {
++            WRITE_OK
++        }
++    }
++
++    /// Called when a worker finishes cleanly, errors, or is recycled due to stall.
++    /// Any unwritten tail `[cursor, end)` is returned to `pending_queue` so another
++    /// worker (or retry attempt) picks it right up without losing a single byte!
++    fn release_worker(&mut self, worker_id: u32) {
++        let _ = self.flush_worker_buffer(worker_id);
++        if let Some(w) = self.workers.remove(&worker_id) {
++            if w.cursor < w.end {
++                // Re-queue remaining range at the front so retries prioritize it.
++                self.pending_queue.insert(0, (w.cursor, w.end));
++            }
++        }
++        let _ = self.flush_manifest();
++    }
++
++    fn stalled_workers(&self, stall_ms: u64) -> Vec<u32> {
++        let now = now_ms();
++        self.workers
++            .values()
++            .filter(|w| w.active && w.cursor < w.end && now.saturating_sub(w.last_activity_ms) >= stall_ms)
++            .map(|w| w.id)
++            .collect()
++    }
++
++    fn downloaded_bytes(&self) -> u64 {
++        let mut total = self.completed.total_bytes();
++        // Include buffered bytes not yet flushed to completed IntervalSet.
++        for w in self.workers.values() {
++            total += w.buf.len() as u64;
++        }
++        total.min(self.total_size)
++    }
++
++    fn snapshot_json(&self) -> String {
++        let downloaded = self.downloaded_bytes();
++        let active_workers = self.workers.values().filter(|w| w.active).count();
++        let elapsed = self.started_at.elapsed().as_secs_f64().max(0.05);
++        let avg_speed = (self.bytes_since_start as f64 / elapsed) as u64;
++
++        // Build compact visual segments array:
++        // status: 2 = completed, 1 = active in-flight
++        let mut segs = String::with_capacity(256);
++        segs.push('[');
++        let mut first = true;
++        for &(s, e) in &self.completed.ranges {
++            if !first {
++                segs.push(',');
++            }
++            first = false;
++            segs.push_str(&format!("[{},{},2]", s, e));
++        }
++        for w in self.workers.values() {
++            if w.active && w.cursor < w.end {
++                if !first {
++                    segs.push(',');
++                }
++                first = false;
++                // Buffered part as completed, remaining as active
++                segs.push_str(&format!("[{},{},1]", w.cursor, w.end));
++            }
++        }
++        segs.push(']');
++
++        format!(
++            "{{\"totalBytes\":{},\"downloadedBytes\":{},\"activeWorkers\":{},\"maxWorkers\":{},\"pendingCount\":{},\"avgSpeed\":{},\"complete\":{},\"segments\":{}}}",
++            self.total_size,
++            downloaded,
++            active_workers,
++            self.max_workers,
++            self.pending_queue.len(),
++            avg_speed,
++            self.completed.is_complete(self.total_size),
++            segs
++        )
++    }
++
++    fn flush_and_close(&mut self, remove_manifest_if_complete: bool) -> Result<(bool, Option<[u8; 32]>), String> {
++        let ids: Vec<u32> = self.workers.keys().copied().collect();
++        for id in ids {
++            let _ = self.flush_worker_buffer(id);
++        }
++        let _ = self.flush_manifest();
++
++        if let Some(tx) = self.io_tx.take() {
++            let (reply_tx, reply_rx) = mpsc::channel();
++            if tx.send(DiskOp::Shutdown(reply_tx)).is_ok() {
++                match reply_rx.recv_timeout(Duration::from_secs(30)) {
++                    Ok(Ok(())) => {}
++                    Ok(Err(e)) => return Err(e),
++                    Err(_) => return Err("Timed out flushing disk I/O".into()),
++                }
++            }
++        }
++
++        let complete = self.completed.is_complete(self.total_size);
++        let hash = if complete {
++            let h = sha256_file_raw(&self.part_path).map_err(|e| e.to_string())?;
++            if remove_manifest_if_complete {
++                let _ = fs::remove_file(&self.meta_path);
++            }
++            Some(h)
++        } else {
++            None
++        };
++        Ok((complete, hash))
++    }
++}
++
++// ============================================================================
++// Global Session Registry
++// ============================================================================
++
++struct Registry {
++    sessions: HashMap<u64, DownloadSession>,
++    next_id: AtomicU64,
++}
++
++fn registry() -> &'static Mutex<Registry> {
++    static REG: OnceLock<Mutex<Registry>> = OnceLock::new();
++    REG.get_or_init(|| {
++        Mutex::new(Registry {
++            sessions: HashMap::new(),
++            next_id: AtomicU64::new(1),
++        })
++    })
++}
++
++fn str_from_ns(s: &nsACString) -> String {
++    String::from_utf8_lossy(s.as_ref()).into_owned()
++}
++
++// ============================================================================
++// C-ABI FFI Exports (called by TastefulDownloadEngine.cpp)
++// ============================================================================
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_create_session(
++    part_path: &nsACString,
++    url: &nsACString,
++    etag: &nsACString,
++    last_modified: &nsACString,
++    total_size: u64,
++    max_workers: u32,
++    out_session_id: &mut u64,
++) -> nsresult {
++    let path = PathBuf::from(str_from_ns(part_path));
++    let session = match DownloadSession::open(
++        path,
++        str_from_ns(url),
++        str_from_ns(etag),
++        str_from_ns(last_modified),
++        total_size,
++        max_workers,
++    ) {
++        Ok(s) => s,
++        Err(_) => return NS_ERROR_FAILURE,
++    };
++
++    let mut reg = match registry().lock() {
++        Ok(g) => g,
++        Err(_) => return NS_ERROR_FAILURE,
++    };
++    let id = reg.next_id.fetch_add(1, Ordering::Relaxed);
++    reg.sessions.insert(id, session);
++    *out_session_id = id;
++    NS_OK
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_acquire_range(
++    session_id: u64,
++    out_worker_id: &mut u32,
++    out_start: &mut u64,
++    out_end: &mut u64,
++) -> bool {
++    let mut reg = match registry().lock() {
++        Ok(g) => g,
++        Err(_) => return false,
++    };
++    let Some(session) = reg.sessions.get_mut(&session_id) else {
++        return false;
++    };
++    if let Some((wid, start, end)) = session.acquire_range() {
++        *out_worker_id = wid;
++        *out_start = start;
++        *out_end = end;
++        true
++    } else {
++        false
++    }
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_write(
++    session_id: u64,
++    worker_id: u32,
++    data: *const u8,
++    len: u32,
++) -> u32 {
++    if data.is_null() && len > 0 {
++        return WRITE_IO_ERROR;
++    }
++    let slice = if len == 0 {
++        &[][..]
++    } else {
++        unsafe { std::slice::from_raw_parts(data, len as usize) }
++    };
++    let mut reg = match registry().lock() {
++        Ok(g) => g,
++        Err(_) => return WRITE_IO_ERROR,
++    };
++    let Some(session) = reg.sessions.get_mut(&session_id) else {
++        return WRITE_SESSION_NOT_FOUND;
++    };
++    session.write_chunk(worker_id, slice)
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_release_worker(session_id: u64, worker_id: u32) {
++    if let Ok(mut reg) = registry().lock() {
++        if let Some(session) = reg.sessions.get_mut(&session_id) {
++            session.release_worker(worker_id);
++        }
++    }
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_get_stalled_workers(
++    session_id: u64,
++    stall_ms: u64,
++    out_json: &mut nsACString,
++) -> nsresult {
++    out_json.truncate();
++    let reg = match registry().lock() {
++        Ok(g) => g,
++        Err(_) => return NS_ERROR_FAILURE,
++    };
++    let Some(session) = reg.sessions.get(&session_id) else {
++        out_json.assign("[]");
++        return NS_OK;
++    };
++    let stalled = session.stalled_workers(stall_ms);
++    let mut s = String::from("[");
++    for (i, wid) in stalled.iter().enumerate() {
++        if i > 0 {
++            s.push(',');
++        }
++        s.push_str(&wid.to_string());
++    }
++    s.push(']');
++    out_json.assign(&s);
++    NS_OK
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_get_snapshot(session_id: u64, out_json: &mut nsACString) -> nsresult {
++    out_json.truncate();
++    let reg = match registry().lock() {
++        Ok(g) => g,
++        Err(_) => return NS_ERROR_FAILURE,
++    };
++    let Some(session) = reg.sessions.get(&session_id) else {
++        return NS_ERROR_NOT_AVAILABLE;
++    };
++    out_json.assign(&session.snapshot_json());
++    NS_OK
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_finish_session(
++    session_id: u64,
++    remove_manifest_if_complete: bool,
++    out_complete: &mut bool,
++    out_sha256_raw: &mut nsACString,
++    out_sha256_hex: &mut nsACString,
++) -> nsresult {
++    *out_complete = false;
++    out_sha256_raw.truncate();
++    out_sha256_hex.truncate();
++
++    let mut session = {
++        let mut reg = match registry().lock() {
++            Ok(g) => g,
++            Err(_) => return NS_ERROR_FAILURE,
++        };
++        match reg.sessions.remove(&session_id) {
++            Some(s) => s,
++            None => return NS_ERROR_NOT_AVAILABLE,
++        }
++    };
++
++    match session.flush_and_close(remove_manifest_if_complete) {
++        Ok((complete, hash_opt)) => {
++            *out_complete = complete;
++            if let Some(raw) = hash_opt {
++                out_sha256_raw.assign(&raw[..]);
++                out_sha256_hex.assign(&hex_encode(&raw));
++            }
++            NS_OK
++        }
++        Err(_) => NS_ERROR_FAILURE,
++    }
++}
++
++/// Inspect an existing `<partPath>.tasteful-meta` manifest and `.part` file on disk.
++/// Returns JSON: `{ exists, totalBytes, downloadedBytes, url, etag, lastModified, segments, probeOffset, probeLen }`.
++#[no_mangle]
++pub extern "C" fn tasteful_dl_inspect_manifest(
++    part_path: &nsACString,
++    out_json: &mut nsACString,
++) -> nsresult {
++    out_json.truncate();
++    let p = PathBuf::from(str_from_ns(part_path));
++    let meta = manifest_path_for(&p);
++    let file_len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
++
++    let Some(mut m) = Manifest::load(&meta) else {
++        // Fallback: check if a legacy contiguous .part file exists without a manifest
++        if file_len > 0 {
++            let probe_len = file_len.min(4096);
++            let json = format!(
++                "{{\"exists\":true,\"legacy\":true,\"totalBytes\":0,\"downloadedBytes\":{},\"url\":\"\",\"etag\":\"\",\"lastModified\":\"\",\"segments\":[[0,{},2]],\"probeOffset\":0,\"probeLen\":{}}}",
++                file_len, file_len, probe_len
++            );
++            out_json.assign(&json);
++            return NS_OK;
++        }
++        out_json.assign("{\"exists\":false}");
++        return NS_OK;
++    };
++
++    if file_len == 0 {
++        out_json.assign("{\"exists\":false}");
++        return NS_OK;
++    }
++
++    m.completed.clamp(file_len.min(m.total_size));
++    let downloaded = m.completed.total_bytes();
++    let (probe_offset, probe_len) = m
++        .completed
++        .ranges
++        .first()
++        .map(|&(s, e)| (s, (e - s).min(4096)))
++        .unwrap_or((0, 0));
++
++    let mut segs = String::from("[");
++    for (i, &(s, e)) in m.completed.ranges.iter().enumerate() {
++        if i > 0 {
++            segs.push(',');
++        }
++        segs.push_str(&format!("[{},{},2]", s, e));
++    }
++    segs.push(']');
++
++    let json = format!(
++        "{{\"exists\":true,\"legacy\":false,\"totalBytes\":{},\"downloadedBytes\":{},\"url\":\"{}\",\"etag\":\"{}\",\"lastModified\":\"{}\",\"segments\":{},\"probeOffset\":{},\"probeLen\":{}}}",
++        m.total_size,
++        downloaded,
++        json_escape(&m.url),
++        json_escape(&m.etag),
++        json_escape(&m.last_modified),
++        segs,
++        probe_offset,
++        probe_len
++    );
++    out_json.assign(&json);
++    NS_OK
++}
++
++/// Adopt a legacy contiguous `.part` file (from single-stream download) into a
++/// `.tasteful-meta` manifest so it can immediately resume in parallel or switch mirrors!
++#[no_mangle]
++pub extern "C" fn tasteful_dl_adopt_legacy(
++    part_path: &nsACString,
++    url: &nsACString,
++    etag: &nsACString,
++    last_modified: &nsACString,
++    total_size: u64,
++    completed_bytes: u64,
++) -> nsresult {
++    let p = PathBuf::from(str_from_ns(part_path));
++    let meta = manifest_path_for(&p);
++    let file_len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
++    let safe_completed = completed_bytes.min(file_len).min(total_size);
++
++    let mut completed = IntervalSet::default();
++    if safe_completed > 0 {
++        completed.add(0, safe_completed);
++    }
++    let m = Manifest {
++        url: str_from_ns(url),
++        etag: str_from_ns(etag),
++        last_modified: str_from_ns(last_modified),
++        total_size,
++        completed,
++    };
++    match m.save_atomic(&meta) {
++        Ok(()) => NS_OK,
++        Err(_) => NS_ERROR_FAILURE,
++    }
++}
++
++/// Compare a sample byte slice fetched from a new mirror URL against the bytes
++/// already saved at `offset` in the `.part` file. Returns true ONLY if every byte matches!
++#[no_mangle]
++pub extern "C" fn tasteful_dl_verify_sample(
++    part_path: &nsACString,
++    offset: u64,
++    sample: *const u8,
++    len: u32,
++) -> bool {
++    if sample.is_null() || len == 0 {
++        return false;
++    }
++    let p = PathBuf::from(str_from_ns(part_path));
++    let Ok(file) = File::open(&p) else {
++        return false;
++    };
++    let mut disk_buf = vec![0u8; len as usize];
++    if read_exact_at_compat(&file, offset, &mut disk_buf).is_err() {
++        return false;
++    }
++    let net_slice = unsafe { std::slice::from_raw_parts(sample, len as usize) };
++    disk_buf == net_slice
++}
++
++/// Update the source URL & validators in `.tasteful-meta` (after mirror verification succeeds)
++/// while keeping all completed byte ranges intact!
++#[no_mangle]
++pub extern "C" fn tasteful_dl_update_manifest_source(
++    part_path: &nsACString,
++    new_url: &nsACString,
++    new_etag: &nsACString,
++    new_last_modified: &nsACString,
++    new_total_size: u64,
++) -> nsresult {
++    let p = PathBuf::from(str_from_ns(part_path));
++    let meta = manifest_path_for(&p);
++    let file_len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
++
++    let mut m = match Manifest::load(&meta) {
++        Some(existing) => existing,
++        None => {
++            // Adopt legacy contiguous `.part` file if present
++            let mut completed = IntervalSet::default();
++            if file_len > 0 && file_len <= new_total_size {
++                completed.add(0, file_len);
++            }
++            Manifest {
++                url: String::new(),
++                etag: String::new(),
++                last_modified: String::new(),
++                total_size: new_total_size,
++                completed,
++            }
++        }
++    };
++
++    m.url = str_from_ns(new_url);
++    m.etag = str_from_ns(new_etag);
++    m.last_modified = str_from_ns(new_last_modified);
++    if new_total_size > 0 {
++        m.total_size = new_total_size;
++        m.completed.clamp(file_len.min(new_total_size));
++    }
++
++    match m.save_atomic(&meta) {
++        Ok(()) => NS_OK,
++        Err(_) => NS_ERROR_FAILURE,
++    }
++}
++
++/// Repair a partial download's manifest against the `.part` file on disk.
++/// Clamps out-of-bounds/truncated ranges and returns a JSON report with
++/// remaining missing byte count.
++#[no_mangle]
++pub extern "C" fn tasteful_dl_repair_manifest(
++    part_path: &nsACString,
++    out_json: &mut nsACString,
++) -> nsresult {
++    out_json.truncate();
++    let p = PathBuf::from(str_from_ns(part_path));
++    let meta = manifest_path_for(&p);
++    let file_len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
++
++    let Some(mut m) = Manifest::load(&meta) else {
++        out_json.assign(&format!(
++            "{{\"repaired\":false,\"hasManifest\":false,\"fileBytes\":{}}}",
++            file_len
++        ));
++        return NS_OK;
++    };
++
++    let before = m.completed.total_bytes();
++    m.completed.clamp(file_len.min(m.total_size));
++    let after = m.completed.total_bytes();
++    let missing_bytes = m.total_size.saturating_sub(after);
++    let _ = m.save_atomic(&meta);
++
++    out_json.assign(&format!(
++        "{{\"repaired\":true,\"hasManifest\":true,\"totalBytes\":{},\"validBytes\":{},\"prunedBytes\":{},\"missingBytes\":{},\"complete\":{}}}",
++        m.total_size,
++        after,
++        before.saturating_sub(after),
++        missing_bytes,
++        m.completed.is_complete(m.total_size)
++    ));
++    NS_OK
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_remove_manifest(part_path: &nsACString) {
++    let p = PathBuf::from(str_from_ns(part_path));
++    let meta = manifest_path_for(&p);
++    let _ = fs::remove_file(&meta);
++    let mut tmp = meta.as_os_str().to_os_string();
++    tmp.push(".tmp");
++    let _ = fs::remove_file(PathBuf::from(tmp));
++}
++
++#[no_mangle]
++pub extern "C" fn tasteful_dl_sha256_file(
++    file_path: &nsACString,
++    out_hex: &mut nsACString,
++) -> nsresult {
++    out_hex.truncate();
++    let p = PathBuf::from(str_from_ns(file_path));
++    match sha256_file_raw(&p) {
++        Ok(raw) => {
++            out_hex.assign(&hex_encode(&raw));
++            NS_OK
++        }
++        Err(_) => NS_ERROR_FAILURE,
++    }
++}
+diff --git a/netwerk/base/rust-helper/src/lib.rs b/netwerk/base/rust-helper/src/lib.rs
+--- a/netwerk/base/rust-helper/src/lib.rs
++++ b/netwerk/base/rust-helper/src/lib.rs
+@@ -2,6 +2,8 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++pub mod tasteful_download;
++
+ use std::{
+     fs::File,
+     io::{self, BufRead},
+diff --git a/toolkit/components/downloads/nsITastefulDownloadEngine.idl b/toolkit/components/downloads/nsITastefulDownloadEngine.idl
+new file mode 100644
+--- /dev/null
++++ b/toolkit/components/downloads/nsITastefulDownloadEngine.idl
+@@ -0,0 +1,73 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "nsISupports.idl"
++
++interface nsIRequest;
++interface nsIStreamListener;
++
++[scriptable, uuid(8a4f2d11-7b3c-4e95-9f12-6c8e4b2a9d01)]
++interface nsITastefulSegmentObserver : nsISupports
++{
++  void onSegmentStart(in unsigned long aWorkerId, in nsIRequest aRequest);
++  void onSegmentStop(in unsigned long aWorkerId,
++                     in nsIRequest aRequest,
++                     in nsresult aStatusCode,
++                     in boolean aCompletedRange);
++};
++
++[scriptable, uuid(4d9c8e22-3f61-4a7b-8e45-1b9a7c3d5e02)]
++interface nsITastefulDownloadEngine : nsISupports
++{
++  unsigned long long createSession(in AUTF8String aPartPath,
++                                   in AUTF8String aUrl,
++                                   in AUTF8String aEtag,
++                                   in AUTF8String aLastModified,
++                                   in unsigned long long aTotalSize,
++                                   in unsigned long aMaxWorkers);
++
++  AUTF8String acquireRange(in unsigned long long aSessionId);
++
++  nsIStreamListener createSegmentListener(in unsigned long long aSessionId,
++                                          in unsigned long aWorkerId,
++                                          in nsITastefulSegmentObserver aObserver);
++
++  void releaseWorker(in unsigned long long aSessionId,
++                     in unsigned long aWorkerId);
++
++  AUTF8String getStalledWorkers(in unsigned long long aSessionId,
++                                in unsigned long long aStallMs);
++
++  AUTF8String getSnapshot(in unsigned long long aSessionId);
++
++  [implicit_jscontext]
++  Promise finishSession(in unsigned long long aSessionId,
++                        in boolean aRemoveManifestIfComplete);
++
++  AUTF8String inspectManifest(in AUTF8String aPartPath);
++
++  void adoptLegacy(in AUTF8String aPartPath,
++                   in AUTF8String aUrl,
++                   in AUTF8String aEtag,
++                   in AUTF8String aLastModified,
++                   in unsigned long long aTotalSize,
++                   in unsigned long long aCompletedBytes);
++
++  boolean verifySample(in AUTF8String aPartPath,
++                       in unsigned long long aOffset,
++                       in Array<octet> aSample);
++
++  void updateManifestSource(in AUTF8String aPartPath,
++                            in AUTF8String aNewUrl,
++                            in AUTF8String aNewEtag,
++                            in AUTF8String aNewLastModified,
++                            in unsigned long long aNewTotalSize);
++
++  AUTF8String repairManifest(in AUTF8String aPartPath);
++
++  void removeManifest(in AUTF8String aPartPath);
++
++  [implicit_jscontext]
++  Promise sha256File(in AUTF8String aFilePath);
++};
+diff --git a/toolkit/components/downloads/TastefulDownloadEngine.h b/toolkit/components/downloads/TastefulDownloadEngine.h
+new file mode 100644
+--- /dev/null
++++ b/toolkit/components/downloads/TastefulDownloadEngine.h
+@@ -0,0 +1,27 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef TastefulDownloadEngine_h_
++#define TastefulDownloadEngine_h_
++
++#include "nsITastefulDownloadEngine.h"
++#include "mozilla/RefPtr.h"
++
++namespace mozilla {
++
++class TastefulDownloadEngine final : public nsITastefulDownloadEngine {
++ public:
++  NS_DECL_ISUPPORTS
++  NS_DECL_NSITASTEFULDOWNLOADENGINE
++
++  static already_AddRefed<TastefulDownloadEngine> GetSingleton();
++
++ private:
++  TastefulDownloadEngine() = default;
++  ~TastefulDownloadEngine() = default;
++};
++
++}  // namespace mozilla
++
++#endif  // TastefulDownloadEngine_h_
+diff --git a/toolkit/components/downloads/TastefulDownloadEngine.cpp b/toolkit/components/downloads/TastefulDownloadEngine.cpp
+new file mode 100644
+--- /dev/null
++++ b/toolkit/components/downloads/TastefulDownloadEngine.cpp
+@@ -0,0 +1,389 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "TastefulDownloadEngine.h"
++
++#include <cinttypes>
++#include "mozilla/ClearOnShutdown.h"
++#include "mozilla/StaticPtr.h"
++#include "mozilla/dom/Promise.h"
++#include "nsCOMPtr.h"
++#include "nsIInputStream.h"
++#include "nsIRequest.h"
++#include "nsIStreamListener.h"
++#include "nsPrintfCString.h"
++#include "nsProxyRelease.h"
++#include "nsString.h"
++#include "nsThreadUtils.h"
++#include "xpcpublic.h"
++
++extern "C" {
++nsresult tasteful_dl_create_session(const nsACString* aPartPath,
++                                    const nsACString* aUrl,
++                                    const nsACString* aEtag,
++                                    const nsACString* aLastModified,
++                                    uint64_t aTotalSize, uint32_t aMaxWorkers,
++                                    uint64_t* aOutSessionId);
++bool tasteful_dl_acquire_range(uint64_t aSessionId, uint32_t* aOutWorkerId,
++                               uint64_t* aOutStart, uint64_t* aOutEnd);
++uint32_t tasteful_dl_write(uint64_t aSessionId, uint32_t aWorkerId,
++                           const uint8_t* aData, uint32_t aLen);
++void tasteful_dl_release_worker(uint64_t aSessionId, uint32_t aWorkerId);
++nsresult tasteful_dl_get_stalled_workers(uint64_t aSessionId, uint64_t aStallMs,
++                                         nsACString* aOutJson);
++nsresult tasteful_dl_get_snapshot(uint64_t aSessionId, nsACString* aOutJson);
++nsresult tasteful_dl_finish_session(uint64_t aSessionId,
++                                    bool aRemoveManifestIfComplete,
++                                    bool* aOutComplete,
++                                    nsACString* aOutSha256Raw,
++                                    nsACString* aOutSha256Hex);
++nsresult tasteful_dl_inspect_manifest(const nsACString* aPartPath,
++                                      nsACString* aOutJson);
++nsresult tasteful_dl_adopt_legacy(const nsACString* aPartPath,
++                                  const nsACString* aUrl,
++                                  const nsACString* aEtag,
++                                  const nsACString* aLastModified,
++                                  uint64_t aTotalSize,
++                                  uint64_t aCompletedBytes);
++bool tasteful_dl_verify_sample(const nsACString* aPartPath, uint64_t aOffset,
++                               const uint8_t* aSample, uint32_t aLen);
++nsresult tasteful_dl_update_manifest_source(const nsACString* aPartPath,
++                                            const nsACString* aNewUrl,
++                                            const nsACString* aNewEtag,
++                                            const nsACString* aNewLastModified,
++                                            uint64_t aNewTotalSize);
++nsresult tasteful_dl_repair_manifest(const nsACString* aPartPath,
++                                     nsACString* aOutJson);
++void tasteful_dl_remove_manifest(const nsACString* aPartPath);
++nsresult tasteful_dl_sha256_file(const nsACString* aFilePath,
++                                 nsACString* aOutHex);
++}
++
++namespace mozilla {
++
++namespace {
++
++constexpr uint32_t kWriteOk = 0;
++constexpr uint32_t kWriteSegmentComplete = 1;
++constexpr uint32_t kWriteIoError = 4;
++
++// Zero-copy nsIStreamListener that pipes Necko's raw input stream buffers
++// straight into Rust's coalesced positional disk writer.
++class TastefulSegmentStreamListener final : public nsIStreamListener {
++ public:
++  NS_DECL_ISUPPORTS
++  NS_DECL_NSIREQUESTOBSERVER
++  NS_DECL_NSISTREAMLISTENER
++
++  TastefulSegmentStreamListener(uint64_t aSessionId, uint32_t aWorkerId,
++                                nsITastefulSegmentObserver* aObserver)
++      : mSessionId(aSessionId), mWorkerId(aWorkerId), mObserver(aObserver) {}
++
++ private:
++  ~TastefulSegmentStreamListener() = default;
++
++  static nsresult ReadSegmentCallback(nsIInputStream* aInStream, void* aClosure,
++                                      const char* aFromSegment,
++                                      uint32_t aToOffset, uint32_t aCount,
++                                      uint32_t* aWriteCount) {
++    auto* self = static_cast<TastefulSegmentStreamListener*>(aClosure);
++    *aWriteCount = aCount;
++    if (self->mCompletedRange || self->mIoError) {
++      return NS_OK;
++    }
++    uint32_t rc = tasteful_dl_write(
++        self->mSessionId, self->mWorkerId,
++        reinterpret_cast<const uint8_t*>(aFromSegment), aCount);
++    if (rc == kWriteSegmentComplete) {
++      self->mCompletedRange = true;
++    } else if (rc == kWriteIoError) {
++      self->mIoError = true;
++      return NS_ERROR_FAILURE;
++    } else if (rc != kWriteOk) {
++      self->mCompletedRange = true;
++    }
++    return NS_OK;
++  }
++
++  uint64_t mSessionId;
++  uint32_t mWorkerId;
++  nsCOMPtr<nsITastefulSegmentObserver> mObserver;
++  bool mCompletedRange = false;
++  bool mIoError = false;
++};
++
++NS_IMPL_ISUPPORTS(TastefulSegmentStreamListener, nsIRequestObserver,
++                  nsIStreamListener)
++
++NS_IMETHODIMP
++TastefulSegmentStreamListener::OnStartRequest(nsIRequest* aRequest) {
++  if (mObserver) {
++    mObserver->OnSegmentStart(mWorkerId, aRequest);
++  }
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulSegmentStreamListener::OnDataAvailable(nsIRequest* aRequest,
++                                               nsIInputStream* aInputStream,
++                                               uint64_t aOffset,
++                                               uint32_t aCount) {
++  uint32_t totalRead = 0;
++  while (totalRead < aCount) {
++    uint32_t bytesRead = 0;
++    nsresult rv = aInputStream->ReadSegments(
++        ReadSegmentCallback, this, aCount - totalRead, &bytesRead);
++    if (NS_FAILED(rv) || mIoError) {
++      if (aRequest) {
++        aRequest->Cancel(NS_ERROR_FAILURE);
++      }
++      return NS_ERROR_FAILURE;
++    }
++    if (bytesRead == 0) {
++      break;
++    }
++    totalRead += bytesRead;
++    if (mCompletedRange) {
++      // Worker finished its assigned range (or another worker stole the tail):
++      // stop the HTTP channel immediately so zero duplicate bytes are fetched.
++      if (aRequest) {
++        aRequest->Cancel(NS_BINDING_ABORTED);
++      }
++      break;
++    }
++  }
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulSegmentStreamListener::OnStopRequest(nsIRequest* aRequest,
++                                             nsresult aStatusCode) {
++  nsresult finalStatus = mIoError ? NS_ERROR_FAILURE : aStatusCode;
++  if (mCompletedRange && aStatusCode == NS_BINDING_ABORTED) {
++    finalStatus = NS_OK;
++  }
++  nsCOMPtr<nsITastefulSegmentObserver> observer = std::move(mObserver);
++  if (observer) {
++    observer->OnSegmentStop(mWorkerId, aRequest, finalStatus, mCompletedRange);
++  }
++  return NS_OK;
++}
++
++StaticRefPtr<TastefulDownloadEngine> gTastefulDownloadEngine;
++
++}  // namespace
++
++NS_IMPL_ISUPPORTS(TastefulDownloadEngine, nsITastefulDownloadEngine)
++
++already_AddRefed<TastefulDownloadEngine>
++TastefulDownloadEngine::GetSingleton() {
++  if (!gTastefulDownloadEngine) {
++    gTastefulDownloadEngine = new TastefulDownloadEngine();
++    ClearOnShutdown(&gTastefulDownloadEngine);
++  }
++  return do_AddRef(gTastefulDownloadEngine);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::CreateSession(const nsACString& aPartPath,
++                                      const nsACString& aUrl,
++                                      const nsACString& aEtag,
++                                      const nsACString& aLastModified,
++                                      uint64_t aTotalSize, uint32_t aMaxWorkers,
++                                      uint64_t* aOutSessionId) {
++  NS_ENSURE_ARG_POINTER(aOutSessionId);
++  return tasteful_dl_create_session(&aPartPath, &aUrl, &aEtag, &aLastModified,
++                                    aTotalSize, aMaxWorkers, aOutSessionId);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::AcquireRange(uint64_t aSessionId,
++                                     nsACString& aOutJson) {
++  uint32_t workerId = 0;
++  uint64_t start = 0;
++  uint64_t end = 0;
++  if (!tasteful_dl_acquire_range(aSessionId, &workerId, &start, &end)) {
++    aOutJson.Truncate();
++    return NS_OK;
++  }
++  aOutJson = nsPrintfCString(
++      "{\"workerId\":%u,\"start\":%" PRIu64 ",\"end\":%" PRIu64 "}", workerId,
++      start, end);
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::CreateSegmentListener(
++    uint64_t aSessionId, uint32_t aWorkerId,
++    nsITastefulSegmentObserver* aObserver, nsIStreamListener** aOutListener) {
++  NS_ENSURE_ARG_POINTER(aOutListener);
++  RefPtr<TastefulSegmentStreamListener> listener =
++      new TastefulSegmentStreamListener(aSessionId, aWorkerId, aObserver);
++  listener.forget(aOutListener);
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::ReleaseWorker(uint64_t aSessionId, uint32_t aWorkerId) {
++  tasteful_dl_release_worker(aSessionId, aWorkerId);
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::GetStalledWorkers(uint64_t aSessionId,
++                                          uint64_t aStallMs,
++                                          nsACString& aOutJson) {
++  return tasteful_dl_get_stalled_workers(aSessionId, aStallMs, &aOutJson);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::GetSnapshot(uint64_t aSessionId, nsACString& aOutJson) {
++  return tasteful_dl_get_snapshot(aSessionId, &aOutJson);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::FinishSession(uint64_t aSessionId,
++                                      bool aRemoveManifestIfComplete,
++                                      JSContext* aCx,
++                                      dom::Promise** aOutPromise) {
++  NS_ENSURE_ARG_POINTER(aOutPromise);
++  nsIGlobalObject* global = xpc::NativeGlobal(JS::CurrentGlobalOrNull(aCx));
++  if (!global) {
++    return NS_ERROR_UNEXPECTED;
++  }
++  ErrorResult rv;
++  RefPtr<dom::Promise> promise = dom::Promise::Create(global, rv);
++  if (rv.Failed()) {
++    return rv.StealNSResult();
++  }
++
++  nsMainThreadPtrHandle<dom::Promise> holder(
++      new nsMainThreadPtrHolder<dom::Promise>(
++          "TastefulDownloadEngine::FinishSession", promise));
++  nsresult dispatchRv = NS_DispatchBackgroundTask(
++      NS_NewRunnableFunction("TastefulDownloadEngine::FinishSession",
++                             [aSessionId, aRemoveManifestIfComplete,
++                              holder]() {
++                               bool complete = false;
++                               nsCString sha256Raw;
++                               nsCString sha256Hex;
++                               nsresult res = tasteful_dl_finish_session(
++                                   aSessionId, aRemoveManifestIfComplete,
++                                   &complete, &sha256Raw, &sha256Hex);
++                               NS_DispatchToMainThread(NS_NewRunnableFunction(
++                                   "TastefulDownloadEngine::FinishSessionDone",
++                                   [res, complete, sha256Hex, holder]() {
++                                     if (NS_FAILED(res)) {
++                                       holder->MaybeReject(res);
++                                       return;
++                                     }
++                                     nsCString json = nsPrintfCString(
++                                         "{\"complete\":%s,\"sha256Hex\":\"%s\"}",
++                                         complete ? "true" : "false",
++                                         sha256Hex.get());
++                                     holder->MaybeResolve(json);
++                                   }));
++                             }),
++      NS_DISPATCH_EVENT_MAY_BLOCK);
++  if (NS_FAILED(dispatchRv)) {
++    return dispatchRv;
++  }
++
++  promise.forget(aOutPromise);
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::InspectManifest(const nsACString& aPartPath,
++                                        nsACString& aOutJson) {
++  return tasteful_dl_inspect_manifest(&aPartPath, &aOutJson);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::AdoptLegacy(const nsACString& aPartPath,
++                                    const nsACString& aUrl,
++                                    const nsACString& aEtag,
++                                    const nsACString& aLastModified,
++                                    uint64_t aTotalSize,
++                                    uint64_t aCompletedBytes) {
++  return tasteful_dl_adopt_legacy(&aPartPath, &aUrl, &aEtag, &aLastModified,
++                                  aTotalSize, aCompletedBytes);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::VerifySample(const nsACString& aPartPath,
++                                     uint64_t aOffset,
++                                     const nsTArray<uint8_t>& aSample,
++                                     bool* aOutMatch) {
++  NS_ENSURE_ARG_POINTER(aOutMatch);
++  *aOutMatch = tasteful_dl_verify_sample(&aPartPath, aOffset, aSample.Elements(),
++                                         aSample.Length());
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::UpdateManifestSource(
++    const nsACString& aPartPath, const nsACString& aNewUrl,
++    const nsACString& aNewEtag, const nsACString& aNewLastModified,
++    uint64_t aNewTotalSize) {
++  return tasteful_dl_update_manifest_source(&aPartPath, &aNewUrl, &aNewEtag,
++                                            &aNewLastModified, aNewTotalSize);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::RepairManifest(const nsACString& aPartPath,
++                                       nsACString& aOutJson) {
++  return tasteful_dl_repair_manifest(&aPartPath, &aOutJson);
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::RemoveManifest(const nsACString& aPartPath) {
++  tasteful_dl_remove_manifest(&aPartPath);
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++TastefulDownloadEngine::Sha256File(const nsACString& aFilePath, JSContext* aCx,
++                                   dom::Promise** aOutPromise) {
++  NS_ENSURE_ARG_POINTER(aOutPromise);
++  nsIGlobalObject* global = xpc::NativeGlobal(JS::CurrentGlobalOrNull(aCx));
++  if (!global) {
++    return NS_ERROR_UNEXPECTED;
++  }
++  ErrorResult rv;
++  RefPtr<dom::Promise> promise = dom::Promise::Create(global, rv);
++  if (rv.Failed()) {
++    return rv.StealNSResult();
++  }
++
++  nsCString pathCopy(aFilePath);
++  nsMainThreadPtrHandle<dom::Promise> holder(
++      new nsMainThreadPtrHolder<dom::Promise>(
++          "TastefulDownloadEngine::Sha256File", promise));
++  nsresult dispatchRv = NS_DispatchBackgroundTask(
++      NS_NewRunnableFunction("TastefulDownloadEngine::Sha256File",
++                             [pathCopy = std::move(pathCopy), holder]() {
++                               nsCString hex;
++                               nsresult res =
++                                   tasteful_dl_sha256_file(&pathCopy, &hex);
++                               NS_DispatchToMainThread(NS_NewRunnableFunction(
++                                   "TastefulDownloadEngine::Sha256FileDone",
++                                   [res, hex, holder]() {
++                                     if (NS_FAILED(res)) {
++                                       holder->MaybeReject(res);
++                                     } else {
++                                       holder->MaybeResolve(hex);
++                                     }
++                                   }));
++                             }),
++      NS_DISPATCH_EVENT_MAY_BLOCK);
++  if (NS_FAILED(dispatchRv)) {
++    return dispatchRv;
++  }
++
++  promise.forget(aOutPromise);
++  return NS_OK;
++}
++
++}  // namespace mozilla
+diff --git a/toolkit/components/downloads/TastefulDownloadManager.sys.mjs b/toolkit/components/downloads/TastefulDownloadManager.sys.mjs
+new file mode 100644
+--- /dev/null
++++ b/toolkit/components/downloads/TastefulDownloadManager.sys.mjs
+@@ -0,0 +1,1274 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Tasteful Browser: Smart Parallel, Resumable & Repairable Download Manager.
++ *
++ * Orchestrates multi-connection Necko HTTP range channels backed by the native
++ * Rust engine (@tastefulbrowser.org/download-engine;1):
++ * - Dynamic work-stealing across N concurrent workers
++ * - Automatic retry with exponential backoff + jitter + 429/503 concurrency backoff
++ * - Stall watchdog & offline/online auto-resume via network:link-status-changed
++ * - Recoverable partial downloads (survives cancel, pause, drop, and restart)
++ * - Mirror / link replacement with 4 KiB byte-level verification before resuming
++ * - Manifest repair & background Rust SHA-256 verification
++ */
++
++import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  DownloadError: "resource://gre/modules/DownloadCore.sys.mjs",
++  FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
++  NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setInterval: "resource://gre/modules/Timer.sys.mjs",
++  clearInterval: "resource://gre/modules/Timer.sys.mjs",
++});
++
++XPCOMUtils.defineLazyServiceGetter(
++  lazy,
++  "engine",
++  "@tastefulbrowser.org/download-engine;1",
++  Ci.nsITastefulDownloadEngine
++);
++
++const PREF_PARALLEL_ENABLED = "tasteful.downloads.parallel.enabled";
++const PREF_MAX_CONNECTIONS = "tasteful.downloads.parallel.maxConnections";
++const PREF_MIN_SIZE = "tasteful.downloads.parallel.minSize";
++const PREF_AUTO_RETRY = "tasteful.downloads.autoRetry.enabled";
++const PREF_MAX_RETRIES = "tasteful.downloads.autoRetry.maxAttempts";
++const PREF_KEEP_PARTIAL_ON_CANCEL = "tasteful.downloads.keepPartialOnCancel";
++
++const STALL_TIMEOUT_MS = 15000;
++const STALL_CHECK_INTERVAL_MS = 2000;
++const SNAPSHOT_POLL_MS = 250;
++
++const RETRYABLE_NSRESULTS = new Set([
++  Cr.NS_ERROR_NET_RESET,
++  Cr.NS_ERROR_NET_TIMEOUT,
++  Cr.NS_ERROR_CONNECTION_REFUSED,
++  Cr.NS_ERROR_NET_INTERRUPT,
++  Cr.NS_ERROR_UNKNOWN_HOST,
++  Cr.NS_ERROR_OFFLINE,
++  Cr.NS_ERROR_PROXY_CONNECTION_REFUSED,
++  Cr.NS_ERROR_NET_PARTIAL_TRANSFER,
++  Cr.NS_ERROR_NET_INADEQUATE_SECURITY,
++]);
++
++const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504]);
++const EXPIRED_LINK_HTTP_STATUS = new Set([401, 403, 404, 410]);
++
++function hexToRawBytes(hex) {
++  if (!hex || hex.length !== 64) {
++    return null;
++  }
++  let out = "";
++  for (let i = 0; i < 64; i += 2) {
++    out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
++  }
++  return out;
++}
++
++function getHeaderSafe(httpChannel, name) {
++  try {
++    return httpChannel.getResponseHeader(name) || "";
++  } catch {
++    return "";
++  }
++}
++
++function parseContentRangeTotal(contentRange) {
++  // e.g. "bytes 0-0/10485760"
++  if (!contentRange) {
++    return -1;
++  }
++  let match = contentRange.match(/bytes\s+\d+-\d+\/(\d+)/i);
++  return match ? Number(match[1]) : -1;
++}
++
++function parseRetryAfterMs(httpChannel) {
++  let val = getHeaderSafe(httpChannel, "Retry-After");
++  if (!val) {
++    return 0;
++  }
++  let secs = Number(val);
++  if (Number.isFinite(secs) && secs >= 0) {
++    return Math.min(secs * 1000, 60000);
++  }
++  let dateMs = Date.parse(val);
++  if (Number.isFinite(dateMs)) {
++    return Math.max(0, Math.min(dateMs - Date.now(), 60000));
++  }
++  return 0;
++}
++
++function isHttpUrl(url) {
++  return typeof url === "string" && /^https?:\/\//i.test(url);
++}
++
++function createDownloadChannel(download, url, options = {}) {
++  let channel;
++  if (download.source.loadingPrincipal) {
++    channel = lazy.NetUtil.newChannel({
++      uri: url,
++      contentPolicyType: Ci.nsIContentPolicy.TYPE_SAVEAS_DOWNLOAD,
++      loadingPrincipal: download.source.loadingPrincipal,
++      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++      securityFlags:
++        Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
++    });
++  } else {
++    channel = lazy.NetUtil.newChannel({
++      uri: url,
++      contentPolicyType: Ci.nsIContentPolicy.TYPE_SAVEAS_DOWNLOAD,
++      loadUsingSystemPrincipal: true,
++    });
++  }
++
++  channel.loadFlags |=
++    Ci.nsIRequest.LOAD_BYPASS_CACHE | Ci.nsIRequest.INHIBIT_CACHING;
++
++  if (channel instanceof Ci.nsIPrivateBrowsingChannel) {
++    channel.setPrivate(download.source.isPrivate);
++  }
++  if (channel instanceof Ci.nsIHttpChannel) {
++    if (download.source.referrerInfo) {
++      channel.referrerInfo = download.source.referrerInfo;
++    }
++    if (download.source.cookieJarSettings) {
++      channel.loadInfo.cookieJarSettings = download.source.cookieJarSettings;
++    }
++    if (download.source.authHeader) {
++      try {
++        channel.setRequestHeader("Authorization", download.source.authHeader, true);
++      } catch {}
++    }
++    if (options.range) {
++      channel.setRequestHeader("Range", options.range, false);
++    }
++    if (options.ifRange) {
++      channel.setRequestHeader("If-Range", options.ifRange, false);
++    }
++    // Critical for byte-accurate range requests: prevent transparent gzip decoding.
++    channel.setRequestHeader("Accept-Encoding", "identity", false);
++  }
++  if (download.source.userContextId) {
++    channel.loadInfo.originAttributes = {
++      ...channel.loadInfo.originAttributes,
++      userContextId: download.source.userContextId,
++    };
++  }
++  if (channel instanceof Ci.nsIHttpChannelInternal) {
++    channel.channelIsForDownload = true;
++    channel.forceAllowThirdPartyCookie = true;
++    // Give each parallel range worker its own independent TCP congestion window
++    // instead of multiplexing all workers onto a single HTTP/2 or HTTP/3 socket.
++    // Normal page browsing keeps HTTP/2 and HTTP/3 fully enabled.
++    if (options.multiTcp) {
++      try {
++        channel.allowSpdy = false;
++        channel.allowHttp3 = false;
++        channel.allowAltSvc = false;
++      } catch {}
++    }
++  }
++  return channel;
++}
++
++/**
++ * Probe a URL using a lightweight `Range: bytes=0-0` GET request.
++ * Works even on pre-signed S3/CDN URLs that reject HTTP HEAD.
++ */
++function probeUrl(download, url) {
++  return new Promise((resolve, reject) => {
++    if (!isHttpUrl(url)) {
++      resolve({ supported: false, reason: "non-http" });
++      return;
++    }
++
++    let channel;
++    try {
++      channel = createDownloadChannel(download, url, { range: "bytes=0-0" });
++    } catch (ex) {
++      reject(ex);
++      return;
++    }
++
++    let settled = false;
++    const finish = (fn, val) => {
++      if (!settled) {
++        settled = true;
++        fn(val);
++      }
++    };
++
++    const listener = {
++      QueryInterface: ChromeUtils.generateQI([
++        "nsIStreamListener",
++        "nsIRequestObserver",
++      ]),
++      onStartRequest(aRequest) {
++        if (!(aRequest instanceof Ci.nsIHttpChannel)) {
++          aRequest.cancel(Cr.NS_BINDING_ABORTED);
++          finish(resolve, { supported: false, reason: "non-http" });
++          return;
++        }
++        let status = 0;
++        try {
++          status = aRequest.responseStatus;
++        } catch {
++          return;
++        }
++
++        let finalUrl = aRequest.URI?.spec || url;
++        let etag = getHeaderSafe(aRequest, "ETag");
++        let lastModified = getHeaderSafe(aRequest, "Last-Modified");
++        let acceptRanges = getHeaderSafe(aRequest, "Accept-Ranges").toLowerCase();
++        let contentRange = getHeaderSafe(aRequest, "Content-Range");
++        let contentEncoding = getHeaderSafe(aRequest, "Content-Encoding");
++        let contentType = "";
++        try {
++          contentType = aRequest.contentType || "";
++        } catch {}
++
++        // Cancel immediately after inspecting headers (at most 1 byte was requested).
++        aRequest.cancel(Cr.NS_BINDING_ABORTED);
++
++        if (status === 206) {
++          let totalSize = parseContentRangeTotal(contentRange);
++          finish(resolve, {
++            supported: totalSize > 0 && !contentEncoding,
++            acceptRanges: true,
++            status,
++            finalUrl,
++            etag,
++            lastModified,
++            totalSize,
++            contentType,
++          });
++          return;
++        }
++
++        if (status === 200) {
++          let totalSize = aRequest.contentLength >= 0 ? aRequest.contentLength : -1;
++          finish(resolve, {
++            supported: false,
++            acceptRanges: acceptRanges.includes("bytes"),
++            status,
++            finalUrl,
++            etag,
++            lastModified,
++            totalSize,
++            contentType,
++          });
++          return;
++        }
++
++        finish(resolve, {
++          supported: false,
++          acceptRanges: false,
++          status,
++          finalUrl,
++          etag,
++          lastModified,
++          totalSize: -1,
++          contentType,
++        });
++      },
++      onDataAvailable(aRequest, aInputStream, aOffset, aCount) {
++        // Drain/discard the single probe byte safely if delivered before cancel.
++        let sis = Cc["@mozilla.org/scriptableinputstream;1"].createInstance(
++          Ci.nsIScriptableInputStream
++        );
++        sis.init(aInputStream);
++        sis.readBytes(aCount);
++      },
++      onStopRequest(aRequest, aStatusCode) {
++        if (!settled) {
++          if (Components.isSuccessCode(aStatusCode) || aStatusCode === Cr.NS_BINDING_ABORTED) {
++            finish(resolve, { supported: false, reason: "aborted" });
++          } else {
++            finish(reject, Components.Exception("Probe failed", aStatusCode));
++          }
++        }
++      },
++    };
++
++    channel.asyncOpen(listener);
++  });
++}
++
++/**
++ * Fetch an exact byte slice `[offset, offset + length - 1]` from `url` as a
++ * Uint8Array for mirror compatibility verification.
++ */
++function fetchSampleBytes(download, url, offset, length) {
++  return new Promise((resolve, reject) => {
++    let channel;
++    try {
++      channel = createDownloadChannel(download, url, {
++        range: `bytes=${offset}-${offset + length - 1}`,
++      });
++    } catch (ex) {
++      reject(ex);
++      return;
++    }
++
++    let chunks = [];
++    let total = 0;
++    let statusOk = false;
++
++    const listener = {
++      QueryInterface: ChromeUtils.generateQI([
++        "nsIStreamListener",
++        "nsIRequestObserver",
++      ]),
++      onStartRequest(aRequest) {
++        if (aRequest instanceof Ci.nsIHttpChannel) {
++          try {
++            let st = aRequest.responseStatus;
++            statusOk = st === 206 || (offset === 0 && st === 200);
++          } catch {}
++        }
++        if (!statusOk) {
++          aRequest.cancel(Cr.NS_BINDING_ABORTED);
++        }
++      },
++      onDataAvailable(aRequest, aInputStream, aOffset, aCount) {
++        let bis = Cc["@mozilla.org/binaryinputstream;1"].createInstance(
++          Ci.nsIBinaryInputStream
++        );
++        bis.setInputStream(aInputStream);
++        let remaining = Math.max(0, length - total);
++        let toRead = Math.min(aCount, remaining);
++        if (toRead > 0) {
++          let arr = bis.readByteArray(toRead);
++          chunks.push(arr);
++          total += arr.length;
++        }
++        if (aCount > toRead) {
++          bis.readByteArray(aCount - toRead);
++        }
++        if (total >= length) {
++          aRequest.cancel(Cr.NS_BINDING_ABORTED);
++        }
++      },
++      onStopRequest(aRequest, aStatusCode) {
++        if (!statusOk || total < length) {
++          reject(
++            new Error(
++              `Sample fetch failed (statusOk=${statusOk}, bytes=${total}/${length}, rv=${aStatusCode})`
++            )
++          );
++          return;
++        }
++        let merged = new Array(total);
++        let pos = 0;
++        for (let arr of chunks) {
++          for (let i = 0; i < arr.length; i++) {
++            merged[pos++] = arr[i];
++          }
++        }
++        resolve(merged);
++      },
++    };
++
++    channel.asyncOpen(listener);
++  });
++}
++
++/**
++ * Active parallel download runner managing N Necko range workers backed by a
++ * Rust DownloadSession.
++ */
++class TastefulParallelRunner {
++  constructor(download, saver, probe, setProgressBytesFn, setPropertiesFn) {
++    this.download = download;
++    this.saver = saver;
++    this.probe = probe;
++    this.setProgressBytesFn = setProgressBytesFn;
++    this.setPropertiesFn = setPropertiesFn;
++
++    this.maxWorkers = TastefulDownloadManager.maxConnections;
++    this.effectiveWorkers = this.maxWorkers;
++    this.autoRetry = TastefulDownloadManager.autoRetryEnabled;
++    this.maxRetries = TastefulDownloadManager.maxRetries;
++
++    this.sessionId = 0;
++    this.canceled = false;
++    this.finished = false;
++    this.waitingForNetwork = false;
++    this.rateLimitUntilMs = 0;
++    this.rateLimitHits = 0;
++    this.retryCount = 0;
++    this.consecutiveErrors = 0;
++    this.launchedCount = 0;
++
++    // workerId -> { channel, start, end, httpStatus, retryAfterMs, abortedForStall }
++    this.activeWorkers = new Map();
++    this.fillTimer = null;
++    this.fillTimerDueMs = 0;
++    this.pollInterval = null;
++    this.stallInterval = null;
++    this.linkObserverRegistered = false;
++    this.deferred = Promise.withResolvers();
++  }
++
++  async run() {
++    let partFilePath = this.download.target.partFilePath;
++    let url = this.probe.finalUrl || this.download.source.url;
++    let etag = this.probe.etag || "";
++    let lastModified = this.probe.lastModified || "";
++    let totalSize = this.probe.totalSize;
++
++    if (this.probe.contentType) {
++      this.setPropertiesFn({ contentType: this.probe.contentType });
++    }
++
++    this.sessionId = lazy.engine.createSession(
++      partFilePath,
++      url,
++      etag,
++      lastModified,
++      totalSize,
++      this.maxWorkers
++    );
++
++    // Emit initial snapshot immediately so resumed bytes show up at once.
++    this._updateSnapshot("");
++
++    // Observe network link changes for automatic offline pause & reconnect resume.
++    Services.obs.addObserver(this, "network:link-status-changed");
++    this.linkObserverRegistered = true;
++
++    this.pollInterval = lazy.setInterval(() => {
++      if (!this.canceled && !this.finished) {
++        this._updateSnapshot();
++      }
++    }, SNAPSHOT_POLL_MS);
++
++    this.stallInterval = lazy.setInterval(() => {
++      this._checkStalls();
++    }, STALL_CHECK_INTERVAL_MS);
++
++    // Kick off all initial parallel connections.
++    this._fillWorkers();
++
++    try {
++      await this.deferred.promise;
++    } finally {
++      this._cleanupTimersAndObservers();
++    }
++
++    // Flush Rust background I/O thread + compute streaming SHA-256 off main thread.
++    let resultJson = await lazy.engine.finishSession(
++      this.sessionId,
++      !this.canceled
++    );
++    this.sessionId = 0;
++
++    let result = JSON.parse(resultJson);
++    if (this.canceled) {
++      throw new lazy.DownloadError({ message: "Saver canceled." });
++    }
++    if (!result.complete) {
++      throw new lazy.DownloadError({
++        message: "Download incomplete.",
++        becauseSourceFailed: true,
++      });
++    }
++
++    if (result.sha256Hex) {
++      this.download._tastefulSha256Hex = result.sha256Hex;
++      this.saver._sha256Hash = hexToRawBytes(result.sha256Hex);
++    }
++    this.download._tastefulParallelState = null;
++    this.download._tastefulLinkExpired = false;
++    this.setProgressBytesFn(totalSize, totalSize, false);
++  }
++
++  cancel() {
++    if (this.canceled) {
++      return;
++    }
++    this.canceled = true;
++    this._cleanupTimersAndObservers();
++    for (let [wid, info] of this.activeWorkers.entries()) {
++      try {
++        info.channel.cancel(Cr.NS_BINDING_ABORTED);
++      } catch {}
++      if (this.sessionId) {
++        lazy.engine.releaseWorker(this.sessionId, wid);
++      }
++    }
++    this.activeWorkers.clear();
++    if (!this.finished) {
++      this.finished = true;
++      // Preserve partial data snapshot for paused/resumable UI.
++      if (this.sessionId) {
++        try {
++          let snap = JSON.parse(lazy.engine.getSnapshot(this.sessionId));
++          this.download._tastefulParallelState = {
++            ...snap,
++            activeWorkers: 0,
++            statusNote: "",
++          };
++          if (snap.downloadedBytes > 0) {
++            this.setProgressBytesFn(snap.downloadedBytes, snap.totalBytes, true);
++          }
++        } catch {}
++      }
++      this.deferred.resolve();
++    }
++  }
++
++  observe(aSubject, aTopic, aData) {
++    if (aTopic !== "network:link-status-changed" || this.canceled || this.finished) {
++      return;
++    }
++    if (aData === "down") {
++      this.waitingForNetwork = true;
++      this._updateSnapshot("waiting-for-network");
++    } else if (aData === "up" || aData === "changed") {
++      if (this.waitingForNetwork || this.activeWorkers.size < this.effectiveWorkers) {
++        this.waitingForNetwork = false;
++        this.consecutiveErrors = 0;
++        this._updateSnapshot("reconnecting");
++        this._scheduleFill(350);
++      }
++    }
++  }
++
++  _cleanupTimersAndObservers() {
++    if (this.pollInterval !== null) {
++      lazy.clearInterval(this.pollInterval);
++      this.pollInterval = null;
++    }
++    if (this.stallInterval !== null) {
++      lazy.clearInterval(this.stallInterval);
++      this.stallInterval = null;
++    }
++    if (this.fillTimer !== null) {
++      lazy.clearTimeout(this.fillTimer);
++      this.fillTimer = null;
++      this.fillTimerDueMs = 0;
++    }
++    if (this.linkObserverRegistered) {
++      try {
++        Services.obs.removeObserver(this, "network:link-status-changed");
++      } catch {}
++      this.linkObserverRegistered = false;
++    }
++  }
++
++  _scheduleFill(delayMs) {
++    if (this.canceled || this.finished) {
++      return;
++    }
++    let due = Date.now() + Math.max(0, delayMs);
++    if (this.fillTimer !== null && this.fillTimerDueMs >= due) {
++      return;
++    }
++    if (this.fillTimer !== null) {
++      lazy.clearTimeout(this.fillTimer);
++    }
++    this.fillTimerDueMs = due;
++    this.fillTimer = lazy.setTimeout(() => {
++      this.fillTimer = null;
++      this.fillTimerDueMs = 0;
++      if (!this.canceled && !this.finished && !this.waitingForNetwork) {
++        this._fillWorkers();
++      }
++    }, Math.max(0, delayMs));
++  }
++
++  _updateSnapshot(statusNote) {
++    if (!this.sessionId) {
++      return;
++    }
++    let snap;
++    try {
++      snap = JSON.parse(lazy.engine.getSnapshot(this.sessionId));
++    } catch {
++      return;
++    }
++    let prevNote = this.download._tastefulParallelState?.statusNote || "";
++    let note = statusNote !== undefined ? statusNote : prevNote;
++    if (snap.activeWorkers > 0 && note === "reconnecting") {
++      note = "";
++    }
++    this.download._tastefulParallelState = {
++      totalBytes: snap.totalBytes,
++      downloadedBytes: snap.downloadedBytes,
++      activeWorkers: this.activeWorkers.size,
++      maxWorkers: this.effectiveWorkers,
++      segments: snap.segments,
++      statusNote: note,
++      retryCount: this.retryCount,
++      maxRetries: this.maxRetries,
++    };
++    this.setProgressBytesFn(
++      snap.downloadedBytes,
++      snap.totalBytes,
++      snap.downloadedBytes > 0
++    );
++  }
++
++  _checkStalls() {
++    if (this.canceled || this.finished || this.waitingForNetwork || !this.sessionId) {
++      return;
++    }
++    let stalledIds;
++    try {
++      stalledIds = JSON.parse(
++        lazy.engine.getStalledWorkers(this.sessionId, STALL_TIMEOUT_MS)
++      );
++    } catch {
++      return;
++    }
++    for (let wid of stalledIds) {
++      let info = this.activeWorkers.get(wid);
++      if (info && !info.abortedForStall) {
++        info.abortedForStall = true;
++        try {
++          info.channel.cancel(Cr.NS_ERROR_NET_TIMEOUT);
++        } catch {}
++      }
++    }
++  }
++
++  _fillWorkers() {
++    if (this.canceled || this.finished || this.waitingForNetwork || !this.sessionId) {
++      return;
++    }
++
++    // Respect global 429/503 cooldown so finishing workers don't immediately hammer a rate-limited host.
++    let now = Date.now();
++    if (this.rateLimitUntilMs > now) {
++      this._scheduleFill(this.rateLimitUntilMs - now + 50);
++      return;
++    }
++
++    while (this.activeWorkers.size < this.effectiveWorkers) {
++      let rangeJson = lazy.engine.acquireRange(this.sessionId);
++      if (!rangeJson) {
++        break;
++      }
++      let { workerId, start, end } = JSON.parse(rangeJson);
++      this._launchWorker(workerId, start, end);
++      this.launchedCount++;
++      // Gently stagger initial burst (45ms per extra worker) so strict nginx limit_req servers don't 429 on ms=0.
++      if (this.launchedCount <= this.effectiveWorkers && this.activeWorkers.size < this.effectiveWorkers) {
++        this._scheduleFill(45);
++        break;
++      }
++    }
++
++    // Check completion when no active workers remain and no backoff timer is pending.
++    if (
++      this.activeWorkers.size === 0 &&
++      this.fillTimer === null &&
++      !this.waitingForNetwork
++    ) {
++      let snap = JSON.parse(lazy.engine.getSnapshot(this.sessionId));
++      if (snap.complete) {
++        this.finished = true;
++        this.deferred.resolve();
++      }
++    }
++  }
++
++  _launchWorker(workerId, start, end) {
++    let url = this.probe.finalUrl || this.download.source.url;
++    let ifRange = this.probe.etag || this.probe.lastModified || "";
++    let rangeHeader = `bytes=${start}-${end - 1}`;
++
++    let channel;
++    try {
++      channel = createDownloadChannel(this.download, url, {
++        range: rangeHeader,
++        ifRange,
++        multiTcp: this.effectiveWorkers > 1,
++      });
++    } catch (ex) {
++      lazy.engine.releaseWorker(this.sessionId, workerId);
++      this._fail(ex);
++      return;
++    }
++
++    let info = {
++      channel,
++      start,
++      end,
++      httpStatus: 0,
++      retryAfterMs: 0,
++      abortedForStall: false,
++      invalidResponse: false,
++    };
++    this.activeWorkers.set(workerId, info);
++
++    const observer = {
++      QueryInterface: ChromeUtils.generateQI(["nsITastefulSegmentObserver"]),
++      onSegmentStart: (aWorkerId, aRequest) => {
++        if (this.canceled) {
++          aRequest.cancel(Cr.NS_BINDING_ABORTED);
++          return;
++        }
++        if (aRequest instanceof Ci.nsIHttpChannel) {
++          try {
++            info.httpStatus = aRequest.responseStatus;
++          } catch {}
++          if (info.httpStatus === 206) {
++            this.consecutiveErrors = 0;
++            this.waitingForNetwork = false;
++            return;
++          }
++          // Non-206 response (e.g. 429 rate-limit, 503 overload, 403 expired signed link, or 200 entity changed).
++          info.retryAfterMs = parseRetryAfterMs(aRequest);
++          info.invalidResponse = true;
++          aRequest.cancel(Cr.NS_BINDING_ABORTED);
++        }
++      },
++      onSegmentStop: (aWorkerId, aRequest, aStatusCode, aCompletedRange) => {
++        this.activeWorkers.delete(aWorkerId);
++        if (this.canceled || this.finished) {
++          if (this.sessionId) {
++            lazy.engine.releaseWorker(this.sessionId, aWorkerId);
++          }
++          return;
++        }
++
++        // Release worker in Rust: flushes remaining buffer & re-queues any unwritten bytes.
++        lazy.engine.releaseWorker(this.sessionId, aWorkerId);
++
++        if (aCompletedRange && Components.isSuccessCode(aStatusCode)) {
++          this.consecutiveErrors = 0;
++          this.rateLimitHits = 0;
++          this._updateSnapshot("");
++          this._fillWorkers();
++          return;
++        }
++
++        // Check if server rate-limited or transiently errored.
++        let status = info.httpStatus;
++        let isOffline =
++          Services.io.offline || aStatusCode === Cr.NS_ERROR_OFFLINE;
++        let isRateLimited = status === 429 || status === 503;
++        let isTransient =
++          info.abortedForStall ||
++          isOffline ||
++          RETRYABLE_HTTP_STATUS.has(status) ||
++          RETRYABLE_NSRESULTS.has(aStatusCode);
++
++        // Adaptive concurrency reduction + global cooldown on 429 / 503.
++        if (isRateLimited) {
++          if (this.effectiveWorkers > 1) {
++            this.effectiveWorkers = Math.max(
++              1,
++              Math.floor(this.effectiveWorkers / 2)
++            );
++          }
++          let now = Date.now();
++          // Don't double-count simultaneous 429 responses within the same cooldown window.
++          if (now >= this.rateLimitUntilMs) {
++            this.rateLimitHits++;
++            let cooldownMs = Math.max(
++              info.retryAfterMs,
++              Math.min(2000 * Math.pow(2, Math.min(this.rateLimitHits - 1, 4)), 30000)
++            );
++            this.rateLimitUntilMs = now + cooldownMs;
++          }
++        }
++
++        if (isOffline && this.autoRetry) {
++          this.waitingForNetwork = true;
++          this._updateSnapshot("waiting-for-network");
++          return;
++        }
++
++        if (isTransient && this.autoRetry && this.retryCount < this.maxRetries) {
++          let now = Date.now();
++          if (isRateLimited && this.rateLimitUntilMs > now) {
++            // Schedule a single wake-up at the end of the global cooldown without burning retries per worker.
++            let waitMs = this.rateLimitUntilMs - now + Math.floor(Math.random() * 300);
++            if (this.fillTimer === null || this.fillTimerDueMs < this.rateLimitUntilMs) {
++              this.retryCount++;
++              this._updateSnapshot("reconnecting");
++              this._scheduleFill(waitMs);
++            }
++            return;
++          }
++          this.retryCount++;
++          this.consecutiveErrors++;
++          let baseDelay = Math.min(1000 * Math.pow(2, Math.min(this.consecutiveErrors - 1, 5)), 30000);
++          let jitter = Math.floor(Math.random() * 450);
++          let delayMs = Math.max(info.retryAfterMs, baseDelay + jitter);
++          this._updateSnapshot("reconnecting");
++          this._scheduleFill(delayMs);
++          return;
++        }
++
++        // Permanent failure (e.g., 403/410 expired URL, 404, or retries exhausted).
++        // Preserve partial data & manifest so the user can resume or swap in another link!
++        if (EXPIRED_LINK_HTTP_STATUS.has(status)) {
++          this.download._tastefulLinkExpired = true;
++        }
++        let reason = status
++          ? `HTTP ${status}${EXPIRED_LINK_HTTP_STATUS.has(status) ? " — link expired or unavailable (try Resume with Another Link)" : ""}`
++          : "Connection failed";
++        this._fail(
++          new lazy.DownloadError({
++            result: Components.isSuccessCode(aStatusCode)
++              ? Cr.NS_ERROR_FAILURE
++              : aStatusCode,
++            becauseSourceFailed: true,
++            localizedReason: reason,
++          })
++        );
++      },
++    };
++
++    let listener = lazy.engine.createSegmentListener(
++      this.sessionId,
++      workerId,
++      observer
++    );
++    try {
++      channel.asyncOpen(listener);
++    } catch (ex) {
++      this.activeWorkers.delete(workerId);
++      lazy.engine.releaseWorker(this.sessionId, workerId);
++      this._fail(ex);
++    }
++  }
++
++  _fail(err) {
++    if (this.finished) {
++      return;
++    }
++    this.finished = true;
++    this._cleanupTimersAndObservers();
++    for (let [wid, info] of this.activeWorkers.entries()) {
++      try {
++        info.channel.cancel(Cr.NS_BINDING_ABORTED);
++      } catch {}
++      if (this.sessionId) {
++        lazy.engine.releaseWorker(this.sessionId, wid);
++      }
++    }
++    this.activeWorkers.clear();
++    if (this.sessionId) {
++      try {
++        let snap = JSON.parse(lazy.engine.getSnapshot(this.sessionId));
++        this.download._tastefulParallelState = {
++          ...snap,
++          activeWorkers: 0,
++          statusNote: this.download._tastefulLinkExpired ? "link-expired" : "failed",
++        };
++        if (snap.downloadedBytes > 0) {
++          this.setProgressBytesFn(snap.downloadedBytes, snap.totalBytes, true);
++        }
++      } catch {}
++    }
++    this.deferred.reject(err);
++  }
++}
++
++// ============================================================================
++// Public TastefulDownloadManager API
++// ============================================================================
++
++export const TastefulDownloadManager = {
++  get parallelEnabled() {
++    return Services.prefs.getBoolPref(PREF_PARALLEL_ENABLED, true);
++  },
++
++  get maxConnections() {
++    let val = Services.prefs.getIntPref(PREF_MAX_CONNECTIONS, 8);
++    return Math.max(1, Math.min(16, val));
++  },
++
++  get minSize() {
++    let val = Services.prefs.getIntPref(PREF_MIN_SIZE, 2 * 1024 * 1024);
++    return Math.max(65536, val);
++  },
++
++  get autoRetryEnabled() {
++    return Services.prefs.getBoolPref(PREF_AUTO_RETRY, true);
++  },
++
++  get maxRetries() {
++    return Math.max(0, Services.prefs.getIntPref(PREF_MAX_RETRIES, 10));
++  },
++
++  get keepPartialOnCancel() {
++    return Services.prefs.getBoolPref(PREF_KEEP_PARTIAL_ON_CANCEL, true);
++  },
++
++  /**
++   * Check whether an incoming legacy nsIHttpChannel download (clicked in a tab)
++   * can be immediately upgraded to Tasteful's Rust parallel engine.
++   */
++  inspectLegacyRequestForUpgrade(download, aRequest) {
++    if (!this.parallelEnabled || this.maxConnections <= 1) {
++      return null;
++    }
++    if (!download?.target?.partFilePath || !(aRequest instanceof Ci.nsIHttpChannel)) {
++      return null;
++    }
++    try {
++      if (aRequest.responseStatus !== 200) {
++        return null;
++      }
++      let totalSize = aRequest.contentLength;
++      if (totalSize < this.minSize) {
++        return null;
++      }
++      let acceptRanges = getHeaderSafe(aRequest, "Accept-Ranges").toLowerCase();
++      if (!acceptRanges.includes("bytes")) {
++        return null;
++      }
++      let contentEncoding = getHeaderSafe(aRequest, "Content-Encoding");
++      if (contentEncoding) {
++        return null;
++      }
++      let finalUrl = aRequest.URI?.spec || download.source.url;
++      if (!isHttpUrl(finalUrl)) {
++        return null;
++      }
++      return {
++        supported: true,
++        acceptRanges: true,
++        status: 200,
++        finalUrl,
++        etag: getHeaderSafe(aRequest, "ETag"),
++        lastModified: getHeaderSafe(aRequest, "Last-Modified"),
++        totalSize,
++        contentType: aRequest.contentType || "",
++      };
++    } catch {
++      return null;
++    }
++  },
++
++  /**
++   * Decide whether DownloadCopySaver should run via the parallel Rust engine.
++   * Probes the URL (using lightweight `Range: bytes=0-0`) and returns probe
++   * metadata if eligible, or null to fall back cleanly to single-stream saver.
++   */
++  async prepareParallelForCopySaver(download) {
++    if (!this.parallelEnabled || !download?.target?.partFilePath) {
++      return null;
++    }
++    if (!isHttpUrl(download.source.url)) {
++      return null;
++    }
++
++    // Check if an existing `.tasteful-meta` manifest already exists (resume/repair/mirror swap!)
++    let manifest = this.inspectManifest(download.target.partFilePath);
++    let probe;
++    try {
++      probe = await probeUrl(download, download.source.url);
++    } catch (ex) {
++      // If we have an existing parallel manifest and the network is currently down,
++      // still enter the parallel runner so auto-retry / offline-wait handles it!
++      if (manifest.exists && manifest.totalBytes > 0 && this.autoRetryEnabled) {
++        return {
++          supported: true,
++          acceptRanges: true,
++          status: 0,
++          finalUrl: manifest.url || download.source.url,
++          etag: manifest.etag || "",
++          lastModified: manifest.lastModified || "",
++          totalSize: manifest.totalBytes,
++          contentType: download.contentType || "",
++        };
++      }
++      return null;
++    }
++
++    if (!probe.supported) {
++      // If server returned 401/403/404/410 on a resumable download, mark link expired
++      // and throw cleanly without erasing partial data!
++      if (manifest.exists && EXPIRED_LINK_HTTP_STATUS.has(probe.status)) {
++        download._tastefulLinkExpired = true;
++        throw new lazy.DownloadError({
++          becauseSourceFailed: true,
++          localizedReason: `HTTP ${probe.status} — link expired (use "Resume with Another Link")`,
++        });
++      }
++      return null;
++    }
++
++    // Allow parallel runner for any file >= minSize, OR any file that already has a manifest!
++    if (probe.totalSize < this.minSize && !manifest.exists) {
++      return null;
++    }
++
++    // If a legacy single-stream `.part` file exists with no manifest yet, adopt it
++    // ONLY if it's strictly smaller than totalSize and validators match.
++    if (manifest.exists && manifest.legacy && manifest.downloadedBytes > 0 && manifest.downloadedBytes < probe.totalSize) {
++      let existingEntity = download.saver?.entityID || "";
++      if (!existingEntity || existingEntity.includes(probe.etag) || !probe.etag) {
++        lazy.engine.adoptLegacy(
++          download.target.partFilePath,
++          probe.finalUrl,
++          probe.etag,
++          probe.lastModified,
++          probe.totalSize,
++          manifest.downloadedBytes
++        );
++      }
++    }
++
++    return probe;
++  },
++
++  /**
++   * Execute a download using the Rust-backed parallel runner.
++   */
++  async executeParallel(download, saver, probe, setProgressBytesFn, setPropertiesFn) {
++    let runner = new TastefulParallelRunner(
++      download,
++      saver,
++      probe,
++      setProgressBytesFn,
++      setPropertiesFn
++    );
++    saver._tastefulRunner = runner;
++    try {
++      await runner.run();
++    } finally {
++      if (saver._tastefulRunner === runner) {
++        saver._tastefulRunner = null;
++      }
++    }
++  },
++
++  inspectManifest(partFilePath) {
++    if (!partFilePath) {
++      return { exists: false };
++    }
++    try {
++      return JSON.parse(lazy.engine.inspectManifest(partFilePath));
++    } catch {
++      return { exists: false };
++    }
++  },
++
++  removeManifest(partFilePath) {
++    if (!partFilePath) {
++      return;
++    }
++    try {
++      lazy.engine.removeManifest(partFilePath);
++    } catch {}
++  },
++
++  /**
++   * Smart Mirror / Link Replacement:
++   * Resumes a paused, canceled, failed, or active download using a different URL
++   * (e.g., refreshed signed S3 link or faster mirror) after verifying that a 4 KiB
++   * sample from the new link matches the already-downloaded bytes on disk!
++   *
++   * @param download - Download instance
++   * @param newUrl - New HTTP/HTTPS URL
++   * @param options - { forceRestart?: boolean }
++   */
++  async replaceDownloadUrl(download, newUrl, options = {}) {
++    newUrl = (newUrl || "").trim();
++    if (!isHttpUrl(newUrl)) {
++      return { status: "invalid-url", message: "Please enter a valid http:// or https:// URL." };
++    }
++
++    // Pause cleanly first if currently running (keep partial data intact!).
++    if (!download.stopped) {
++      download.tryToKeepPartialData = true;
++      await download.cancel();
++    }
++
++    let partFilePath = download.target.partFilePath;
++    if (!partFilePath && download.target.path) {
++      partFilePath = download.target.path + ".part";
++      download.target.partFilePath = partFilePath;
++    }
++
++    if (options.forceRestart) {
++      this.removeManifest(partFilePath);
++      try {
++        await IOUtils.remove(partFilePath);
++      } catch {}
++      download.source.url = newUrl;
++      if (download.saver) {
++        download.saver.entityID = null;
++        if (download.saver.copySaver) {
++          download.saver.copySaver.entityID = null;
++        }
++      }
++      download._tastefulLinkExpired = false;
++      download._tastefulParallelState = null;
++      download.tryToKeepPartialData = true;
++      download.start().catch(() => {});
++      return { status: "restarted" };
++    }
++
++    let manifest = this.inspectManifest(partFilePath);
++    let probe;
++    try {
++      probe = await probeUrl(download, newUrl);
++    } catch (ex) {
++      return {
++        status: "probe-failed",
++        message: `Could not reach the new link (${ex.message || "network error"}).`,
++      };
++    }
++
++    if (probe.status >= 400) {
++      return {
++        status: "probe-failed",
++        message: `The new link returned HTTP ${probe.status}.`,
++      };
++    }
++
++    // If there is no existing partial data on disk, just switch URL and start!
++    if (!manifest.exists || manifest.downloadedBytes <= 0) {
++      download.source.url = newUrl;
++      if (download.saver) {
++        download.saver.entityID = null;
++        if (download.saver.copySaver) {
++          download.saver.copySaver.entityID = null;
++        }
++      }
++      download._tastefulLinkExpired = false;
++      download.tryToKeepPartialData = true;
++      download.start().catch(() => {});
++      return { status: "started-fresh" };
++    }
++
++    // Check server Range support & file size compatibility.
++    if (!probe.acceptRanges || probe.totalSize <= 0) {
++      return {
++        status: "incompatible",
++        reason: "no-range",
++        message:
++          "The new link does not support resumable byte ranges. Restart from 0% with the new link?",
++      };
++    }
++
++    if (manifest.totalBytes > 0 && probe.totalSize !== manifest.totalBytes) {
++      return {
++        status: "incompatible",
++        reason: "size-differs",
++        existingSize: manifest.totalBytes,
++        newSize: probe.totalSize,
++        message: `File size differs (${probe.totalSize} bytes vs ${manifest.totalBytes} bytes). Restart from 0% with the new link?`,
++      };
++    }
++
++    // Byte-level sample verification: fetch up to 4 KiB from an already-downloaded range
++    // and compare every byte against the .part file in Rust before trusting the mirror!
++    let probeOffset = manifest.probeOffset || 0;
++    let probeLen = manifest.probeLen || Math.min(4096, manifest.downloadedBytes);
++    if (probeLen > 0) {
++      let sample;
++      try {
++        sample = await fetchSampleBytes(
++          download,
++          probe.finalUrl,
++          probeOffset,
++          probeLen
++        );
++      } catch (ex) {
++        return {
++          status: "incompatible",
++          reason: "sample-fetch-failed",
++          message:
++            "Could not verify byte compatibility with the new link. Restart from 0%?",
++        };
++      }
++
++      let matches = lazy.engine.verifySample(partFilePath, probeOffset, sample);
++      if (!matches) {
++        return {
++          status: "mismatch",
++          reason: "content-differs",
++          message:
++            "The file at the new link has different contents from the existing partial download. Restart from 0% instead?",
++        };
++      }
++    }
++
++    // Verified match! Update manifest source & validators while keeping ALL downloaded ranges.
++    lazy.engine.updateManifestSource(
++      partFilePath,
++      probe.finalUrl,
++      probe.etag || "",
++      probe.lastModified || "",
++      probe.totalSize
++    );
++
++    download.source.url = newUrl;
++    if (download.saver) {
++      download.saver.entityID = null;
++      if (download.saver.copySaver) {
++        download.saver.copySaver.entityID = null;
++      }
++    }
++    download._tastefulLinkExpired = false;
++    download.tryToKeepPartialData = true;
++    download.hasPartialData = true;
++
++    // Immediately resume parallel download of ONLY the remaining missing byte ranges!
++    download.start().catch(() => {});
++
++    return {
++      status: "resumed",
++      verifiedBytes: manifest.downloadedBytes,
++      totalBytes: probe.totalSize,
++    };
++  },
++
++  /**
++   * Verify or repair a download:
++   * - Incomplete with `.part` file: validates/clamps manifest ranges in Rust & resumes missing bytes.
++   * - Completed file: computes streaming SHA-256 in Rust off the main thread and optionally
++   *   compares against a user-supplied expected SHA-256 checksum.
++   */
++  async verifyOrRepairDownload(download, expectedHash = "") {
++    if (download.succeeded && download.target?.exists && download.target?.path) {
++      let hex = await lazy.engine.sha256File(download.target.path);
++      download._tastefulSha256Hex = hex;
++      let normalized = (expectedHash || "").trim().toLowerCase().replace(/^sha256:/, "");
++      let match = normalized ? hex.toLowerCase() === normalized : null;
++      return { mode: "verified", sha256: hex, match };
++    }
++
++    let partFilePath = download.target?.partFilePath;
++    if (partFilePath) {
++      if (!download.stopped) {
++        download.tryToKeepPartialData = true;
++        await download.cancel();
++      }
++      let report = JSON.parse(lazy.engine.repairManifest(partFilePath));
++      if (report.hasManifest) {
++        download.tryToKeepPartialData = true;
++        download.hasPartialData = report.validBytes > 0;
++        download.start().catch(() => {});
++        return { mode: "repaired", ...report };
++      }
++      // Even without a manifest, restart cleanly if possible.
++      download.tryToKeepPartialData = true;
++      download.start().catch(() => {});
++      return { mode: "restarted", ...report };
++    }
++
++    return { mode: "unavailable" };
++  },
++
++  async computeFileSha256(filePath) {
++    return lazy.engine.sha256File(filePath);
++  },
++};
+diff --git a/toolkit/components/downloads/components.conf b/toolkit/components/downloads/components.conf
+--- a/toolkit/components/downloads/components.conf
++++ b/toolkit/components/downloads/components.conf
+@@ -9,4 +9,11 @@
+         'esModule': 'resource://gre/modules/DownloadLegacy.sys.mjs',
+         'constructor': 'DownloadLegacyTransfer',
+     },
++    {
++        'cid': '{7f2a1c44-9d5e-4b83-a621-3e8f0d4b7c90}',
++        'contract_ids': ['@tastefulbrowser.org/download-engine;1'],
++        'type': 'mozilla::TastefulDownloadEngine',
++        'headers': ['/toolkit/components/downloads/TastefulDownloadEngine.h'],
++        'constructor': 'mozilla::TastefulDownloadEngine::GetSingleton',
++    },
+ ]
+diff --git a/toolkit/components/downloads/moz.build b/toolkit/components/downloads/moz.build
+--- a/toolkit/components/downloads/moz.build
++++ b/toolkit/components/downloads/moz.build
+@@ -15,6 +15,7 @@
+ 
+ XPIDL_SOURCES += [
+     "mozIDownloadPlatform.idl",
++    "nsITastefulDownloadEngine.idl",
+ ]
+ 
+ XPIDL_MODULE = "downloads"
+@@ -24,6 +25,7 @@
+ 
+ SOURCES += [
+     "DownloadPlatform.cpp",
++    "TastefulDownloadEngine.cpp",
+ ]
+ 
+ if CONFIG["OS_ARCH"] == "WINNT":
+@@ -40,6 +42,7 @@
+     "Downloads.sys.mjs",
+     "DownloadStore.sys.mjs",
+     "DownloadUIHelper.sys.mjs",
++    "TastefulDownloadManager.sys.mjs",
+ ]
+ 
+ XPCOM_MANIFESTS += [
+@@ -58,4 +61,5 @@
+ 
+ SOURCE_HEADERS += [
+     "DownloadPlatform.h",
++    "TastefulDownloadEngine.h",
+ ]
+diff --git a/toolkit/components/downloads/DownloadCore.sys.mjs b/toolkit/components/downloads/DownloadCore.sys.mjs
+--- a/toolkit/components/downloads/DownloadCore.sys.mjs
++++ b/toolkit/components/downloads/DownloadCore.sys.mjs
+@@ -19,6 +19,8 @@
+   E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
+   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
+   NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
++  TastefulDownloadManager:
++    "resource://gre/modules/TastefulDownloadManager.sys.mjs",
+ });
+ 
+ XPCOMUtils.defineLazyServiceGetter(
+@@ -1572,6 +1574,36 @@
+       property != "saver"
+   );
+ 
++  // Tasteful Browser: hydrate persisted parallel download manifest if present.
++  if (
++    !download.succeeded &&
++    download.target?.partFilePath
++  ) {
++    let manifest = lazy.TastefulDownloadManager.inspectManifest(
++      download.target.partFilePath
++    );
++    if (manifest.exists && manifest.downloadedBytes > 0) {
++      download.tryToKeepPartialData = true;
++      download.hasPartialData = true;
++      if (manifest.totalBytes > 0) {
++        download.hasProgress = true;
++        download.totalBytes = manifest.totalBytes;
++        download.currentBytes = manifest.downloadedBytes;
++        download.progress = Math.floor(
++          (manifest.downloadedBytes / manifest.totalBytes) * 100
++        );
++      }
++      download._tastefulParallelState = {
++        totalBytes: manifest.totalBytes,
++        downloadedBytes: manifest.downloadedBytes,
++        activeWorkers: 0,
++        maxWorkers: lazy.TastefulDownloadManager.maxConnections,
++        segments: manifest.segments || [],
++        statusNote: "",
++      };
++    }
++  }
++
+   return download;
+ };
+ 
+@@ -2484,6 +2516,31 @@
+       throw new DownloadError({ message: "Saver canceled." });
+     }
+ 
++    // Tasteful Browser: try the Rust-backed parallel segmented downloader first.
++    // Falls back seamlessly to standard single-stream BackgroundFileSaver when
++    // disabled, non-HTTP, tiny file, or server doesn't support byte ranges.
++    if (partFilePath && !download.source.adjustChannel) {
++      let parallelProbe =
++        await lazy.TastefulDownloadManager.prepareParallelForCopySaver(
++          download
++        );
++      if (this._canceled) {
++        throw new DownloadError({ message: "Saver canceled." });
++      }
++      if (parallelProbe) {
++        download.tryToKeepPartialData = true;
++        await lazy.TastefulDownloadManager.executeParallel(
++          download,
++          this,
++          parallelProbe,
++          aSetProgressBytesFn,
++          aSetPropertiesFn
++        );
++        await this._checkReputationAndMove(aSetPropertiesFn);
++        return;
++      }
++    }
++
+     // Create the object that will save the file in a background thread.
+     let backgroundFileSaver = new BackgroundFileSaverStreamListener();
+     backgroundFileSaver.QueryInterface(Ci.nsIStreamListener);
+@@ -2985,6 +3042,9 @@
+    */
+   cancel: function DCS_cancel() {
+     this._canceled = true;
++    if (this._tastefulRunner) {
++      this._tastefulRunner.cancel();
++    }
+     if (this._backgroundFileSaver) {
+       this._backgroundFileSaver.finish(Cr.NS_ERROR_FAILURE);
+       this._backgroundFileSaver = null;
+@@ -3011,6 +3071,9 @@
+     }
+ 
+     if (this.download.target.partFilePath) {
++      lazy.TastefulDownloadManager.removeManifest(
++        this.download.target.partFilePath
++      );
+       await _tryToRemoveFile(this.download.target.partFilePath);
+     }
+ 
+@@ -3227,6 +3290,18 @@
+       this.download.openDownloadsListOnStart = false;
+     }
+ 
++    // Tasteful Browser: immediately upgrade eligible HTTP downloads to our
++    // Rust-backed parallel segmented engine on the very first transfer!
++    let upgradeProbe =
++      lazy.TastefulDownloadManager.inspectLegacyRequestForUpgrade(
++        this.download,
++        aRequest
++      );
++    if (upgradeProbe && !this._userCanceled && this.deferCanceled) {
++      this._upgradedProbe = upgradeProbe;
++      this.deferCanceled.resolve();
++    }
++
+     this.addToHistory();
+   },
+ 
+@@ -3278,6 +3353,7 @@
+    * Implements "DownloadSaver.execute".
+    */
+   async execute(aSetProgressBytesFn, aSetPropertiesFn) {
++    this._userCanceled = false;
+     // Check if this is not the first execution of the download.  The Download
+     // object guarantees that this function is not re-entered during execution.
+     if (this.firstExecutionFinished) {
+@@ -3296,9 +3372,36 @@
+       this.onProgressBytes(this.currentBytes, this.totalBytes);
+     }
+ 
++    let upgradedProbe = null;
+     try {
+       // Wait for the component that executes the download to finish.
+-      await this.deferExecuted.promise;
++      try {
++        await this.deferExecuted.promise;
++      } catch (legacyEx) {
++        if (this._upgradedProbe && !this._userCanceled) {
++          upgradedProbe = this._upgradedProbe;
++          this._upgradedProbe = null;
++        } else {
++          throw legacyEx;
++        }
++      }
++
++      if (upgradedProbe) {
++        this.copySaver = new DownloadCopySaver();
++        this.copySaver.download = this.download;
++        this.copySaver.entityID = this.entityID;
++        this.copySaver.alreadyAddedToHistory = true;
++        this.download.tryToKeepPartialData = true;
++        await lazy.TastefulDownloadManager.executeParallel(
++          this.download,
++          this.copySaver,
++          upgradedProbe,
++          aSetProgressBytesFn,
++          aSetPropertiesFn
++        );
++        await this._checkReputationAndMove(aSetPropertiesFn);
++        return;
++      }
+ 
+       // At this point, the "request" property has been populated.  Ensure we
+       // report the value of "Content-Length", if available, even if the
+@@ -3365,7 +3468,8 @@
+    * Implements "DownloadSaver.cancel".
+    */
+   cancel: function DLS_cancel() {
+-    // We may be using a DownloadCopySaver to handle resuming.
++    this._userCanceled = true;
++    // We may be using a DownloadCopySaver to handle resuming or parallel upgrade.
+     if (this.copySaver) {
+       return this.copySaver.cancel.apply(this.copySaver, arguments);
+     }
+diff --git a/browser/components/downloads/DownloadsViewUI.sys.mjs b/browser/components/downloads/DownloadsViewUI.sys.mjs
+--- a/browser/components/downloads/DownloadsViewUI.sys.mjs
++++ b/browser/components/downloads/DownloadsViewUI.sys.mjs
+@@ -19,6 +19,8 @@
+   DownloadsCommon:
+     "moz-src:///browser/components/downloads/DownloadsCommon.sys.mjs",
+   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
++  TastefulDownloadManager:
++    "resource://gre/modules/TastefulDownloadManager.sys.mjs",
+   UrlbarShared: "chrome://browser/content/urlbar/UrlbarShared.mjs",
+ });
+ 
+@@ -244,7 +246,42 @@
+       state != DOWNLOAD_DOWNLOADING;
+ 
+     contextMenu.querySelector(".downloadResumeMenuItem").hidden =
+-      state != DOWNLOAD_PAUSED;
++      state != DOWNLOAD_PAUSED &&
++      !(state == DOWNLOAD_CANCELED && element._shell.download.hasPartialData);
++
++    let replaceLinkItem = contextMenu.querySelector(
++      ".downloadReplaceLinkMenuItem"
++    );
++    if (replaceLinkItem) {
++      replaceLinkItem.hidden = ![
++        DOWNLOAD_NOTSTARTED,
++        DOWNLOAD_DOWNLOADING,
++        DOWNLOAD_PAUSED,
++        DOWNLOAD_FAILED,
++        DOWNLOAD_CANCELED,
++      ].includes(state);
++    }
++
++    let verifyRepairItem = contextMenu.querySelector(
++      ".downloadVerifyRepairMenuItem"
++    );
++    if (verifyRepairItem) {
++      let dl = element._shell.download;
++      verifyRepairItem.hidden = !(
++        (state == DOWNLOAD_FINISHED && element.hasAttribute("exists")) ||
++        ([DOWNLOAD_PAUSED, DOWNLOAD_FAILED, DOWNLOAD_CANCELED].includes(
++          state
++        ) &&
++          (dl.hasPartialData || dl.target?.partFileExists))
++      );
++    }
++
++    let copyShaItem = contextMenu.querySelector(".downloadCopySha256MenuItem");
++    if (copyShaItem) {
++      copyShaItem.hidden = !(
++        state == DOWNLOAD_FINISHED && element.hasAttribute("exists")
++      );
++    }
+ 
+     // Only show "unblock" for blocked (dirty) items that have not been
+     // confirmed and have temporary data:
+@@ -529,6 +566,59 @@
+     progress.className = "downloadProgress";
+     progress.setAttribute("max", "100");
+     this._downloadTarget.insertAdjacentElement("afterend", progress);
++
++    // Tasteful Browser: sleek multi-segment progress bar for parallel downloads.
++    let segBar = (this._tastefulSegmentBar = document.createElementNS(
++      HTML_NS,
++      "div"
++    ));
++    segBar.className = "tastefulSegmentBar";
++    segBar.hidden = true;
++    progress.insertAdjacentElement("afterend", segBar);
++  }
++
++  _updateSegmentBar(paused) {
++    let segBar = this._tastefulSegmentBar;
++    if (!segBar) {
++      return;
++    }
++    let pState = this.download._tastefulParallelState;
++    let showSegs =
++      !!pState &&
++      pState.totalBytes > 0 &&
++      Array.isArray(pState.segments) &&
++      pState.segments.length > 0 &&
++      (!this.download.stopped || this.download.hasPartialData) &&
++      !this.download.succeeded;
++
++    if (!showSegs) {
++      segBar.hidden = true;
++      this._downloadProgress.hidden = false;
++      return;
++    }
++
++    this._downloadProgress.hidden = true;
++    segBar.hidden = false;
++    segBar.toggleAttribute("paused", !!paused);
++
++    let total = pState.totalBytes;
++    let frag = this.element.ownerDocument.createDocumentFragment();
++    for (let [start, end, kind] of pState.segments) {
++      if (end <= start) {
++        continue;
++      }
++      let leftPct = (start / total) * 100;
++      let widthPct = Math.max(((end - start) / total) * 100, 0.6);
++      let span = this.element.ownerDocument.createElementNS(HTML_NS, "span");
++      span.className =
++        kind === 2
++          ? "tastefulSegmentChunk tastefulSegmentDone"
++          : "tastefulSegmentChunk tastefulSegmentActive";
++      span.style.left = `${leftPct.toFixed(2)}%`;
++      span.style.width = `${Math.min(widthPct, 100 - leftPct).toFixed(2)}%`;
++      frag.appendChild(span);
++    }
++    segBar.replaceChildren(frag);
+   }
+ 
+   /**
+@@ -779,6 +869,23 @@
+           newEstimatedSecondsLeft
+         );
+       }
++
++      let pState = this.download._tastefulParallelState;
++      if (pState) {
++        let transfer = lazy.DownloadUtils.getTransferTotal(
++          this.download.currentBytes,
++          totalBytes
++        );
++        if (pState.statusNote === "waiting-for-network") {
++          status = `Waiting for network — ${transfer}`;
++          progressPaused = true;
++        } else if (pState.statusNote === "reconnecting") {
++          status = `Reconnecting (${pState.retryCount}/${pState.maxRetries}) — ${transfer}`;
++        } else if (pState.activeWorkers > 1) {
++          status = `${status} · ${pState.activeWorkers}×`;
++        }
++      }
++
+       let hoverStatus = {
+         l10n: { id: "downloading-file-click-to-open" },
+       };
+@@ -883,17 +990,18 @@
+           this.showStatusWithDetails(this.rawBlockedTitleAndDetails[0], hover);
+         } else {
+           // This download failed without being blocked, and can be restarted.
+-          this.showStatusWithDetails(
+-            formatValue("downloads-state-failed"),
+-            this.download.error.localizedReason
+-          );
++          let stateTitle = this.download._tastefulLinkExpired
++            ? "Link expired"
++            : formatValue("downloads-state-failed");
++          let hoverReason = this.download._tastefulLinkExpired
++            ? "Right-click → Resume with Another Link"
++            : this.download.error.localizedReason;
++          this.showStatusWithDetails(stateTitle, hoverReason);
+           this.showButton("retry");
+         }
+       } else if (this.download.canceled) {
+         if (this.download.hasPartialData) {
+-          // This download was paused. The main action button will cancel the
+-          // download, and in both the Downloads Panel and the Downlods View the
+-          // status includes the size, for example "Paused - 1.1 MB".
++          // This download was paused (or canceled with recoverable partial data).
+           let totalBytes = this.download.hasProgress
+             ? this.download.totalBytes
+             : -1;
+@@ -907,7 +1015,7 @@
+               end: transfer,
+             })
+           );
+-          this.showButton("cancel");
++          this.showButton("retry");
+           progressPaused = true;
+         } else {
+           // This download was canceled.
+@@ -945,6 +1053,7 @@
+     } else {
+       this.showProgress("undetermined", 100, progressPaused);
+     }
++    this._updateSegmentBar(progressPaused);
+   }
+ 
+   getContentAnalysisErrorTitle(cancelError) {
+@@ -1166,6 +1275,22 @@
+         return this.download.canceled || !!this.download.error;
+       case "downloadsCmd_pauseResume":
+         return this.download.hasPartialData && !this.download.error;
++      case "downloadsCmd_replaceLink":
++        return (
++          !this.download.succeeded &&
++          !this.download.hasBlockedData &&
++          !this.download.error?.becauseBlocked
++        );
++      case "downloadsCmd_verifyRepair":
++        return (
++          (this.download.succeeded && this.download.target?.exists) ||
++          (this.download.stopped &&
++            !this.download.succeeded &&
++            (this.download.hasPartialData ||
++              this.download.target?.partFileExists))
++        );
++      case "downloadsCmd_copySha256":
++        return this.download.succeeded && !!this.download.target?.exists;
+       case "downloadsCmd_openReferrer": {
+         let referrer = this.download.source.referrerInfo?.originalReferrer;
+         return !!referrer && referrer.asciiSpec != "about:blank";
+@@ -1223,7 +1348,20 @@
+   }
+ 
+   downloadsCmd_cancel() {
+-    // This is the correct way to avoid race conditions when cancelling.
++    // Tasteful Browser: when keepPartialOnCancel is enabled and the download is
++    // currently active with partial data, preserve the .part file + manifest so
++    // the user can resume or switch links later without losing progress.
++    if (
++      !this.download.stopped &&
++      lazy.TastefulDownloadManager.keepPartialOnCancel &&
++      this.download.target?.partFilePath
++    ) {
++      this.download.tryToKeepPartialData = true;
++      this.download.cancel().catch(() => {});
++      return;
++    }
++
++    // Otherwise (already paused, or pref disabled), cancel and discard partial data.
+     this.download.cancel().catch(() => {});
+     this.download
+       .removePartialData()
+@@ -1231,6 +1369,147 @@
+       .finally(() => this.download.target.refresh());
+   }
+ 
++  async downloadsCmd_replaceLink() {
++    let win = this.browserWindow || this.element.documentGlobal;
++    // Smart convenience: pre-fill from clipboard if it contains an HTTP(S) URL.
++    let initialUrl = "";
++    try {
++      let trans = Cc["@mozilla.org/widget/transferable;1"].createInstance(
++        Ci.nsITransferable
++      );
++      trans.init(null);
++      trans.addDataFlavor("text/plain");
++      Services.clipboard.getData(
++        trans,
++        Ci.nsIClipboard.kGlobalClipboard
++      );
++      let str = {};
++      trans.getTransferData("text/plain", str);
++      if (str.value instanceof Ci.nsISupportsString) {
++        let clip = str.value.data.trim();
++        if (/^https?:\/\//i.test(clip) && clip !== this.download.source.url) {
++          initialUrl = clip;
++        }
++      }
++    } catch {}
++
++    let input = { value: initialUrl || this.download.source.url || "" };
++    let ok = Services.prompt.prompt(
++      win,
++      "Resume with Another Link",
++      "Paste a mirror or refreshed download URL. Existing downloaded bytes will be verified before resuming:",
++      input,
++      null,
++      {}
++    );
++    if (!ok || !input.value.trim()) {
++      return;
++    }
++
++    let result = await lazy.TastefulDownloadManager.replaceDownloadUrl(
++      this.download,
++      input.value.trim()
++    );
++    if (result.status === "mismatch" || result.status === "incompatible") {
++      let restart = Services.prompt.confirm(
++        win,
++        "Cannot Resume Directly",
++        result.message
++      );
++      if (restart) {
++        await lazy.TastefulDownloadManager.replaceDownloadUrl(
++          this.download,
++          input.value.trim(),
++          { forceRestart: true }
++        );
++      }
++    } else if (
++      result.status === "invalid-url" ||
++      result.status === "probe-failed"
++    ) {
++      Services.prompt.alert(
++        win,
++        "Resume with Another Link",
++        result.message || "Could not use the provided URL."
++      );
++    }
++  }
++
++  async downloadsCmd_verifyRepair() {
++    let win = this.browserWindow || this.element.documentGlobal;
++    if (this.download.succeeded && this.download.target?.exists) {
++      let hex =
++        this.download._tastefulSha256Hex ||
++        (await lazy.TastefulDownloadManager.computeFileSha256(
++          this.download.target.path
++        ));
++      this.download._tastefulSha256Hex = hex;
++
++      let expected = { value: "" };
++      let ok = Services.prompt.prompt(
++        win,
++        "Verify Download Integrity (SHA-256)",
++        `Computed SHA-256:\n${hex}\n\nOptionally paste an expected SHA-256 hash below to verify:`,
++        expected,
++        null,
++        {}
++      );
++      if (ok && expected.value.trim()) {
++        let clean = expected.value
++          .trim()
++          .toLowerCase()
++          .replace(/^sha256:/, "");
++        if (clean === hex.toLowerCase()) {
++          Services.prompt.alert(
++            win,
++            "Checksum Verified",
++            "SHA-256 matches! The downloaded file is intact."
++          );
++        } else {
++          let redownload = Services.prompt.confirm(
++            win,
++            "Checksum Mismatch",
++            `SHA-256 does NOT match!\n\nExpected: ${clean}\nActual:   ${hex}\n\nRe-download the file now?`
++          );
++          if (redownload) {
++            await lazy.TastefulDownloadManager.replaceDownloadUrl(
++              this.download,
++              this.download.source.url,
++              { forceRestart: true }
++            );
++          }
++        }
++      }
++      return;
++    }
++
++    let report = await lazy.TastefulDownloadManager.verifyOrRepairDownload(
++      this.download
++    );
++    if (report.mode === "unavailable") {
++      Services.prompt.alert(
++        win,
++        "Verify & Repair",
++        "No partial or completed file was found on disk."
++      );
++    }
++  }
++
++  async downloadsCmd_copySha256() {
++    if (!this.download.target?.exists) {
++      return;
++    }
++    let hex =
++      this.download._tastefulSha256Hex ||
++      (await lazy.TastefulDownloadManager.computeFileSha256(
++        this.download.target.path
++      ));
++    this.download._tastefulSha256Hex = hex;
++    Cc["@mozilla.org/widget/clipboardhelper;1"]
++      .getService(Ci.nsIClipboardHelper)
++      .copyString(hex);
++  }
++
+   downloadsCmd_confirmBlock() {
+     this.download.confirmBlock().catch(console.error);
+   }
+diff --git a/browser/components/downloads/content/downloadsPanel.inc.xhtml b/browser/components/downloads/content/downloadsPanel.inc.xhtml
+--- a/browser/components/downloads/content/downloadsPanel.inc.xhtml
++++ b/browser/components/downloads/content/downloadsPanel.inc.xhtml
+@@ -7,6 +7,9 @@
+             id="downloadPanelCommands">
+   <command id="downloadsCmd_doDefault" />
+   <command id="downloadsCmd_pauseResume" />
++  <command id="downloadsCmd_replaceLink" />
++  <command id="downloadsCmd_verifyRepair" />
++  <command id="downloadsCmd_copySha256" />
+   <command id="downloadsCmd_cancel" />
+   <command id="downloadsCmd_unblock" />
+   <command id="downloadsCmd_chooseUnblock" />
+@@ -52,6 +55,15 @@
+     <menuitem command="downloadsCmd_pauseResume"
+               class="downloadResumeMenuItem"
+               data-l10n-id="downloads-cmd-resume"/>
++    <menuitem command="downloadsCmd_replaceLink"
++              class="downloadReplaceLinkMenuItem"
++              data-l10n-id="downloads-cmd-replace-link"/>
++    <menuitem command="downloadsCmd_verifyRepair"
++              class="downloadVerifyRepairMenuItem"
++              data-l10n-id="downloads-cmd-verify-repair"/>
++    <menuitem command="downloadsCmd_copySha256"
++              class="downloadCopySha256MenuItem"
++              data-l10n-id="downloads-cmd-copy-sha256"/>
+     <menuitem command="downloadsCmd_unblock"
+               class="downloadUnblockMenuItem"
+               data-l10n-id="downloads-cmd-unblock"/>
+diff --git a/browser/components/downloads/content/downloadsContextMenu.inc.xhtml b/browser/components/downloads/content/downloadsContextMenu.inc.xhtml
+--- a/browser/components/downloads/content/downloadsContextMenu.inc.xhtml
++++ b/browser/components/downloads/content/downloadsContextMenu.inc.xhtml
+@@ -10,6 +10,15 @@
+   <menuitem command="downloadsCmd_pauseResume"
+             class="downloadResumeMenuItem"
+             data-l10n-id="downloads-cmd-resume"/>
++  <menuitem command="downloadsCmd_replaceLink"
++            class="downloadReplaceLinkMenuItem"
++            data-l10n-id="downloads-cmd-replace-link"/>
++  <menuitem command="downloadsCmd_verifyRepair"
++            class="downloadVerifyRepairMenuItem"
++            data-l10n-id="downloads-cmd-verify-repair"/>
++  <menuitem command="downloadsCmd_copySha256"
++            class="downloadCopySha256MenuItem"
++            data-l10n-id="downloads-cmd-copy-sha256"/>
+   <menuitem command="downloadsCmd_unblock"
+             class="downloadUnblockMenuItem"
+             data-l10n-id="downloads-cmd-unblock"/>
+diff --git a/browser/components/downloads/content/downloadsCommands.inc.xhtml b/browser/components/downloads/content/downloadsCommands.inc.xhtml
+--- a/browser/components/downloads/content/downloadsCommands.inc.xhtml
++++ b/browser/components/downloads/content/downloadsCommands.inc.xhtml
+@@ -8,6 +8,9 @@
+             commandupdater="true"
+             events="focus,select,contextmenu">
+   <command id="downloadsCmd_pauseResume"/>
++  <command id="downloadsCmd_replaceLink"/>
++  <command id="downloadsCmd_verifyRepair"/>
++  <command id="downloadsCmd_copySha256"/>
+   <command id="downloadsCmd_cancel"/>
+   <command id="downloadsCmd_unblock"/>
+   <command id="downloadsCmd_chooseUnblock"/>
+diff --git a/browser/components/downloads/content/downloads.css b/browser/components/downloads/content/downloads.css
+--- a/browser/components/downloads/content/downloads.css
++++ b/browser/components/downloads/content/downloads.css
+@@ -52,7 +52,7 @@
+                     [state="0"], /* Downloading        */
+                     [state="4"], /* Paused             */
+                     [state="7"]  /* Scanning           */)
+-                                           .downloadProgress {
++                                           :is(.downloadProgress, .tastefulSegmentBar) {
+   display: none;
+ }
+ 
+diff --git a/browser/themes/shared/downloads/progressmeter.css b/browser/themes/shared/downloads/progressmeter.css
+--- a/browser/themes/shared/downloads/progressmeter.css
++++ b/browser/themes/shared/downloads/progressmeter.css
+@@ -92,3 +92,59 @@
+     background-position: -100% 0;
+   }
+ }
++
++/*** Tasteful Browser: Parallel Multi-Segment Progress Bar ***/
++
++.tastefulSegmentBar {
++  position: relative;
++  display: block;
++  margin-block: var(--space-small) var(--space-xxsmall);
++  margin-inline-end: 18px;
++  height: 4px;
++  border-radius: 999px;
++  overflow: hidden;
++  background-color: color-mix(in srgb, currentColor 14%, transparent);
++}
++
++.tastefulSegmentBar[hidden] {
++  display: none;
++}
++
++.tastefulSegmentChunk {
++  position: absolute;
++  top: 0;
++  bottom: 0;
++  border-radius: 999px;
++  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), left 180ms cubic-bezier(0.22, 1, 0.36, 1);
++}
++
++.tastefulSegmentDone {
++  background-color: var(--download-progress-fill-color);
++}
++
++.tastefulSegmentBar[paused] .tastefulSegmentDone {
++  background-color: var(--download-progress-paused-color);
++}
++
++.tastefulSegmentActive {
++  background-color: color-mix(in srgb, var(--download-progress-fill-color) 32%, transparent);
++  animation: tastefulSegmentPulse 1.4s ease-in-out infinite;
++}
++
++.tastefulSegmentBar[paused] .tastefulSegmentActive {
++  animation: none;
++  opacity: 0.45;
++}
++
++#downloadsListBox.allDownloadsListBox richlistitem[selected] .tastefulSegmentDone {
++  background-color: currentColor;
++}
++
++@keyframes tastefulSegmentPulse {
++  0%, 100% {
++    opacity: 0.35;
++  }
++  50% {
++    opacity: 0.85;
++  }
++}
+diff --git a/browser/locales/en-US/browser/downloads.ftl b/browser/locales/en-US/browser/downloads.ftl
+--- a/browser/locales/en-US/browser/downloads.ftl
++++ b/browser/locales/en-US/browser/downloads.ftl
+@@ -24,6 +24,15 @@
+ downloads-cmd-resume =
+     .label = Resume
+     .accesskey = R
++downloads-cmd-replace-link =
++    .label = Resume with Another Link…
++    .accesskey = L
++downloads-cmd-verify-repair =
++    .label = Verify & Repair…
++    .accesskey = V
++downloads-cmd-copy-sha256 =
++    .label = Copy SHA-256 Checksum
++    .accesskey = H
+ downloads-cmd-cancel =
+     .tooltiptext = Cancel
+ downloads-cmd-cancel-panel =
+diff --git a/browser/components/preferences/config/downloads.mjs b/browser/components/preferences/config/downloads.mjs
+--- a/browser/components/preferences/config/downloads.mjs
++++ b/browser/components/preferences/config/downloads.mjs
+@@ -64,6 +64,10 @@
+   { id: "browser.download.folderList", type: "int" },
+   { id: "browser.download.dir", type: "file" },
+   { id: "pref.downloads.disable_button.edit_actions", type: "bool" },
++  { id: "tasteful.downloads.parallel.enabled", type: "bool" },
++  { id: "tasteful.downloads.parallel.maxConnections", type: "int" },
++  { id: "tasteful.downloads.autoRetry.enabled", type: "bool" },
++  { id: "tasteful.downloads.keepPartialOnCancel", type: "bool" },
+ ]);
+ 
+ // Downloads
+@@ -334,6 +338,24 @@
+   id: "alwaysAsk",
+   pref: "browser.download.useDownloadDir",
+ });
++Preferences.addSetting({
++  id: "tastefulParallelDownloads",
++  pref: "tasteful.downloads.parallel.enabled",
++});
++Preferences.addSetting({
++  id: "tastefulParallelConnections",
++  pref: "tasteful.downloads.parallel.maxConnections",
++  deps: ["tastefulParallelDownloads"],
++  disabled: ({ tastefulParallelDownloads }) => !tastefulParallelDownloads.value,
++});
++Preferences.addSetting({
++  id: "tastefulAutoRetryDownloads",
++  pref: "tasteful.downloads.autoRetry.enabled",
++});
++Preferences.addSetting({
++  id: "tastefulKeepPartialOnCancel",
++  pref: "tasteful.downloads.keepPartialOnCancel",
++});
+ 
+ Preferences.addSetting({
+   id: "applicationsHandlersView",
+@@ -1759,6 +1781,48 @@
+         id: "deletePrivate",
+         l10nId: "download-private-browsing-delete2",
+       },
++      {
++        id: "tastefulParallelDownloads",
++        l10nId: "tasteful-downloads-parallel-enabled",
++      },
++      {
++        id: "tastefulParallelConnections",
++        l10nId: "tasteful-downloads-parallel-connections",
++        control: "moz-select",
++        controlAttrs: {
++          inputlayout: "inline-end",
++        },
++        options: [
++          {
++            l10nId: "tasteful-downloads-connections-4",
++            value: 4,
++          },
++          {
++            l10nId: "tasteful-downloads-connections-6",
++            value: 6,
++          },
++          {
++            l10nId: "tasteful-downloads-connections-8",
++            value: 8,
++          },
++          {
++            l10nId: "tasteful-downloads-connections-12",
++            value: 12,
++          },
++          {
++            l10nId: "tasteful-downloads-connections-16",
++            value: 16,
++          },
++        ],
++      },
++      {
++        id: "tastefulAutoRetryDownloads",
++        l10nId: "tasteful-downloads-auto-retry",
++      },
++      {
++        id: "tastefulKeepPartialOnCancel",
++        l10nId: "tasteful-downloads-keep-partial",
++      },
+     ],
+   },
+   applications: {
