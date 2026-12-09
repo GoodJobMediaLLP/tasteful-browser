@@ -114,12 +114,13 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
      this.#portFilePath = portFilePath;
 --- a/browser/components/remotecontrol/moz.build
 +++ b/browser/components/remotecontrol/moz.build
-@@ -6,11 +6,9 @@
+@@ -6,11 +6,10 @@
  
  MOZ_SRC_FILES += [
      "RemoteControlBanner.sys.mjs",
 +    "RemoteControlPanel.sys.mjs",
      "RemoteControlServers.sys.mjs",
++    "RemoteControlTabManager.sys.mjs",
  ]
  
 -if CONFIG["NIGHTLY_BUILD"]:
@@ -129,13 +130,14 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
      BUG_COMPONENT = ("Remote Protocol", "Agent")
 --- a/browser/components/BrowserComponents.manifest
 +++ b/browser/components/BrowserComponents.manifest
-@@ -18,9 +18,7 @@
+@@ -18,9 +18,8 @@
  category browser-before-ui-startup resource://normandy/Normandy.sys.mjs Normandy.init
  #endif
  category browser-before-ui-startup moz-src:///browser/components/privatebrowsing/ResetPBMPanel.sys.mjs ResetPBMPanel.init
 -#ifdef NIGHTLY_BUILD
  category browser-before-ui-startup moz-src:///browser/components/remotecontrol/RemoteControlPanel.sys.mjs RemoteControlPanel.init
 -#endif
++category browser-before-ui-startup moz-src:///browser/components/remotecontrol/RemoteControlTabManager.sys.mjs RemoteControlTabManager.init
  category browser-before-ui-startup resource:///modules/AboutHomeStartupCache.sys.mjs AboutHomeStartupCache.init
  category browser-before-ui-startup moz-src:///browser/components/AccountsGlue.sys.mjs AccountsGlue.init
  category browser-before-ui-startup moz-src:///browser/modules/ObserverForwarder.sys.mjs ObserverForwarder.init
@@ -1205,7 +1207,7 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
     content/browser/preferences/config/moreFromMozilla.mjs               (config/moreFromMozilla.mjs)
 --- /dev/null
 +++ b/browser/components/preferences/config/aiControl.mjs
-@@ -0,0 +1,489 @@
+@@ -0,0 +1,472 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -1301,7 +1303,6 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
 +  });
 +}
 +
-+Preferences.addSetting({ id: "aiControlDescription" });
 +Preferences.addSetting({ id: "aiControlSessionBox" });
 +
 +Preferences.addSetting({
@@ -1489,17 +1490,7 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
 +
 +Preferences.addSetting({ id: "aiControlConnectGroup" });
 +
-+Preferences.addSetting({
-+  id: "aiControlConnectMcpItem",
-+  deps: ["aiControlMarionettePort"],
-+  setup: subscribeToServerState,
-+  getControlConfig(config) {
-+    return {
-+      ...config,
-+      l10nArgs: { command: lazy.RemoteControlServers.mcpCommand },
-+    };
-+  },
-+});
++Preferences.addSetting({ id: "aiControlConnectMcpItem" });
 +
 +Preferences.addSetting({
 +  id: "aiControlConnectBiDiItem",
@@ -1549,11 +1540,6 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
 +  aiControlOverview: {
 +    card: "always",
 +    items: [
-+      {
-+        id: "aiControlDescription",
-+        control: "span",
-+        l10nId: "ai-control-page-description",
-+      },
 +      {
 +        id: "aiControlStatusBar",
 +        control: "moz-message-bar",
@@ -1652,7 +1638,6 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
 +            id: "aiControlConnectMcpItem",
 +            control: "moz-box-item",
 +            l10nId: "ai-control-connect-mcp-item",
-+            l10nArgs: { command: "" },
 +            items: [
 +              {
 +                id: "aiControlCopyMcpButton",
@@ -1695,3 +1680,776 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
 +    ],
 +  },
 +});
+--- a/toolkit/content/widgets/moz-box-item/moz-box-item.css
++++ b/toolkit/content/widgets/moz-box-item/moz-box-item.css
+@@ -67,6 +67,7 @@
+ 
+ .box-content {
+   flex: 1 1 auto;
++  min-width: 0;
+ }
+ 
+ .handle {
+@@ -87,6 +88,7 @@
+ }
+ 
+ .actions {
++  flex-shrink: 0;
+   word-wrap: normal;
+ }
+ 
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -1154,4 +1154,8 @@
+   @media (max-width: 45em) {
+     grid-template-columns: 1fr;
+   }
+ }
++
++#aiControlConnectGroup moz-button {
++  white-space: nowrap;
++}
+--- a/remote/shared/TabManager.sys.mjs
++++ b/remote/shared/TabManager.sys.mjs
+@@ -150,6 +150,12 @@
+       await this.selectTab(tab);
+     }
+ 
++    try {
++      Services.obs.notifyObservers({ tab }, "remote-control-tab-created");
++    } catch (e) {
++      console.error("Failed to notify remote-control-tab-created:", e);
++    }
++
+     return tab;
+   }
+ 
+--- a/remote/shared/webdriver/Session.sys.mjs
++++ b/remote/shared/webdriver/Session.sys.mjs
+@@ -517,6 +517,53 @@
+     return this.userPromptHandler.getPromptHandler("file").handler !== "ignore";
+   };
+ 
++  #getActivityTabs(module, command, params) {
++    if (
++      !params ||
++      module === "session" ||
++      module === "browser" ||
++      module === "network" ||
++      module === "storage" ||
++      module === "permissions" ||
++      module === "webExtension" ||
++      (module === "browsingContext" &&
++        (command === "getTree" || command === "close")) ||
++      (module === "script" &&
++        (command === "addPreloadScript" ||
++          command === "removePreloadScript" ||
++          command === "getRealms"))
++    ) {
++      return [];
++    }
++
++    const contextIds = new Set();
++    if (typeof params.context === "string") {
++      contextIds.add(params.context);
++    }
++    if (typeof params.target?.context === "string") {
++      contextIds.add(params.target.context);
++    }
++    if (Array.isArray(params.contexts)) {
++      for (const id of params.contexts) {
++        if (typeof id === "string") {
++          contextIds.add(id);
++        }
++      }
++    }
++
++    const tabs = new Set();
++    for (const contextId of contextIds) {
++      try {
++        const bc = lazy.NavigableManager.getBrowsingContextById(contextId);
++        const tab = lazy.TabManager.getTabForBrowsingContext(bc);
++        if (tab) {
++          tabs.add(tab);
++        }
++      } catch {}
++    }
++    return [...tabs];
++  }
++
+   async execute(module, command, params) {
+     // XXX: At the moment, commands do not describe consistently their destination,
+     // so we will need a translation step based on a specific command and its params
+@@ -532,12 +579,63 @@
+       throw new lazy.error.UnknownCommandError(`${module}.${command}`);
+     }
+ 
+-    return this.messageHandler.handleCommand({
+-      moduleName: module,
+-      commandName: command,
+-      params,
+-      destination,
+-    });
++    const activityTabs = this.#getActivityTabs(module, command, params);
++    const commandLabel = `${module}.${command}`;
++    for (const tab of activityTabs) {
++      try {
++        Services.obs.notifyObservers(
++          { tab },
++          "remote-control-tab-activity-start",
++          commandLabel
++        );
++      } catch (e) {
++        console.error("Failed to notify remote-control-tab-activity-start:", e);
++      }
++    }
++
++    try {
++      const result = await this.messageHandler.handleCommand({
++        moduleName: module,
++        commandName: command,
++        params,
++        destination,
++      });
++
++      if (
++        module === "browsingContext" &&
++        command === "create" &&
++        typeof result?.context === "string"
++      ) {
++        try {
++          const bc = lazy.NavigableManager.getBrowsingContextById(
++            result.context
++          );
++          const createdTab = lazy.TabManager.getTabForBrowsingContext(bc);
++          if (createdTab) {
++            Services.obs.notifyObservers(
++              { tab: createdTab },
++              "remote-control-tab-created"
++            );
++          }
++        } catch (e) {
++          console.error("Failed to notify remote-control-tab-created:", e);
++        }
++      }
++
++      return result;
++    } finally {
++      for (const tab of activityTabs) {
++        try {
++          Services.obs.notifyObservers(
++            { tab },
++            "remote-control-tab-activity-end",
++            commandLabel
++          );
++        } catch (e) {
++          console.error("Failed to notify remote-control-tab-activity-end:", e);
++        }
++      }
++    }
+   }
+ 
+   /**
+--- a/remote/marionette/server.sys.mjs
++++ b/remote/marionette/server.sys.mjs
+@@ -32,6 +32,34 @@
+ 
+ const PROTOCOL_VERSION = 3;
+ 
++const PASSIVE_COMMANDS = new Set([
++  "Addon:Install",
++  "Addon:Uninstall",
++  "L10n:LocalizeEntity",
++  "L10n:LocalizeProperty",
++  "Marionette:AcceptConnections",
++  "Marionette:GetContext",
++  "Marionette:Quit",
++  "Marionette:SetContext",
++  "WebDriver:CloseChromeWindow",
++  "WebDriver:CloseWindow",
++  "WebDriver:DeleteSession",
++  "WebDriver:FullscreenWindow",
++  "WebDriver:GetChromeWindowHandle",
++  "WebDriver:GetChromeWindowHandles",
++  "WebDriver:GetCurrentWindowHandle",
++  "WebDriver:GetTimeouts",
++  "WebDriver:GetWindowHandles",
++  "WebDriver:GetWindowRect",
++  "WebDriver:MaximizeWindow",
++  "WebDriver:MinimizeWindow",
++  "WebDriver:NewSession",
++  "WebDriver:NewWindow",
++  "WebDriver:SetTimeouts",
++  "WebDriver:SetWindowRect",
++  "WebDriver:SwitchToWindow",
++]);
++
+ /**
+  * Bootstraps Marionette and handles incoming client connections.
+  *
+@@ -318,6 +346,22 @@
+     }
+ 
+     const handler = this.driver.getCommandHandler(cmd.name);
++    const activityTab =
++      this.driver.context === "content" && !PASSIVE_COMMANDS.has(cmd.name)
++        ? this.driver.curBrowser?.tab ?? null
++        : null;
++
++    if (activityTab) {
++      try {
++        Services.obs.notifyObservers(
++          { tab: activityTab },
++          "remote-control-tab-activity-start",
++          cmd.name
++        );
++      } catch (e) {
++        console.error("Failed to notify remote-control-tab-activity-start:", e);
++      }
++    }
+ 
+     try {
+       const rv = await handler.bind(this.driver)(cmd);
+@@ -360,6 +404,18 @@
+       errorMessage = ` - Error: ${e.message}`;
+       throw e;
+     } finally {
++      if (activityTab) {
++        try {
++          Services.obs.notifyObservers(
++            { tab: activityTab },
++            "remote-control-tab-activity-end",
++            cmd.name
++          );
++        } catch (e) {
++          console.error("Failed to notify remote-control-tab-activity-end:", e);
++        }
++      }
++
+       if (Services.profiler.IsActive()) {
+         ChromeUtils.addProfilerMarker(
+           "Marionette: Command",
+--- a/remote/marionette/browser.sys.mjs
++++ b/remote/marionette/browser.sys.mjs
+@@ -239,6 +239,12 @@
+       if (!focus) {
+         await lazy.TabManager.selectTab(this.tab);
+       }
++
++      try {
++        Services.obs.notifyObservers({ tab }, "remote-control-tab-created");
++      } catch (e) {
++        console.error("Failed to notify remote-control-tab-created:", e);
++      }
+     } else {
+       throw new lazy.error.UnsupportedOperationError(
+         `openTab() not supported for ${lazy.AppInfo.name}`
+--- /dev/null
++++ b/browser/components/remotecontrol/RemoteControlTabManager.sys.mjs
+@@ -0,0 +1,352 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++const lazy = {};
++
++ChromeUtils.defineESModuleGetters(lazy, {
++  EveryWindow: "resource:///modules/EveryWindow.sys.mjs",
++  RemoteControlServers:
++    "moz-src:///browser/components/remotecontrol/RemoteControlServers.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const TOPIC_TAB_CREATED = "remote-control-tab-created";
++const TOPIC_TAB_ACTIVITY_START = "remote-control-tab-activity-start";
++const TOPIC_TAB_ACTIVITY_END = "remote-control-tab-activity-end";
++
++const WORKING_HOLD_MS = 1400;
++const AI_GROUP_LABEL = "AI";
++const AI_GROUP_COLOR = "blue";
++const WINDOW_CALLBACK_ID = "remote-control-tab-manager";
++
++/**
++ * Tracks tabs created or controlled by external AI agents, groups them into a
++ * dedicated "AI" tab group per window, and exposes connected / active-work
++ * attributes on tabs, tab groups, and browser windows.
++ */
++class RemoteControlTabManagerClass {
++  #initialized = false;
++  #trackedTabs = new Set();
++  #tabStates = new WeakMap();
++  #windowHandlers = new WeakMap();
++
++  init() {
++    if (this.#initialized) {
++      return;
++    }
++    this.#initialized = true;
++
++    Services.obs.addObserver(this, TOPIC_TAB_CREATED);
++    Services.obs.addObserver(this, TOPIC_TAB_ACTIVITY_START);
++    Services.obs.addObserver(this, TOPIC_TAB_ACTIVITY_END);
++
++    lazy.RemoteControlServers.addListener(this.#onServersChanged);
++
++    lazy.EveryWindow.registerCallback(
++      WINDOW_CALLBACK_ID,
++      win => this.#attachWindow(win),
++      win => this.#detachWindow(win)
++    );
++  }
++
++  uninit() {
++    if (!this.#initialized) {
++      return;
++    }
++    this.#initialized = false;
++
++    Services.obs.removeObserver(this, TOPIC_TAB_CREATED);
++    Services.obs.removeObserver(this, TOPIC_TAB_ACTIVITY_START);
++    Services.obs.removeObserver(this, TOPIC_TAB_ACTIVITY_END);
++
++    lazy.RemoteControlServers.removeListener(this.#onServersChanged);
++    lazy.EveryWindow.unregisterCallback(WINDOW_CALLBACK_ID);
++
++    this.#clearAllActiveStates();
++    this.#trackedTabs.clear();
++  }
++
++  #getWindow(tab) {
++    return tab?.ownerDocument?.defaultView ?? tab?.ownerGlobal ?? null;
++  }
++
++  observe(subject, topic) {
++    const unwrapped = subject?.wrappedJSObject ?? subject;
++    const tab = unwrapped?.tab ?? unwrapped;
++    const win = this.#getWindow(tab);
++    if (!tab || tab.closing || !win?.gBrowser) {
++      return;
++    }
++
++    switch (topic) {
++      case TOPIC_TAB_CREATED:
++        this.#onTabCreated(tab);
++        break;
++      case TOPIC_TAB_ACTIVITY_START:
++        this.#onActivityStart(tab);
++        break;
++      case TOPIC_TAB_ACTIVITY_END:
++        this.#onActivityEnd(tab);
++        break;
++    }
++  }
++
++  #attachWindow(win) {
++    if (!win?.gBrowser?.tabContainer || this.#windowHandlers.has(win)) {
++      return;
++    }
++
++    const onTabSelect = () => this.#syncGroupAndWindow(win);
++    const onTabClose = event => this.#onTabClose(event.target);
++    const onTabOpen = event => {
++      const tab = event.target;
++      if (
++        !lazy.RemoteControlServers.hasActiveSession ||
++        !tab?.openerTab?.hasAttribute("ai-connected")
++      ) {
++        return;
++      }
++      Services.tm.dispatchToMainThread(() => {
++        const tabWin = this.#getWindow(tab);
++        if (!tab.closing && tabWin && !tabWin.closed) {
++          this.#onTabCreated(tab);
++        }
++      });
++    };
++
++    const { tabContainer } = win.gBrowser;
++    tabContainer.addEventListener("TabSelect", onTabSelect);
++    tabContainer.addEventListener("TabClose", onTabClose);
++    tabContainer.addEventListener("TabOpen", onTabOpen);
++
++    this.#windowHandlers.set(win, { onTabSelect, onTabClose, onTabOpen });
++    this.#syncGroupAndWindow(win);
++  }
++
++  #detachWindow(win) {
++    const handlers = this.#windowHandlers.get(win);
++    if (!handlers) {
++      return;
++    }
++
++    const tabContainer = win?.gBrowser?.tabContainer;
++    if (tabContainer) {
++      tabContainer.removeEventListener("TabSelect", handlers.onTabSelect);
++      tabContainer.removeEventListener("TabClose", handlers.onTabClose);
++      tabContainer.removeEventListener("TabOpen", handlers.onTabOpen);
++    }
++
++    for (const tab of [...this.#trackedTabs]) {
++      if (this.#getWindow(tab) === win) {
++        this.#cleanupTab(tab);
++      }
++    }
++
++    this.#windowHandlers.delete(win);
++  }
++
++  #getOrCreateState(tab) {
++    let state = this.#tabStates.get(tab);
++    if (!state) {
++      state = { activeCount: 0, idleTimer: null };
++      this.#tabStates.set(tab, state);
++    }
++    return state;
++  }
++
++  #clearIdleTimer(state) {
++    if (state?.idleTimer) {
++      lazy.clearTimeout(state.idleTimer);
++      state.idleTimer = null;
++    }
++  }
++
++  #scheduleWorkingEnd(tab, state) {
++    this.#clearIdleTimer(state);
++    state.idleTimer = lazy.setTimeout(() => {
++      state.idleTimer = null;
++      if (state.activeCount > 0 || tab.closing) {
++        return;
++      }
++      tab.removeAttribute("ai-working");
++      this.#syncGroupAndWindow(this.#getWindow(tab));
++    }, WORKING_HOLD_MS);
++  }
++
++  #ensureTabInAIGroup(tab) {
++    const win = this.#getWindow(tab);
++    if (!win || win.closed || !win.gBrowser || tab.pinned || tab.closing) {
++      return;
++    }
++
++    // Run outside XPCOM nsIObserver's nsAutoMicroTask checkpoint so
++    // gBrowser.addTabGroup's MutationObserver doesn't flush mid-insertBefore
++    // and remove the brand-new group before group.addTabs([tab]) runs.
++    win.setTimeout(() => {
++      if (win.closed || !win.gBrowser || tab.pinned || tab.closing) {
++        return;
++      }
++
++      const { gBrowser } = win;
++      let group = gBrowser.tabGroups.find(g =>
++        g.hasAttribute("ai-control-group")
++      );
++
++      if (group) {
++        if (tab.group !== group) {
++          try {
++            group.addTabs([tab]);
++          } catch (e) {
++            console.error("Failed to add tab to AI tab group:", e);
++          }
++        }
++        this.#syncGroupAndWindow(win);
++        return;
++      }
++
++      try {
++        group = gBrowser.addTabGroup([tab], {
++          color: AI_GROUP_COLOR,
++          label: AI_GROUP_LABEL,
++        });
++        if (group) {
++          group.setAttribute("ai-control-group", "true");
++        }
++      } catch (e) {
++        console.error("Failed to create AI tab group:", e);
++        return;
++      }
++
++      this.#syncGroupAndWindow(win);
++    }, 0);
++  }
++
++  #markTabControlled(tab) {
++    tab.setAttribute("ai-controlled", "true");
++    tab.setAttribute("ai-connected", "true");
++    this.#trackedTabs.add(tab);
++    this.#ensureTabInAIGroup(tab);
++  }
++
++  #onTabCreated(tab) {
++    this.#markTabControlled(tab);
++    const state = this.#getOrCreateState(tab);
++    tab.setAttribute("ai-working", "true");
++    if (state.activeCount === 0) {
++      this.#scheduleWorkingEnd(tab, state);
++    }
++    this.#syncGroupAndWindow(this.#getWindow(tab));
++  }
++
++  #onActivityStart(tab) {
++    this.#markTabControlled(tab);
++    const state = this.#getOrCreateState(tab);
++    this.#clearIdleTimer(state);
++    state.activeCount += 1;
++    tab.setAttribute("ai-working", "true");
++    this.#syncGroupAndWindow(this.#getWindow(tab));
++  }
++
++  #onActivityEnd(tab) {
++    const state = this.#tabStates.get(tab);
++    if (!state) {
++      return;
++    }
++    state.activeCount = Math.max(0, state.activeCount - 1);
++    if (state.activeCount === 0 && !tab.closing) {
++      this.#scheduleWorkingEnd(tab, state);
++    }
++  }
++
++  #onTabClose(tab) {
++    const win = this.#getWindow(tab);
++    this.#cleanupTab(tab);
++    if (win) {
++      this.#syncGroupAndWindow(win);
++    }
++  }
++
++  #cleanupTab(tab) {
++    const state = this.#tabStates.get(tab);
++    if (state) {
++      this.#clearIdleTimer(state);
++      state.activeCount = 0;
++      this.#tabStates.delete(tab);
++    }
++    this.#trackedTabs.delete(tab);
++  }
++
++  #syncGroupAndWindow(win) {
++    if (!win || win.closed || !win.gBrowser) {
++      return;
++    }
++
++    for (const group of win.gBrowser.tabGroups) {
++      if (!group.hasAttribute("ai-control-group")) {
++        continue;
++      }
++      const anyConnected = group.tabs.some(t =>
++        t.hasAttribute("ai-connected")
++      );
++      const anyWorking = group.tabs.some(t => t.hasAttribute("ai-working"));
++      group.toggleAttribute("ai-connected", anyConnected);
++      group.toggleAttribute("ai-working", anyWorking);
++    }
++
++    const selectedTab = win.gBrowser.selectedTab;
++    const isSelectedConnected = Boolean(
++      selectedTab?.hasAttribute("ai-connected")
++    );
++    const isSelectedWorking = Boolean(selectedTab?.hasAttribute("ai-working"));
++
++    win.document.documentElement.toggleAttribute(
++      "ai-tab-active",
++      isSelectedConnected
++    );
++    win.document.documentElement.toggleAttribute(
++      "ai-tab-working",
++      isSelectedWorking
++    );
++  }
++
++  #clearAllActiveStates() {
++    const windows = new Set();
++    for (const tab of [...this.#trackedTabs]) {
++      const state = this.#tabStates.get(tab);
++      if (state) {
++        this.#clearIdleTimer(state);
++        state.activeCount = 0;
++      }
++      if (!tab.closing) {
++        tab.removeAttribute("ai-working");
++        tab.removeAttribute("ai-connected");
++        const tabWin = this.#getWindow(tab);
++        if (tabWin && !tabWin.closed) {
++          windows.add(tabWin);
++        }
++      } else {
++        this.#trackedTabs.delete(tab);
++      }
++    }
++
++    for (const win of Services.wm.getEnumerator("navigator:browser")) {
++      windows.add(win);
++    }
++
++    for (const win of windows) {
++      this.#syncGroupAndWindow(win);
++    }
++  }
++
++  #onServersChanged = () => {
++    if (!lazy.RemoteControlServers.hasActiveSession) {
++      this.#clearAllActiveStates();
++    }
++  };
++
++  QueryInterface = ChromeUtils.generateQI(["nsIObserver"]);
++}
++
++export const RemoteControlTabManager = new RemoteControlTabManagerClass();
+--- a/browser/components/tabbrowser/content/tab.mjs
++++ b/browser/components/tabbrowser/content/tab.mjs
+@@ -46,6 +46,9 @@
+               flex="1">
+           <label class="tab-text tab-label" role="presentation"/>
+         </vbox>
++        <hbox class="tab-ai-indicator" align="center" role="presentation">
++          <html:span class="tab-ai-dot"/>
++        </hbox>
+         <image class="tab-note-icon" role="presentation"/>
+         <image class="tab-close-button close-icon" role="button" data-l10n-id="tabbrowser-close-tabs-button" data-l10n-args='{"tabCount": 1}' keyNav="false"/>
+       </hbox>
+--- a/browser/themes/shared/tabbrowser/tabs.css
++++ b/browser/themes/shared/tabbrowser/tabs.css
+@@ -3709,3 +3709,72 @@
+   white-space: nowrap;
+   width: 100%;
+ }
++
++/* AI Control tab grouping and live activity indicators */
++.tab-ai-indicator {
++  display: none;
++}
++
++.tabbrowser-tab[ai-connected]:not([pinned]) .tab-ai-indicator {
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  padding-inline: 4px;
++  margin-inline-end: 2px;
++  flex-shrink: 0;
++}
++
++.tabbrowser-tab[ai-connected] .tab-ai-dot {
++  display: inline-block;
++  width: 6px;
++  height: 6px;
++  border-radius: 999px;
++  background-color: #4a94fb;
++}
++
++tab-group[ai-control-group] {
++  --tab-group-color: #4a94fb;
++  --tab-group-color-pale: #7cb4ff;
++  --tab-group-color-invert: #2b6ed4;
++  --tab-group-background-color: #4a94fb;
++  --tab-group-background-color-hover: #589eff;
++  --tab-group-text-color: #ffffff;
++}
++
++tab-group[ai-control-group] .tab-group-label-hover-highlight {
++  border-radius: 7px !important;
++  corner-shape: squircle;
++}
++
++tab-group[ai-control-group] .tab-group-label {
++  min-height: 22px;
++  height: 22px;
++  line-height: 22px;
++  min-width: 26px;
++  padding-inline: 8px;
++  font-size: 11px;
++  letter-spacing: 0.02em;
++  border-radius: 6px !important;
++  corner-shape: squircle;
++  color: #ffffff;
++  background-color: #4a94fb;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  @keyframes ai-tab-dot-blink {
++    0%, 100% {
++      opacity: 1;
++      transform: scale(1);
++      box-shadow: 0 0 0 0 color-mix(in srgb, #4a94fb 65%, transparent);
++    }
++    50% {
++      opacity: 0.25;
++      transform: scale(0.85);
++      box-shadow: 0 0 6px 2px color-mix(in srgb, #4a94fb 35%, transparent);
++    }
++  }
++
++  .tabbrowser-tab[ai-working] .tab-ai-dot {
++    animation: ai-tab-dot-blink 1.1s ease-in-out infinite;
++  }
++}
+--- a/browser/themes/shared/urlbar.css
++++ b/browser/themes/shared/urlbar.css
+@@ -1047,34 +1047,43 @@
+ }
+ 
+ /*
+- * Display visual cue that browser is under remote control.
+- * This is to help users visually distinguish a user agent session that
+- * is under remote control from those used for normal browsing sessions.
+- *
+- * Attribute is controlled by browser.js:/gRemoteControl.
++ * Display a calm accent cue in the URL bar only when the active tab is
++ * currently connected to an AI agent (controlled by RemoteControlTabManager).
+  */
+-:root[remotecontrol] {
++:root[ai-tab-active] {
+   #remote-control-box {
+-    visibility: visible;
+-    width: var(--urlbar-basic-component-size);
+-    height: var(--urlbar-basic-component-size);
+-    align-items: center;
+-    justify-content: center;
++    display: none;
+   }
+ 
+-  #remote-control-icon {
+-    list-style-image: url(chrome://browser/content/static-robot.png);
+-    width: 16px;
+-    height: 16px;
++  #urlbar:not([open]) > .urlbar-background {
++    border-color: color-mix(in srgb, #4a94fb 45%, transparent) !important;
++    box-shadow: 0 0 0 1px color-mix(in srgb, #4a94fb 26%, transparent) !important;
+   }
++}
+ 
+-  #urlbar > .urlbar-background {
+-    background-image: repeating-linear-gradient(-45deg, rgba(255, 60, 60, 0.25) 0 25px, rgba(175, 0, 0, 0.25) 25px 50px);
++:root[ai-tab-working] #urlbar:not([open]) > .urlbar-background {
++  border-color: color-mix(in srgb, #4a94fb 72%, transparent) !important;
++  box-shadow:
++    0 0 0 1px color-mix(in srgb, #4a94fb 42%, transparent),
++    0 0 12px color-mix(in srgb, #4a94fb 22%, transparent) !important;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  @keyframes ai-urlbar-working-glow {
++    0%, 100% {
++      box-shadow:
++        0 0 0 1px color-mix(in srgb, #4a94fb 32%, transparent),
++        0 0 8px color-mix(in srgb, #4a94fb 14%, transparent);
++    }
++    50% {
++      box-shadow:
++        0 0 0 1px color-mix(in srgb, #4a94fb 65%, transparent),
++        0 0 14px color-mix(in srgb, #4a94fb 30%, transparent);
++    }
++  }
+ 
+-    background-attachment: fixed;
+-    /* Override the usual popover animation so the gradient doesn't shift around
+-       when the panel opens. */
+-    animation: none !important;
++  :root[ai-tab-working] #urlbar:not([open]) > .urlbar-background {
++    animation: ai-urlbar-working-glow 1.8s ease-in-out infinite;
+   }
+ }
+ 

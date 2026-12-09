@@ -127,77 +127,67 @@ update-application-disabled-choose-2 =
 update-application-updates-disabled =
     .message = The built-in updater has been disabled. Updates must be managed manually or through an external update mechanism.
 
-## AI Control (External AI Agent Remote Control)
+## AI control
 
-pane-ai-control-title = AI Control
-  .title = AI Control
+pane-ai-control-title = AI control
+  .title = AI control
 preferences-ai-control-header =
-    .heading = AI Control
-    .description = Allow external AI agents and coding harnesses to navigate, inspect, and debug pages in { -brand-short-name }. Built-in local Firefox AI features remain completely disabled.
-
-ai-control-page-description = Connections are restricted to localhost and web content only. Use the bot icon in the top toolbar or the switch below to start and stop agent access at any time.
+    .heading = AI control
+    .description = Let external AI agents control pages in { -brand-short-name } over localhost.
 
 ai-control-status-stopped =
-    .message = AI Control is off. No remote control ports are listening.
+    .message = AI control is off.
 ai-control-status-running =
-    .message = AI Control is ready on localhost (WebDriver BiDi :{ $bidiPort }, Marionette :{ $marionettePort }).
+    .message = Listening on localhost. WebDriver BiDi is on port { $bidiPort }, and Marionette is on port { $marionettePort }.
 ai-control-status-connected =
-    .message = An external AI agent is connected and controlling this session (WebDriver BiDi :{ $bidiPort }, Marionette :{ $marionettePort }).
+    .message = An AI agent is connected. WebDriver BiDi is on port { $bidiPort }, and Marionette is on port { $marionettePort }.
 ai-control-status-error =
-    .message = Could not start AI Control: { $error }
+    .message = AI control failed to start. { $error }
 
 ai-control-session-toggle =
-    .label = Run AI Control in this session
-    .description = Start WebDriver BiDi and Marionette servers so external AI agents and MCP tools can attach without restarting the browser.
+    .label = Run AI control in this session
 
 ai-control-feature-enabled =
-    .label = Enable AI Control for this profile
-    .description = Allows starting the remote control servers from the toolbar or settings. Turning this off immediately disconnects any active agent.
+    .label = Enable AI control for this profile
+    .description = Turning this off disconnects any active AI agent.
 
 ai-control-autostart =
-    .label = Start AI Control automatically when { -brand-short-name } launches
-    .description = Useful for continuous coding workflows so harnesses can connect immediately on startup.
+    .label = Start AI control when { -brand-short-name } launches
 
 ai-control-toolbar-button =
-    .label = Show AI Control bot icon in the top bar
-    .description = Keeps quick status, endpoint copy buttons, and session controls next to your extensions.
+    .label = Show the AI control icon in the toolbar
 
 ai-control-safety-heading =
-    .label = Safety & Visibility
+    .label = Safety and visibility
 
 ai-control-prompt-checkbox =
-    .label = Ask for permission before an AI agent connects
-    .description = Displays a confirmation dialog whenever an external application tries to attach to this session.
+    .label = Ask before an AI agent connects
 
 ai-control-banner-checkbox =
-    .label = Show warning banner while AI Control is listening
-    .description = Displays a top bar across windows whenever remote control ports are open.
+    .label = Show a warning banner while AI control is listening
 
 ai-control-connection-banner-checkbox =
-    .label = Show active session banner with Disconnect button
-    .description = Keeps a visible indicator and one-click Disconnect control while an agent is driving the browser.
+    .label = Show a banner with a Disconnect button while an AI agent is connected
 
 ai-control-protocols-heading =
-    .label = Protocols & Ports
+    .label = Protocols and ports
 
 ai-control-experimental-bidi-checkbox =
     .label = Enable experimental WebDriver BiDi commands and events
-    .description = Exposes extended debugging and instrumentation capabilities used by modern AI coding harnesses.
 
 ai-control-bidi-port-input =
     .label = WebDriver BiDi port
-    .description = Loopback port for WebDriver BiDi (default 9222; set 0 for automatic assignment). Applies next time AI Control starts.
+    .description = The default is 9222. Enter 0 to let the system choose a port. Changes apply when AI control restarts.
 
 ai-control-marionette-port-input =
     .label = Marionette port
-    .description = Loopback port for Marionette and firefox-devtools-mcp discovery (default 2828; set 0 for automatic assignment). Applies next time AI Control starts.
+    .description = The default is 2828. Enter 0 to let the system choose a port. Changes apply when AI control restarts.
 
 ai-control-connect-heading =
-    .label = Connect AI Coding Harnesses
+    .label = Connect AI agents
 
 ai-control-connect-mcp-item =
-    .label = MCP Server (Claude Code, Cursor, Cline, Codex)
-    .description = { $command }
+    .label = MCP server
 
 ai-control-connect-bidi-item =
     .label = WebDriver BiDi endpoint
