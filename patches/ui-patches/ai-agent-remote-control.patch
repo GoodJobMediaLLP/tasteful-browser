@@ -1,0 +1,1697 @@
+Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown and Settings pane
+---
+--- a/modules/libpref/init/all.js
++++ b/modules/libpref/init/all.js
+@@ -3883,11 +3883,19 @@
+   #endif
+ 
+   // Enable features related to starting Marionette / Remote Agent dynamically,
+-  // built for AI Assistant integrations (e.g. Claude cowork). On Nightly,
+-  // enabling this preference will enable the Remote Control panel. On other
+-  // channels, there is no user facing entry point for now.
++  // built for AI Assistant integrations (e.g. Claude cowork).
+   pref("remote.experimental.dynamicstart.enabled", false);
+ 
++  // Automatically start the dynamic remote control servers when the browser starts.
++  pref("remote.experimental.dynamicstart.autostart", false);
++
++  // Show the AI Control button in the main toolbar next to extensions.
++  pref("remote.experimental.dynamicstart.toolbarButton", true);
++
++  // Port to start the dynamically started WebDriver BiDi Remote Agent server on
++  // (0 for automatic ephemeral port assignment).
++  pref("remote.experimental.dynamicstart.port", 9222);
++
+   // Display a connection prompt when trying to create a session via dynamically
+   // started Marionette / Remote Agent servers.
+   pref("remote.experimental.dynamicstart.prompt.enabled", true);
+--- a/remote/components/RemoteAgent.sys.mjs
++++ b/remote/components/RemoteAgent.sys.mjs
+@@ -32,6 +32,7 @@
+   "RemoteAgent:IsBrowserAutomationRunning";
+ 
+ const PREF_DYNAMIC_START_ENABLED = "remote.experimental.dynamicstart.enabled";
++const PREF_DYNAMIC_START_PORT = "remote.experimental.dynamicstart.port";
+ 
+ // Locked by the DisableDeveloperTools enterprise policy.
+ const PREF_POLICY_DISABLED = "remote.policy.disabled";
+@@ -340,6 +341,14 @@
+       await this.#webDriverBiDi?.start();
+     } catch (e) {
+       await this.#stop();
++      if (!this.#isBrowserAutomation) {
++        lazy.logger.error(
++          `Unable to start the RemoteAgent dynamically: ${e.message}`,
++          e
++        );
++        throw e;
++      }
++
+       lazy.logger.error(
+         `Unable to start the RemoteAgent: ${e.message}, closing`,
+         e
+@@ -574,7 +583,7 @@
+    *     The port on which RemoteAgent started.
+    */
+   async startAtRuntime(options = {}) {
+-    const { isBrowserAutomation = true } = options;
++    const { isBrowserAutomation = true, port = null } = options;
+ 
+     if (!Services.prefs.getBoolPref(PREF_DYNAMIC_START_ENABLED, false)) {
+       lazy.logger.debug(
+@@ -624,6 +633,12 @@
+ 
+     this.#isBrowserAutomation = isBrowserAutomation;
+ 
++    const configuredPort =
++      port !== null
++        ? port
++        : Services.prefs.getIntPref(PREF_DYNAMIC_START_PORT, DEFAULT_PORT);
++    this.#port = configuredPort >= 0 ? configuredPort : DEFAULT_PORT;
++
+     // Start the RemoteAgent server.
+     this.#enabled = true;
+     this.#addShutdownObservers();
+@@ -632,7 +647,10 @@
+     try {
+       await this.#listen(this.#port);
+     } catch (e) {
+-      throw Error(`Unable to start remote agent: ${e}`);
++      this.#removeShutdownObservers();
++      this.#enabled = false;
++      this.#webDriverBiDi = null;
++      throw Error(`Unable to start remote agent: ${e.message || e}`);
+     }
+ 
+     return this.#port;
+--- a/remote/components/Marionette.sys.mjs
++++ b/remote/components/Marionette.sys.mjs
+@@ -299,6 +299,12 @@
+       this.server = new lazy.TCPListener(lazy.MarionettePrefs.port);
+       await this.server.start();
+     } catch (e) {
++      this.server = null;
++      if (!this.#isBrowserAutomation) {
++        lazy.logger.error("Marionette server failed to start dynamically", e);
++        throw e;
++      }
++
+       lazy.logger.fatal("Marionette server failed to start", e);
+       Services.startup.quit(
+         Ci.nsIAppStartup.eForceQuit,
+@@ -415,7 +421,11 @@
+     try {
+       await this.init();
+     } catch (e) {
+-      throw Error(`Unable to start Marionette: ${e}`);
++      Services.obs.removeObserver(this, "quit-application");
++      Services.obs.removeObserver(this, "xpcom-shutdown");
++      Services.obs.removeObserver(this, "xpcom-shutdown-threads");
++      this._enabled = false;
++      throw Error(`Unable to start Marionette: ${e.message || e}`);
+     }
+ 
+     this.#portFilePath = portFilePath;
+--- a/browser/components/remotecontrol/moz.build
++++ b/browser/components/remotecontrol/moz.build
+@@ -6,11 +6,9 @@
+ 
+ MOZ_SRC_FILES += [
+     "RemoteControlBanner.sys.mjs",
++    "RemoteControlPanel.sys.mjs",
+     "RemoteControlServers.sys.mjs",
+ ]
+ 
+-if CONFIG["NIGHTLY_BUILD"]:
+-    MOZ_SRC_FILES += ["RemoteControlPanel.sys.mjs"]
+-
+ with Files("**"):
+     BUG_COMPONENT = ("Remote Protocol", "Agent")
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -18,9 +18,7 @@
+ category browser-before-ui-startup resource://normandy/Normandy.sys.mjs Normandy.init
+ #endif
+ category browser-before-ui-startup moz-src:///browser/components/privatebrowsing/ResetPBMPanel.sys.mjs ResetPBMPanel.init
+-#ifdef NIGHTLY_BUILD
+ category browser-before-ui-startup moz-src:///browser/components/remotecontrol/RemoteControlPanel.sys.mjs RemoteControlPanel.init
+-#endif
+ category browser-before-ui-startup resource:///modules/AboutHomeStartupCache.sys.mjs AboutHomeStartupCache.init
+ category browser-before-ui-startup moz-src:///browser/components/AccountsGlue.sys.mjs AccountsGlue.init
+ category browser-before-ui-startup moz-src:///browser/modules/ObserverForwarder.sys.mjs ObserverForwarder.init
+--- a/browser/base/content/appmenu-viewcache.inc.xhtml
++++ b/browser/base/content/appmenu-viewcache.inc.xhtml
+@@ -1037,9 +1037,7 @@
+     </vbox>
+   </panelview>
+ 
+-#ifdef NIGHTLY_BUILD
+ #include ../../components/remotecontrol/content/remoteControlPanel.inc.xhtml
+-#endif
+ 
+   <panelview id="content-analysis-panel" class="PanelUI-subView" role="document" mainview-with-header="true">
+     <vbox id="content-analysis-panel-container" role="alertdialog" aria-labelledby="content-analysis-header">
+--- a/browser/components/remotecontrol/RemoteControlServers.sys.mjs
++++ b/browser/components/remotecontrol/RemoteControlServers.sys.mjs
+@@ -14,6 +14,10 @@
+ });
+ 
+ const FIREFOX_DEVTOOLS_MCP_ROOT = ".firefox-devtools-mcp";
++const PREF_BIDI_PORT = "remote.experimental.dynamicstart.port";
++const PREF_MARIONETTE_PORT = "marionette.port";
++const DEFAULT_BIDI_PORT = 9222;
++const DEFAULT_MARIONETTE_PORT = 2828;
+ 
+ const OBSERVER_TOPICS = [
+   "marionette-listening",
+@@ -30,9 +34,13 @@
+  */
+ class RemoteControlServersImpl {
+   #listeners;
++  #lastError;
++  #portFilePath;
+ 
+   constructor() {
+     this.#listeners = new Set();
++    this.#lastError = null;
++    this.#portFilePath = null;
+   }
+ 
+   /**
+@@ -67,6 +75,64 @@
+   }
+ 
+   /**
++   * Active WebDriver BiDi port if listening, otherwise the configured port pref.
++   */
++  get bidiPort() {
++    if (AppConstants.ENABLE_WEBDRIVER && lazy.RemoteAgent.running) {
++      return lazy.RemoteAgent.port;
++    }
++    return Services.prefs.getIntPref(PREF_BIDI_PORT, DEFAULT_BIDI_PORT);
++  }
++
++  /**
++   * Active Marionette port if listening, otherwise the configured port pref.
++   */
++  get marionettePort() {
++    if (
++      AppConstants.ENABLE_WEBDRIVER &&
++      lazy.Marionette.running &&
++      lazy.Marionette.server?.port
++    ) {
++      return lazy.Marionette.server.port;
++    }
++    return Services.prefs.getIntPref(
++      PREF_MARIONETTE_PORT,
++      DEFAULT_MARIONETTE_PORT
++    );
++  }
++
++  /**
++   * WebDriver BiDi loopback URL for external AI agents / Playwright / Puppeteer.
++   */
++  get bidiUrl() {
++    return `http://localhost:${this.bidiPort}`;
++  }
++
++  /**
++   * Ready-to-run MCP server command for coding harnesses (Claude Code, Cursor, etc.).
++   */
++  get mcpCommand() {
++    const port = this.marionettePort;
++    return port > 0
++      ? `npx -y @mozilla/firefox-devtools-mcp@latest --connect-existing --marionette-port ${port}`
++      : `npx -y @mozilla/firefox-devtools-mcp@latest --connect-existing`;
++  }
++
++  /**
++   * Path to the active MCP discovery port file while running dynamically.
++   */
++  get portFilePath() {
++    return this.runningDynamically ? this.#portFilePath : null;
++  }
++
++  /**
++   * Last startup/shutdown error message, or null if none.
++   */
++  get lastError() {
++    return this.#lastError;
++  }
++
++  /**
+    * Register a listener called whenever the state of the servers or of the
+    * WebDriver sessions changed.
+    *
+@@ -101,12 +167,16 @@
+     }
+   }
+ 
+-  observe() {
++  #notifyListeners() {
+     for (const listener of this.#listeners) {
+       listener();
+     }
+   }
+ 
++  observe() {
++    this.#notifyListeners();
++  }
++
+   /**
+    * Specifically for firefox-devtools-mcp usage, prepare the folder where
+    * Marionette is expected to write the port.
+@@ -143,11 +213,43 @@
+       return;
+     }
+ 
+-    await lazy.RemoteAgent.startAtRuntime({ isBrowserAutomation: false });
+-    await lazy.Marionette.startAtRuntime({
+-      isBrowserAutomation: false,
+-      portFilePath: await this.#createPortFilePath(),
+-    });
++    this.#lastError = null;
++    let startedBiDi = false;
++
++    try {
++      const bidiPort = await lazy.RemoteAgent.startAtRuntime({
++        isBrowserAutomation: false,
++      });
++      if (bidiPort === -1 && !lazy.RemoteAgent.running) {
++        throw new Error(
++          "AI Control is disabled by preference or enterprise policy."
++        );
++      }
++      startedBiDi = lazy.RemoteAgent.isDynamicStartRunning;
++
++      const portFilePath = await this.#createPortFilePath();
++      const marionettePort = await lazy.Marionette.startAtRuntime({
++        isBrowserAutomation: false,
++        portFilePath,
++      });
++      if (marionettePort === -1 && !lazy.Marionette.running) {
++        throw new Error("Could not start Marionette server.");
++      }
++
++      this.#portFilePath = portFilePath;
++    } catch (e) {
++      this.#lastError = e?.message || String(e);
++      if (startedBiDi && lazy.RemoteAgent.isDynamicStartRunning) {
++        try {
++          await lazy.RemoteAgent.stopAtRuntime();
++        } catch {}
++      }
++      this.#portFilePath = null;
++      this.#notifyListeners();
++      throw e;
++    }
++
++    this.#notifyListeners();
+   }
+ 
+   /**
+@@ -159,12 +261,17 @@
+       return;
+     }
+ 
++    this.#lastError = null;
++
+     if (lazy.Marionette.isDynamicStartRunning) {
+       await lazy.Marionette.stopAtRuntime();
+     }
+     if (lazy.RemoteAgent.isDynamicStartRunning) {
+       await lazy.RemoteAgent.stopAtRuntime();
+     }
++
++    this.#portFilePath = null;
++    this.#notifyListeners();
+   }
+ 
+   QueryInterface = ChromeUtils.generateQI(["nsIObserver"]);
+@@ -200,6 +307,30 @@
+     return servers.runningDynamically;
+   },
+ 
++  get bidiPort() {
++    return servers.bidiPort;
++  },
++
++  get marionettePort() {
++    return servers.marionettePort;
++  },
++
++  get bidiUrl() {
++    return servers.bidiUrl;
++  },
++
++  get mcpCommand() {
++    return servers.mcpCommand;
++  },
++
++  get portFilePath() {
++    return servers.portFilePath;
++  },
++
++  get lastError() {
++    return servers.lastError;
++  },
++
+   addListener: listener => servers.addListener(listener),
+   removeListener: listener => servers.removeListener(listener),
+   start: () => servers.start(),
+--- a/browser/components/remotecontrol/RemoteControlPanel.sys.mjs
++++ b/browser/components/remotecontrol/RemoteControlPanel.sys.mjs
+@@ -12,9 +12,16 @@
+     "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs",
+   RemoteControlServers:
+     "moz-src:///browser/components/remotecontrol/RemoteControlServers.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+ });
+ 
+ const PREF_DYNAMIC_START_ENABLED = "remote.experimental.dynamicstart.enabled";
++const PREF_TOOLBAR_BUTTON = "remote.experimental.dynamicstart.toolbarButton";
++const PREF_AUTOSTART = "remote.experimental.dynamicstart.autostart";
++const PREF_PROMPT_ENABLED = "remote.experimental.dynamicstart.prompt.enabled";
++const PREF_BIDI_PORT = "remote.experimental.dynamicstart.port";
++const PREF_MARIONETTE_PORT = "marionette.port";
+ 
+ XPCOMUtils.defineLazyPreferenceGetter(
+   lazy,
+@@ -24,26 +31,78 @@
+   () => RemoteControlPanel.onPrefChange()
+ );
+ 
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "toolbarButtonEnabled",
++  PREF_TOOLBAR_BUTTON,
++  true,
++  () => RemoteControlPanel.onPrefChange()
++);
++
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "autostartEnabled",
++  PREF_AUTOSTART,
++  false,
++  () => RemoteControlPanel.onPanelPrefChange()
++);
++
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "promptEnabled",
++  PREF_PROMPT_ENABLED,
++  true,
++  () => RemoteControlPanel.onPanelPrefChange()
++);
++
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "configuredBiDiPort",
++  PREF_BIDI_PORT,
++  9222,
++  () => RemoteControlPanel.onPanelPrefChange()
++);
++
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "configuredMarionettePort",
++  PREF_MARIONETTE_PORT,
++  2828,
++  () => RemoteControlPanel.onPanelPrefChange()
++);
++
+ const WIDGET_ID = "remote-control-toolbar-button";
+ const VIEW_ID = "remote-control-panel";
+ const TOGGLE_BUTTON_ID = `${VIEW_ID}-toggle-button`;
+ const STATUS_TEXT_ID = `${VIEW_ID}-status-text`;
++const ERROR_TEXT_ID = `${VIEW_ID}-error`;
++const BIDI_VALUE_ID = `${VIEW_ID}-bidi-value`;
++const MARIONETTE_VALUE_ID = `${VIEW_ID}-marionette-value`;
++const COPY_BIDI_ID = `${VIEW_ID}-copy-bidi`;
++const COPY_MARIONETTE_ID = `${VIEW_ID}-copy-marionette`;
++const COPY_MCP_ID = `${VIEW_ID}-copy-mcp`;
++const PROMPT_CHECKBOX_ID = `${VIEW_ID}-prompt-checkbox`;
++const AUTOSTART_CHECKBOX_ID = `${VIEW_ID}-autostart-checkbox`;
++const SETTINGS_BUTTON_ID = `${VIEW_ID}-settings-button`;
+ 
+ /**
+- * Nightly only toolbar button and panel which allow users to start and stop the
+- * remote protocol servers at runtime. This is meant to be used to allow AI
+- * assistants to drive an already running Firefox via e.g. firefox-devtools-mcp
+- * without having to launch Firefox with --remote-debugging-port & --marionette.
++ * Toolbar button and dropdown panel that lets users start and stop the
++ * WebDriver BiDi and Marionette servers at runtime for external AI agents
++ * and coding harnesses (e.g. via @mozilla/firefox-devtools-mcp).
+  */
+ class RemoteControlPanelClass {
+   #initialized;
+   #serversAlreadyStarted;
+   #toggling;
++  #copyTimers;
++  #autostartObserverRegistered;
+ 
+   constructor() {
+     this.#initialized = false;
+     this.#serversAlreadyStarted = null;
+     this.#toggling = false;
++    this.#copyTimers = new Map();
++    this.#autostartObserverRegistered = false;
+   }
+ 
+   init() {
+@@ -58,6 +117,16 @@
+     this.#serversAlreadyStarted = lazy.RemoteControlServers.enabled;
+ 
+     this.onPrefChange();
++
++    if (
++      AppConstants.ENABLE_WEBDRIVER &&
++      !this.#serversAlreadyStarted &&
++      lazy.dynamicStartEnabled &&
++      lazy.autostartEnabled
++    ) {
++      this.#autostartObserverRegistered = true;
++      Services.obs.addObserver(this, "browser-idle-startup-tasks-finished");
++    }
+   }
+ 
+   uninit() {
+@@ -66,50 +135,162 @@
+     }
+     this.#initialized = false;
+ 
++    if (this.#autostartObserverRegistered) {
++      Services.obs.removeObserver(this, "browser-idle-startup-tasks-finished");
++      this.#autostartObserverRegistered = false;
++    }
++
++    for (const timer of this.#copyTimers.values()) {
++      lazy.clearTimeout(timer);
++    }
++    this.#copyTimers.clear();
++
+     lazy.CustomizableUI.destroyWidget(WIDGET_ID);
+     lazy.RemoteControlServers.removeListener(this.#onServersChanged);
+     this.#serversAlreadyStarted = null;
+   }
+ 
++  observe(subject, topic) {
++    if (topic === "browser-idle-startup-tasks-finished") {
++      Services.obs.removeObserver(this, topic);
++      this.#autostartObserverRegistered = false;
++      if (
++        lazy.dynamicStartEnabled &&
++        lazy.autostartEnabled &&
++        !lazy.RemoteControlServers.runningDynamically &&
++        !lazy.RemoteControlServers.enabled
++      ) {
++        lazy.RemoteControlServers.start().catch(e => {
++          console.error("Failed to auto-start AI Control servers:", e);
++        });
++      }
++    }
++  }
++
+   /**
+-   * Create or destroy the toolbar button depending on the state of the
+-   * dynamic start preference.
++   * Create or destroy the toolbar button depending on preferences.
+    */
+   onPrefChange() {
+     if (
+       !this.#initialized ||
+       !AppConstants.ENABLE_WEBDRIVER ||
+-      !AppConstants.NIGHTLY_BUILD ||
+       this.#serversAlreadyStarted
+     ) {
+       return;
+     }
+ 
+-    if (lazy.dynamicStartEnabled) {
+-      lazy.CustomizableUI.createWidget({
+-        id: WIDGET_ID,
+-        l10nId: "remote-control-toolbar-button",
+-        type: "view",
+-        viewId: VIEW_ID,
+-        defaultArea: lazy.CustomizableUI.AREA_NAVBAR,
+-        onCreated: node => {
+-          node.setAttribute("badged", "true");
+-          this.#updateButton(node);
+-        },
+-        onViewShowing: event => this.#onViewShowing(event),
+-        onViewHiding: event => this.#onViewHiding(event),
+-      });
++    if (lazy.dynamicStartEnabled && lazy.toolbarButtonEnabled) {
++      if (!lazy.CustomizableUI.getWidget(WIDGET_ID)?.provider) {
++        lazy.CustomizableUI.createWidget({
++          id: WIDGET_ID,
++          l10nId: "remote-control-toolbar-button",
++          type: "view",
++          viewId: VIEW_ID,
++          defaultArea: lazy.CustomizableUI.AREA_NAVBAR,
++          onCreated: node => {
++            node.setAttribute("badged", "true");
++            this.#updateButton(node);
++          },
++          onViewShowing: event => this.#onViewShowing(event),
++          onViewHiding: event => this.#onViewHiding(event),
++        });
++      }
+       lazy.RemoteControlServers.addListener(this.#onServersChanged);
+     } else {
++      if (!lazy.dynamicStartEnabled && lazy.RemoteControlServers.runningDynamically) {
++        lazy.RemoteControlServers.stop().catch(e => {
++          console.error("Failed to stop AI Control servers on disable:", e);
++        });
++      }
+       lazy.CustomizableUI.destroyWidget(WIDGET_ID);
+       lazy.RemoteControlServers.removeListener(this.#onServersChanged);
+     }
+   }
+ 
++  onPanelPrefChange() {
++    if (!this.#initialized) {
++      return;
++    }
++    this.#updateAllWindows();
++  }
++
+   handleEvent(event) {
+-    if (event.target.id == `${VIEW_ID}-toggle-button`) {
+-      this.#onToggleCommand();
++    const target = event.target;
++    if (!target) {
++      return;
++    }
++
++    if (event.type === "command") {
++      if (target.id === PROMPT_CHECKBOX_ID) {
++        Services.prefs.setBoolPref(PREF_PROMPT_ENABLED, !!target.checked);
++      } else if (target.id === AUTOSTART_CHECKBOX_ID) {
++        Services.prefs.setBoolPref(PREF_AUTOSTART, !!target.checked);
++      } else if (target.id === SETTINGS_BUTTON_ID) {
++        this.#openSettings(target);
++      }
++      return;
++    }
++
++    if (event.type === "click") {
++      if (target.id === TOGGLE_BUTTON_ID) {
++        this.#onToggleCommand();
++      } else if (target.id === COPY_BIDI_ID) {
++        this.#copyWithFeedback(
++          target,
++          lazy.RemoteControlServers.bidiUrl,
++          "remote-control-panel-copy-button"
++        );
++      } else if (target.id === COPY_MARIONETTE_ID) {
++        this.#copyWithFeedback(
++          target,
++          `localhost:${lazy.RemoteControlServers.marionettePort}`,
++          "remote-control-panel-copy-button"
++        );
++      } else if (target.id === COPY_MCP_ID) {
++        this.#copyWithFeedback(
++          target,
++          lazy.RemoteControlServers.mcpCommand,
++          "remote-control-panel-copy-mcp-button"
++        );
++      }
++    }
++  }
++
++  #openSettings(target) {
++    const win = target.ownerGlobal;
++    const panel = target.closest("panel");
++    panel?.hidePopup();
++    win?.openPreferences?.("paneAiControl");
++  }
++
++  #copyWithFeedback(button, text, originalL10nId) {
++    try {
++      const clipboard = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(
++        Ci.nsIClipboardHelper
++      );
++      clipboard.copyString(text);
++    } catch (e) {
++      console.error("Failed to copy AI Control endpoint:", e);
++      return;
+     }
++
++    const prevTimer = this.#copyTimers.get(button);
++    if (prevTimer) {
++      lazy.clearTimeout(prevTimer);
++    }
++
++    button.ownerDocument.l10n.setAttributes(
++      button,
++      "remote-control-panel-copied-button"
++    );
++
++    const timer = lazy.setTimeout(() => {
++      this.#copyTimers.delete(button);
++      if (button.isConnected) {
++        button.ownerDocument.l10n.setAttributes(button, originalL10nId);
++      }
++    }, 1500);
++    this.#copyTimers.set(button, timer);
+   }
+ 
+   #onServersChanged = () => {
+@@ -145,11 +326,13 @@
+ 
+   #onViewHiding(event) {
+     event.target.removeEventListener("click", this);
++    event.target.removeEventListener("command", this);
+   }
+ 
+   #onViewShowing(event) {
+     const panelview = event.target;
+     panelview.addEventListener("click", this);
++    panelview.addEventListener("command", this);
+     this.#updatePanel(panelview);
+   }
+ 
+@@ -169,40 +352,88 @@
+ 
+   #updateButton(node) {
+     const isRunning = lazy.RemoteControlServers.runningDynamically;
++    const isConnected =
++      isRunning && lazy.RemoteControlServers.hasActiveSession;
+ 
+-    // Selects the icon with the status dot, see toolbarbutton-icons.css.
+     node.toggleAttribute("remote-control-running", isRunning);
++    node.toggleAttribute("remote-control-connected", isConnected);
+ 
+-    // The state has to be part of the accessible name as well, so that it is
+-    // not only conveyed by the color of the icon.
+-    node.ownerDocument.l10n.setAttributes(
+-      node,
+-      isRunning
+-        ? "remote-control-toolbar-button-on"
+-        : "remote-control-toolbar-button"
+-    );
++    let l10nId = "remote-control-toolbar-button";
++    if (isConnected) {
++      l10nId = "remote-control-toolbar-button-connected";
++    } else if (isRunning) {
++      l10nId = "remote-control-toolbar-button-on";
++    }
++    node.ownerDocument.l10n.setAttributes(node, l10nId);
+   }
+ 
+   #updatePanel(panelview) {
++    const doc = panelview.ownerDocument;
+     const isRunning = lazy.RemoteControlServers.runningDynamically;
++    const isConnected =
++      isRunning && lazy.RemoteControlServers.hasActiveSession;
++    const lastError = lazy.RemoteControlServers.lastError;
+ 
+     panelview.toggleAttribute("remote-control-running", isRunning);
++    panelview.toggleAttribute("remote-control-connected", isConnected);
+ 
+-    panelview.ownerDocument.l10n.setAttributes(
++    let statusL10nId = "remote-control-panel-status-stopped";
++    if (isConnected) {
++      statusL10nId = "remote-control-panel-status-connected";
++    } else if (isRunning) {
++      statusL10nId = "remote-control-panel-status-running";
++    }
++    doc.l10n.setAttributes(
+       panelview.querySelector(`#${STATUS_TEXT_ID}`),
+-      isRunning
+-        ? "remote-control-panel-status-running"
+-        : "remote-control-panel-status-stopped"
++      statusL10nId
+     );
++
++    const errorEl = panelview.querySelector(`#${ERROR_TEXT_ID}`);
++    if (errorEl) {
++      errorEl.hidden = !lastError;
++      errorEl.textContent = lastError || "";
++    }
++
+     const toggleButton = panelview.querySelector(`#${TOGGLE_BUTTON_ID}`);
+-    toggleButton.disabled = this.#toggling;
+-    panelview.ownerDocument.l10n.setAttributes(
+-      toggleButton,
+-      isRunning
+-        ? "remote-control-panel-turn-off-button"
+-        : "remote-control-panel-turn-on-button"
++    if (toggleButton) {
++      toggleButton.disabled = this.#toggling;
++      let toggleL10nId = "remote-control-panel-turn-on-button";
++      if (isConnected) {
++        toggleL10nId = "remote-control-panel-disconnect-button";
++      } else if (isRunning) {
++        toggleL10nId = "remote-control-panel-turn-off-button";
++      }
++      doc.l10n.setAttributes(toggleButton, toggleL10nId);
++    }
++
++    const bidiEl = panelview.querySelector(`#${BIDI_VALUE_ID}`);
++    if (bidiEl) {
++      const bidiPort = lazy.RemoteControlServers.bidiPort;
++      bidiEl.textContent =
++        bidiPort > 0 ? `localhost:${bidiPort}` : "localhost (auto)";
++    }
++
++    const marionetteEl = panelview.querySelector(`#${MARIONETTE_VALUE_ID}`);
++    if (marionetteEl) {
++      const mPort = lazy.RemoteControlServers.marionettePort;
++      marionetteEl.textContent =
++        mPort > 0 ? `localhost:${mPort}` : "localhost (auto)";
++    }
++
++    const promptCheckbox = panelview.querySelector(`#${PROMPT_CHECKBOX_ID}`);
++    if (promptCheckbox) {
++      promptCheckbox.checked = lazy.promptEnabled;
++    }
++
++    const autostartCheckbox = panelview.querySelector(
++      `#${AUTOSTART_CHECKBOX_ID}`
+     );
++    if (autostartCheckbox) {
++      autostartCheckbox.checked = lazy.autostartEnabled;
++    }
+   }
++
++  QueryInterface = ChromeUtils.generateQI(["nsIObserver"]);
+ }
+ 
+ export const RemoteControlPanel = new RemoteControlPanelClass();
+--- a/browser/components/remotecontrol/content/remoteControlPanel.inc.xhtml
++++ b/browser/components/remotecontrol/content/remoteControlPanel.inc.xhtml
+@@ -4,23 +4,80 @@
+ 
+ <panelview id="remote-control-panel" class="PanelUI-subView" role="document">
+   <vbox id="remote-control-panel-container">
+-    <hbox id="remote-control-panel-header">
++    <hbox id="remote-control-panel-header" align="center">
+       <html:img id="remote-control-panel-icon" src="chrome://browser/skin/remote-control.svg" alt=""/>
+       <html:h1 id="remote-control-panel-title" data-l10n-id="remote-control-panel-heading"/>
++      <spacer flex="1"/>
++      <hbox id="remote-control-panel-status" align="center">
++        <html:span id="remote-control-panel-status-dot"/>
++        <description id="remote-control-panel-status-text" aria-live="polite"/>
++      </hbox>
+     </hbox>
+ 
+     <description class="remote-control-panel-description" data-l10n-id="remote-control-panel-summary"/>
+-    <description class="remote-control-panel-description" data-l10n-id="remote-control-panel-warning"/>
+ 
+-    <hbox id="remote-control-panel-status">
+-      <html:img id="remote-control-panel-status-dot" src="chrome://browser/skin/notification-fill-12.svg" alt=""/>
+-      <description id="remote-control-panel-status-text" aria-live="polite"/>
+-    </hbox>
++    <description id="remote-control-panel-error" hidden="true"/>
+ 
+     <html:moz-button
+       type="primary"
+       id="remote-control-panel-toggle-button"
+       closemenu="none"
+     ></html:moz-button>
++
++    <vbox id="remote-control-panel-endpoints">
++      <hbox class="remote-control-endpoint-row" align="center">
++        <vbox flex="1" class="remote-control-endpoint-info">
++          <description class="remote-control-endpoint-label" data-l10n-id="remote-control-panel-bidi-label"/>
++          <description id="remote-control-panel-bidi-value" class="remote-control-endpoint-value"/>
++        </vbox>
++        <html:moz-button
++          id="remote-control-panel-copy-bidi"
++          size="small"
++          closemenu="none"
++          data-l10n-id="remote-control-panel-copy-button"
++        ></html:moz-button>
++      </hbox>
++      <hbox class="remote-control-endpoint-row" align="center">
++        <vbox flex="1" class="remote-control-endpoint-info">
++          <description class="remote-control-endpoint-label" data-l10n-id="remote-control-panel-marionette-label"/>
++          <description id="remote-control-panel-marionette-value" class="remote-control-endpoint-value"/>
++        </vbox>
++        <html:moz-button
++          id="remote-control-panel-copy-marionette"
++          size="small"
++          closemenu="none"
++          data-l10n-id="remote-control-panel-copy-button"
++        ></html:moz-button>
++      </hbox>
++      <html:moz-button
++        id="remote-control-panel-copy-mcp"
++        size="small"
++        closemenu="none"
++        data-l10n-id="remote-control-panel-copy-mcp-button"
++      ></html:moz-button>
++    </vbox>
++
++    <vbox id="remote-control-panel-quick-options">
++      <checkbox
++        id="remote-control-panel-prompt-checkbox"
++        closemenu="none"
++        data-l10n-id="remote-control-panel-prompt-checkbox"
++      />
++      <checkbox
++        id="remote-control-panel-autostart-checkbox"
++        closemenu="none"
++        data-l10n-id="remote-control-panel-autostart-checkbox"
++      />
++    </vbox>
++  </vbox>
++
++  <toolbarseparator/>
++
++  <vbox class="panel-subview-body" id="remote-control-panel-footer">
++    <toolbarbutton
++      id="remote-control-panel-settings-button"
++      class="subviewbutton"
++      data-l10n-id="remote-control-panel-settings-button"
++    />
+   </vbox>
+ </panelview>
+--- a/browser/themes/shared/icons/remote-control.svg
++++ b/browser/themes/shared/icons/remote-control.svg
+@@ -1,2 +1,2 @@
+ <!-- Tasteful Browser: Phosphor Icon (MIT License) -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 256 256" fill="context-fill" fill-opacity="context-fill-opacity"><path d="M128,88a40,40,0,1,0,40,40A40,40,0,0,0,128,88Zm0,64a24,24,0,1,1,24-24A24,24,0,0,1,128,152Zm73.71,7.14a80,80,0,0,1-14.08,22.2,8,8,0,0,1-11.92-10.67,63.95,63.95,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67,80.08,80.08,0,0,1,14.08,84.47ZM69,103.09a64,64,0,0,0,11.26,67.58,8,8,0,0,1-11.92,10.67,79.93,79.93,0,0,1,0-106.67A8,8,0,1,1,80.29,85.34,63.77,63.77,0,0,0,69,103.09ZM248,128a119.58,119.58,0,0,1-34.29,84,8,8,0,1,1-11.42-11.2,103.9,103.9,0,0,0,0-145.56A8,8,0,1,1,213.71,44,119.58,119.58,0,0,1,248,128ZM53.71,200.78A8,8,0,1,1,42.29,212a119.87,119.87,0,0,1,0-168,8,8,0,1,1,11.42,11.2,103.9,103.9,0,0,0,0,145.56Z"/></svg>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 256 256" fill="context-fill" fill-opacity="context-fill-opacity"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48Zm16,144a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V80A16,16,0,0,1,56,64H200a16,16,0,0,1,16,16Zm-52-56H92a28,28,0,0,0,0,56h72a28,28,0,0,0,0-56Zm-24,16v24H116V152ZM80,164a12,12,0,0,1,12-12h8v24H92A12,12,0,0,1,80,164Zm84,12h-8V152h8a12,12,0,0,1,0,24ZM72,108a12,12,0,1,1,12,12A12,12,0,0,1,72,108Zm88,0a12,12,0,1,1,12,12A12,12,0,0,1,160,108Z"/></svg>
+--- a/browser/themes/shared/toolbarbutton-icons.css
++++ b/browser/themes/shared/toolbarbutton-icons.css
+@@ -352,26 +352,32 @@
+ #remote-control-toolbar-button {
+   list-style-image: url("chrome://browser/skin/remote-control.svg");
+ 
+-  /* While running, tint the icon and display a colored dot. */
++  /* While running, tint the icon and display a colored status dot. */
+   &[remote-control-running] {
+     --toolbarbutton-icon-fill: var(--icon-color-success);
+ 
+-    /* Same dot styling as the .toolbarbutton-badge.feature-callout rule in
+-     * toolbarbuttons.css, duplicated here because this badge is keyed off an
+-     * attribute rather than a class. Keep both in sync. */
+     > .toolbarbutton-badge-stack > .toolbarbutton-badge {
+-      width: var(--toolbarbutton-badge-size);
+-      height: var(--toolbarbutton-badge-size);
++      width: 6px;
++      height: 6px;
+       min-width: auto;
+-      box-shadow: none;
++      box-shadow: 0 0 0 1.5px var(--toolbar-bgcolor);
+       border: none;
++      border-radius: 50%;
+       padding: 0;
+       display: block;
+       /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-      margin: -7px 0 0 !important;
++      margin: -3px 0 0 !important;
+       /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-      margin-inline-end: -6px !important;
+-      background: url("chrome://global/skin/icons/badge-blue.svg");
++      margin-inline-end: -3px !important;
++      background: var(--icon-color-success);
++    }
++  }
++
++  &[remote-control-connected] {
++    --toolbarbutton-icon-fill: var(--icon-color-warning);
++
++    > .toolbarbutton-badge-stack > .toolbarbutton-badge {
++      background: var(--icon-color-warning);
+     }
+   }
+ }
+--- a/browser/themes/shared/customizableui/panelUI-shared.css
++++ b/browser/themes/shared/customizableui/panelUI-shared.css
+@@ -2601,15 +2601,16 @@
+   margin-inline: 0 var(--space-small);
+ }
+ 
+-/* Remote Control Panel */
++/* Remote Control Panel (AI Control) */
+ 
+ #remote-control-panel {
+-  max-width: var(--menu-panel-width);
++  width: 320px;
++  max-width: 340px;
+ }
+ 
+ #remote-control-panel-container {
+-  padding: var(--space-large);
+-  gap: var(--space-medium);
++  padding: var(--space-medium) var(--space-large);
++  gap: var(--space-small);
+ }
+ 
+ #remote-control-panel-header {
+@@ -2619,8 +2620,8 @@
+ 
+ #remote-control-panel-icon {
+   flex: none;
+-  width: var(--icon-size-xlarge);
+-  height: var(--icon-size-xlarge);
++  width: 18px;
++  height: 18px;
+   -moz-context-properties: fill, fill-opacity;
+   fill: currentColor;
+ }
+@@ -2633,40 +2634,107 @@
+ 
+ .remote-control-panel-description {
+   margin: 0;
++  font-size: var(--font-size-small);
+   color: var(--text-color-deemphasized);
+ }
+ 
++#remote-control-panel-error {
++  margin: 0;
++  padding: 6px 8px;
++  border-radius: var(--border-radius-small);
++  background: color-mix(in srgb, var(--icon-color-critical) 14%, transparent);
++  color: var(--icon-color-critical);
++  font-size: var(--font-size-small);
++}
++
+ #remote-control-panel-status {
+   align-items: center;
+-  gap: var(--space-small);
+-  padding: var(--space-small);
++  gap: 6px;
++  padding: 2px 8px;
+   border: 1px solid var(--border-color);
+-  border-radius: var(--border-radius-medium);
++  border-radius: 999px;
++  font-size: var(--font-size-small);
+ }
+ 
+ #remote-control-panel-status > description {
+   margin: 0;
++  font-size: var(--font-size-small);
++  font-weight: var(--font-weight-semibold);
+ }
+ 
+ #remote-control-panel-status-dot {
++  display: inline-block;
+   flex: none;
+-  width: var(--icon-size-xsmall);
+-  height: var(--icon-size-xsmall);
+-  -moz-context-properties: fill, fill-opacity;
+-  fill: var(--icon-color);
+-  fill-opacity: 0.5;
++  width: 7px;
++  height: 7px;
++  border-radius: 50%;
++  background: var(--text-color-deemphasized);
++  opacity: 0.55;
+ }
+ 
+ #remote-control-panel[remote-control-running] #remote-control-panel-status-dot {
+-  fill: var(--icon-color-success);
+-  fill-opacity: 1;
++  background: var(--icon-color-success);
++  opacity: 1;
++}
++
++#remote-control-panel[remote-control-connected] #remote-control-panel-status-dot {
++  background: var(--icon-color-warning);
++  opacity: 1;
+ }
+ 
+ #remote-control-panel-toggle-button {
++  margin: 4px 0 2px;
++  width: 100%;
++}
++
++#remote-control-panel-endpoints {
++  gap: 6px;
++  padding: 8px 10px;
++  border: 1px solid var(--border-color);
++  border-radius: var(--border-radius-medium);
++  background: color-mix(in srgb, currentColor 4%, transparent);
++}
++
++.remote-control-endpoint-row {
++  gap: var(--space-small);
++}
++
++.remote-control-endpoint-info {
++  min-width: 0;
++}
++
++.remote-control-endpoint-label {
+   margin: 0;
++  font-size: 11px;
++  color: var(--text-color-deemphasized);
++}
++
++.remote-control-endpoint-value {
++  margin: 0;
++  font-family: monospace;
++  font-size: 12px;
++  user-select: text;
++}
++
++#remote-control-panel-copy-mcp {
++  margin-top: 2px;
+   width: 100%;
+ }
+ 
++#remote-control-panel-quick-options {
++  gap: 2px;
++  margin-top: 2px;
++}
++
++#remote-control-panel-quick-options > checkbox {
++  margin: 0;
++  font-size: var(--font-size-small);
++}
++
++#remote-control-panel-footer {
++  padding: 4px;
++}
++
+ /* Report Broken Site panels */
+ 
+ .report-broken-site-view {
+--- a/browser/locales-preview/remoteControl.ftl
++++ b/browser/locales-preview/remoteControl.ftl
+@@ -5,37 +5,57 @@
+ ## Remote control banners
+ 
+ # Dynamic start banner
+-remote-control-dynamic-start-banner-message = Remote control has been turned on for this browser session. Turn it off if this was not intentional.
+-remote-control-dynamic-start-banner-stop-button = Turn off remote control
++remote-control-dynamic-start-banner-message = AI Control is listening for external AI agents on this session. Turn it off if this was not intentional.
++remote-control-dynamic-start-banner-stop-button = Turn off AI Control
+   .accesskey = T
+-remote-control-dynamic-start-banner-disable-button = Disable remote control permanently
++remote-control-dynamic-start-banner-disable-button = Disable AI Control permanently
+   .accesskey = D
+ 
+ # Message displayed in the banner after clicking on the stop button
+-remote-control-dynamic-start-banner-stopped-message = Remote control has been turned off.
++remote-control-dynamic-start-banner-stopped-message = AI Control has been turned off.
+ 
+ # Message displayed in the banner after clicking on the disable button
+-remote-control-dynamic-start-banner-disabled-message = Remote control has been turned off and can no longer be turned on for this profile.
++remote-control-dynamic-start-banner-disabled-message = AI Control has been turned off and disabled for this profile. You can re-enable it in Settings → AI Control.
+ 
+ # Connected banner is never shown at the same time as the dynamic start banner
+-remote-control-connected-banner-message = An application is now controlling this browser session. It can read the content of your tabs, access your saved data, and navigate to any website.
++remote-control-connected-banner-message = An external AI agent is controlling this browser session. It can inspect tabs, read page data, run scripts, and navigate websites.
+ remote-control-connected-banner-disconnect-button = Disconnect
+   .accesskey = D
+ 
+ ## Remote control toolbar button and panel
+ 
+ remote-control-toolbar-button =
+-    .label = Remote control
+-    .tooltiptext = Manage remote control for { -brand-short-name }
++    .label = AI Control
++    .tooltiptext = AI Control — Off (click to manage external AI agent access)
+ remote-control-toolbar-button-on =
+-    .label = Remote control (on)
+-    .tooltiptext = Remote control is on for { -brand-short-name }
+-remote-control-panel-heading = Remote control for AI assistants
+-remote-control-panel-summary = Remote control allows AI assistants to connect to { -brand-short-name } and help you browse, fill in forms, and automate repetitive tasks.
+-remote-control-panel-warning = When remote control is on, other applications on this computer might request to connect to { -brand-short-name }.
+-remote-control-panel-status-running = Ready to accept connections
+-remote-control-panel-status-stopped = Not accepting connections
++    .label = AI Control (ready)
++    .tooltiptext = AI Control — Listening for external AI agents
++remote-control-toolbar-button-connected =
++    .label = AI Control (connected)
++    .tooltiptext = AI Control — An external AI agent is connected
++remote-control-panel-heading = AI Control
++remote-control-panel-summary = Let external AI agents and coding harnesses navigate, inspect, and debug websites in { -brand-short-name }.
++remote-control-panel-warning = Local loopback connections only. Other local applications may request to connect while listening.
++remote-control-panel-status-running = Ready
++remote-control-panel-status-stopped = Off
++remote-control-panel-status-connected = Connected
+ remote-control-panel-turn-on-button =
+-    .label = Turn on
++    .label = Turn on AI Control
+ remote-control-panel-turn-off-button =
+-    .label = Turn off
++    .label = Turn off AI Control
++remote-control-panel-disconnect-button =
++    .label = Disconnect agent
++remote-control-panel-bidi-label = WebDriver BiDi
++remote-control-panel-marionette-label = Marionette
++remote-control-panel-copy-button =
++    .label = Copy
++remote-control-panel-copied-button =
++    .label = Copied
++remote-control-panel-copy-mcp-button =
++    .label = Copy MCP command (firefox-devtools-mcp)
++remote-control-panel-prompt-checkbox =
++    .label = Ask before an agent connects
++remote-control-panel-autostart-checkbox =
++    .label = Auto-start on browser launch
++remote-control-panel-settings-button =
++    .label = AI Control Settings…
+--- a/browser/components/preferences/preferences.xhtml
++++ b/browser/components/preferences/preferences.xhtml
+@@ -44,6 +44,7 @@
+   <link rel="localization" href="preview/smartTabGroups.ftl"/>
+   <link rel="localization" href="preview/privacyPreferences.ftl"/>
+   <link rel="localization" href="preview/widgets.ftl"/>
++  <link rel="localization" href="preview/remoteControl.ftl"/>
+   <link rel="localization" href="browser/ipProtection.ftl"/>
+   <link rel="localization" href="browser/aiFeatures.ftl"/>
+ 
+@@ -162,6 +163,11 @@
+         iconsrc="chrome://browser/skin/translations.svg"
+         data-l10n-id="pane-languages-title2">
+       </html:moz-page-nav-button>
++      <html:moz-page-nav-button id="category-ai-control"
++        view="paneAiControl"
++        iconsrc="chrome://browser/skin/remote-control.svg"
++        data-l10n-id="pane-ai-control-title">
++      </html:moz-page-nav-button>
+       <html:moz-page-nav-button id="category-ai-features"
+         view="paneAi"
+         iconsrc="chrome://global/skin/icons/highlights.svg"
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -281,6 +281,17 @@
+     iconSrc: "chrome://global/skin/icons/eye.svg",
+     visible: () => srdSectionPrefs.all,
+   },
++  aiControl: {
++    l10nId: "preferences-ai-control-header",
++    iconSrc: "chrome://browser/skin/remote-control.svg",
++    groupIds: [
++      "aiControlOverview",
++      "aiControlSafety",
++      "aiControlProtocols",
++      "aiControlQuickConnect",
++    ],
++    module: "chrome://browser/content/preferences/config/aiControl.mjs",
++  },
+   ai: {
+     l10nId: "preferences-ai-controls-header3",
+     iconSrc: "chrome://global/skin/icons/highlights.svg",
+--- a/browser/components/preferences/jar.mn
++++ b/browser/components/preferences/jar.mn
+@@ -29,6 +29,7 @@
+    content/browser/preferences/config/accessibility.mjs                 (config/accessibility.mjs)
+    content/browser/preferences/config/appearance.mjs                    (config/appearance.mjs)
+    content/browser/preferences/config/browser-icon.mjs                  (config/browser-icon.mjs)
++   content/browser/preferences/config/aiControl.mjs                    (config/aiControl.mjs)
+    content/browser/preferences/config/aiFeatures.mjs                    (config/aiFeatures.mjs)
+    content/browser/preferences/config/firefoxLabs.mjs                   (config/firefoxLabs.mjs)
+    content/browser/preferences/config/moreFromMozilla.mjs               (config/moreFromMozilla.mjs)
+--- /dev/null
++++ b/browser/components/preferences/config/aiControl.mjs
+@@ -0,0 +1,489 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++import { Preferences } from "chrome://global/content/preferences/Preferences.mjs";
++import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  RemoteControlServers:
++    "moz-src:///browser/components/remotecontrol/RemoteControlServers.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const PREF_DYNAMIC_START_ENABLED = "remote.experimental.dynamicstart.enabled";
++const PREF_AUTOSTART = "remote.experimental.dynamicstart.autostart";
++const PREF_TOOLBAR_BUTTON = "remote.experimental.dynamicstart.toolbarButton";
++const PREF_BIDI_PORT = "remote.experimental.dynamicstart.port";
++const PREF_PROMPT_ENABLED = "remote.experimental.dynamicstart.prompt.enabled";
++const PREF_BANNER_ENABLED = "remote.experimental.dynamicstart.banner.enabled";
++const PREF_CONNECTION_BANNER_ENABLED =
++  "remote.experimental.dynamicstart.connectionbanner.enabled";
++const PREF_EXPERIMENTAL_BIDI = "remote.experimental.enabled";
++const PREF_MARIONETTE_PORT = "marionette.port";
++
++Preferences.addAll([
++  { id: PREF_DYNAMIC_START_ENABLED, type: "bool" },
++  { id: PREF_AUTOSTART, type: "bool" },
++  { id: PREF_TOOLBAR_BUTTON, type: "bool" },
++  { id: PREF_BIDI_PORT, type: "int" },
++  { id: PREF_PROMPT_ENABLED, type: "bool" },
++  { id: PREF_BANNER_ENABLED, type: "bool" },
++  { id: PREF_CONNECTION_BANNER_ENABLED, type: "bool" },
++  { id: PREF_EXPERIMENTAL_BIDI, type: "bool" },
++  { id: PREF_MARIONETTE_PORT, type: "int" },
++]);
++
++let gTogglingServers = false;
++
++function subscribeToServerState(emitChange) {
++  lazy.RemoteControlServers.addListener(emitChange);
++  return () => lazy.RemoteControlServers.removeListener(emitChange);
++}
++
++function copyTextToClipboard(text) {
++  const clipboard = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(
++    Ci.nsIClipboardHelper
++  );
++  clipboard.copyString(text);
++}
++
++function addCopyButtonSetting(id, getText, defaultL10nId) {
++  let copied = false;
++  let timer = null;
++  let emitFn = null;
++
++  Preferences.addSetting({
++    id,
++    setup(emitChange) {
++      emitFn = emitChange;
++      return () => {
++        emitFn = null;
++        if (timer) {
++          lazy.clearTimeout(timer);
++          timer = null;
++        }
++      };
++    },
++    getControlConfig(config) {
++      return {
++        ...config,
++        l10nId: copied ? "ai-control-copied-button" : defaultL10nId,
++      };
++    },
++    onUserClick() {
++      try {
++        copyTextToClipboard(getText());
++        copied = true;
++        emitFn?.();
++        if (timer) {
++          lazy.clearTimeout(timer);
++        }
++        timer = lazy.setTimeout(() => {
++          timer = null;
++          copied = false;
++          emitFn?.();
++        }, 1500);
++      } catch (e) {
++        console.error("Failed to copy AI Control value:", e);
++      }
++    },
++  });
++}
++
++Preferences.addSetting({ id: "aiControlDescription" });
++Preferences.addSetting({ id: "aiControlSessionBox" });
++
++Preferences.addSetting({
++  id: "aiControlStatusBar",
++  deps: ["aiControlFeatureEnabled", "aiControlBiDiPort", "aiControlMarionettePort"],
++  setup: subscribeToServerState,
++  getControlConfig(config) {
++    const lastError = lazy.RemoteControlServers.lastError;
++    if (lastError) {
++      return {
++        ...config,
++        l10nId: "ai-control-status-error",
++        l10nArgs: { error: lastError },
++        controlAttrs: {
++          ...config.controlAttrs,
++          type: "error",
++        },
++      };
++    }
++
++    const isRunning = lazy.RemoteControlServers.runningDynamically;
++    const isConnected =
++      isRunning && lazy.RemoteControlServers.hasActiveSession;
++
++    if (isConnected) {
++      return {
++        ...config,
++        l10nId: "ai-control-status-connected",
++        l10nArgs: {
++          bidiPort: lazy.RemoteControlServers.bidiPort,
++          marionettePort: lazy.RemoteControlServers.marionettePort,
++        },
++        controlAttrs: {
++          ...config.controlAttrs,
++          type: "warning",
++        },
++      };
++    }
++
++    if (isRunning) {
++      return {
++        ...config,
++        l10nId: "ai-control-status-running",
++        l10nArgs: {
++          bidiPort: lazy.RemoteControlServers.bidiPort,
++          marionettePort: lazy.RemoteControlServers.marionettePort,
++        },
++        controlAttrs: {
++          ...config.controlAttrs,
++          type: "success",
++        },
++      };
++    }
++
++    return {
++      ...config,
++      l10nId: "ai-control-status-stopped",
++      controlAttrs: {
++        ...config.controlAttrs,
++        type: "info",
++      },
++    };
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlSessionToggle",
++  deps: ["aiControlFeatureEnabled"],
++  setup: subscribeToServerState,
++  get() {
++    return lazy.RemoteControlServers.runningDynamically;
++  },
++  disabled({ aiControlFeatureEnabled }) {
++    return gTogglingServers || !aiControlFeatureEnabled.value;
++  },
++  set(pressed, _deps, setting) {
++    if (gTogglingServers) {
++      return lazy.RemoteControlServers.runningDynamically;
++    }
++    gTogglingServers = true;
++    setting.onChange();
++
++    const op = pressed
++      ? lazy.RemoteControlServers.start()
++      : lazy.RemoteControlServers.stop();
++
++    op.catch(e => {
++      console.error("Failed to toggle AI Control servers from Settings:", e);
++    }).finally(() => {
++      gTogglingServers = false;
++      setting.onChange();
++    });
++
++    return pressed;
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlFeatureEnabled",
++  pref: PREF_DYNAMIC_START_ENABLED,
++  onUserChange(val) {
++    if (!val && lazy.RemoteControlServers.runningDynamically) {
++      lazy.RemoteControlServers.stop().catch(e => {
++        console.error("Failed to stop AI Control servers:", e);
++      });
++    }
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlAutostart",
++  pref: PREF_AUTOSTART,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++});
++
++Preferences.addSetting({
++  id: "aiControlToolbarButton",
++  pref: PREF_TOOLBAR_BUTTON,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++});
++
++Preferences.addSetting({
++  id: "aiControlPrompt",
++  pref: PREF_PROMPT_ENABLED,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++});
++
++Preferences.addSetting({
++  id: "aiControlBanner",
++  pref: PREF_BANNER_ENABLED,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++});
++
++Preferences.addSetting({
++  id: "aiControlConnectionBanner",
++  pref: PREF_CONNECTION_BANNER_ENABLED,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++});
++
++Preferences.addSetting({
++  id: "aiControlExperimentalBiDi",
++  pref: PREF_EXPERIMENTAL_BIDI,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++});
++
++Preferences.addSetting({
++  id: "aiControlBiDiPort",
++  pref: PREF_BIDI_PORT,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++  get(val) {
++    return String(val ?? 9222);
++  },
++  set(val) {
++    const parsed = Number.parseInt(val, 10);
++    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 65535) {
++      return 9222;
++    }
++    return parsed;
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlMarionettePort",
++  pref: PREF_MARIONETTE_PORT,
++  deps: ["aiControlFeatureEnabled"],
++  disabled: ({ aiControlFeatureEnabled }) => !aiControlFeatureEnabled.value,
++  get(val) {
++    return String(val ?? 2828);
++  },
++  set(val) {
++    const parsed = Number.parseInt(val, 10);
++    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 65535) {
++      return 2828;
++    }
++    return parsed;
++  },
++});
++
++Preferences.addSetting({ id: "aiControlConnectGroup" });
++
++Preferences.addSetting({
++  id: "aiControlConnectMcpItem",
++  deps: ["aiControlMarionettePort"],
++  setup: subscribeToServerState,
++  getControlConfig(config) {
++    return {
++      ...config,
++      l10nArgs: { command: lazy.RemoteControlServers.mcpCommand },
++    };
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlConnectBiDiItem",
++  deps: ["aiControlBiDiPort"],
++  setup: subscribeToServerState,
++  getControlConfig(config) {
++    return {
++      ...config,
++      l10nArgs: { url: lazy.RemoteControlServers.bidiUrl },
++    };
++  },
++});
++
++Preferences.addSetting({
++  id: "aiControlConnectMarionetteItem",
++  deps: ["aiControlMarionettePort"],
++  setup: subscribeToServerState,
++  getControlConfig(config) {
++    return {
++      ...config,
++      l10nArgs: {
++        address: `localhost:${lazy.RemoteControlServers.marionettePort}`,
++      },
++    };
++  },
++});
++
++addCopyButtonSetting(
++  "aiControlCopyMcpButton",
++  () => lazy.RemoteControlServers.mcpCommand,
++  "ai-control-copy-command-button"
++);
++
++addCopyButtonSetting(
++  "aiControlCopyBiDiButton",
++  () => lazy.RemoteControlServers.bidiUrl,
++  "ai-control-copy-button"
++);
++
++addCopyButtonSetting(
++  "aiControlCopyMarionetteButton",
++  () => `localhost:${lazy.RemoteControlServers.marionettePort}`,
++  "ai-control-copy-button"
++);
++
++SettingGroupManager.registerGroups({
++  aiControlOverview: {
++    card: "always",
++    items: [
++      {
++        id: "aiControlDescription",
++        control: "span",
++        l10nId: "ai-control-page-description",
++      },
++      {
++        id: "aiControlStatusBar",
++        control: "moz-message-bar",
++        l10nId: "ai-control-status-stopped",
++        controlAttrs: {
++          role: "status",
++          type: "info",
++        },
++      },
++      {
++        id: "aiControlSessionBox",
++        control: "moz-box-item",
++        items: [
++          {
++            id: "aiControlSessionToggle",
++            l10nId: "ai-control-session-toggle",
++            control: "moz-toggle",
++            headingLevel: 3,
++            controlAttrs: {
++              inputlayout: "inline-end",
++            },
++          },
++        ],
++      },
++      {
++        id: "aiControlFeatureEnabled",
++        l10nId: "ai-control-feature-enabled",
++      },
++      {
++        id: "aiControlAutostart",
++        l10nId: "ai-control-autostart",
++      },
++      {
++        id: "aiControlToolbarButton",
++        l10nId: "ai-control-toolbar-button",
++      },
++    ],
++  },
++  aiControlSafety: {
++    l10nId: "ai-control-safety-heading",
++    headingLevel: 2,
++    items: [
++      {
++        id: "aiControlPrompt",
++        l10nId: "ai-control-prompt-checkbox",
++      },
++      {
++        id: "aiControlBanner",
++        l10nId: "ai-control-banner-checkbox",
++      },
++      {
++        id: "aiControlConnectionBanner",
++        l10nId: "ai-control-connection-banner-checkbox",
++      },
++    ],
++  },
++  aiControlProtocols: {
++    l10nId: "ai-control-protocols-heading",
++    headingLevel: 2,
++    items: [
++      {
++        id: "aiControlExperimentalBiDi",
++        l10nId: "ai-control-experimental-bidi-checkbox",
++      },
++      {
++        id: "aiControlBiDiPort",
++        l10nId: "ai-control-bidi-port-input",
++        control: "moz-input-number",
++        controlAttrs: {
++          min: 0,
++          max: 65535,
++          step: 1,
++        },
++      },
++      {
++        id: "aiControlMarionettePort",
++        l10nId: "ai-control-marionette-port-input",
++        control: "moz-input-number",
++        controlAttrs: {
++          min: 0,
++          max: 65535,
++          step: 1,
++        },
++      },
++    ],
++  },
++  aiControlQuickConnect: {
++    l10nId: "ai-control-connect-heading",
++    headingLevel: 2,
++    items: [
++      {
++        id: "aiControlConnectGroup",
++        control: "moz-box-group",
++        items: [
++          {
++            id: "aiControlConnectMcpItem",
++            control: "moz-box-item",
++            l10nId: "ai-control-connect-mcp-item",
++            l10nArgs: { command: "" },
++            items: [
++              {
++                id: "aiControlCopyMcpButton",
++                control: "moz-button",
++                slot: "actions",
++                l10nId: "ai-control-copy-command-button",
++              },
++            ],
++          },
++          {
++            id: "aiControlConnectBiDiItem",
++            control: "moz-box-item",
++            l10nId: "ai-control-connect-bidi-item",
++            l10nArgs: { url: "" },
++            items: [
++              {
++                id: "aiControlCopyBiDiButton",
++                control: "moz-button",
++                slot: "actions",
++                l10nId: "ai-control-copy-button",
++              },
++            ],
++          },
++          {
++            id: "aiControlConnectMarionetteItem",
++            control: "moz-box-item",
++            l10nId: "ai-control-connect-marionette-item",
++            l10nArgs: { address: "" },
++            items: [
++              {
++                id: "aiControlCopyMarionetteButton",
++                control: "moz-button",
++                slot: "actions",
++                l10nId: "ai-control-copy-button",
++              },
++            ],
++          },
++        ],
++      },
++    ],
++  },
++});

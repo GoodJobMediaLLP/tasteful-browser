@@ -3,7 +3,7 @@
     "policies": {
         "AIControls": {
             "Translations": {
-                "Value": "available"
+                "Value": "blocked"
             },
             "PDFAltText": {
                 "Value": "blocked"

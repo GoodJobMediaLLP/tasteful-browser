@@ -68,6 +68,7 @@ patches/ui-patches/compact-topbar-icon-spacing.patch
 patches/ui-patches/pref-naming.patch
 patches/ui-patches/remove-branding.patch
 patches/ui-patches/settings-redesign.patch
+patches/ui-patches/ai-agent-remote-control.patch
 patches/ui-patches/trustpanel.patch
 patches/ui-patches/wallpapers.patch
 patches/remote-debugging-package-name.patch

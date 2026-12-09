@@ -126,3 +126,92 @@ update-application-disabled-choose-2 =
 
 update-application-updates-disabled =
     .message = The built-in updater has been disabled. Updates must be managed manually or through an external update mechanism.
+
+## AI Control (External AI Agent Remote Control)
+
+pane-ai-control-title = AI Control
+  .title = AI Control
+preferences-ai-control-header =
+    .heading = AI Control
+    .description = Allow external AI agents and coding harnesses to navigate, inspect, and debug pages in { -brand-short-name }. Built-in local Firefox AI features remain completely disabled.
+
+ai-control-page-description = Connections are restricted to localhost and web content only. Use the bot icon in the top toolbar or the switch below to start and stop agent access at any time.
+
+ai-control-status-stopped =
+    .message = AI Control is off. No remote control ports are listening.
+ai-control-status-running =
+    .message = AI Control is ready on localhost (WebDriver BiDi :{ $bidiPort }, Marionette :{ $marionettePort }).
+ai-control-status-connected =
+    .message = An external AI agent is connected and controlling this session (WebDriver BiDi :{ $bidiPort }, Marionette :{ $marionettePort }).
+ai-control-status-error =
+    .message = Could not start AI Control: { $error }
+
+ai-control-session-toggle =
+    .label = Run AI Control in this session
+    .description = Start WebDriver BiDi and Marionette servers so external AI agents and MCP tools can attach without restarting the browser.
+
+ai-control-feature-enabled =
+    .label = Enable AI Control for this profile
+    .description = Allows starting the remote control servers from the toolbar or settings. Turning this off immediately disconnects any active agent.
+
+ai-control-autostart =
+    .label = Start AI Control automatically when { -brand-short-name } launches
+    .description = Useful for continuous coding workflows so harnesses can connect immediately on startup.
+
+ai-control-toolbar-button =
+    .label = Show AI Control bot icon in the top bar
+    .description = Keeps quick status, endpoint copy buttons, and session controls next to your extensions.
+
+ai-control-safety-heading =
+    .label = Safety & Visibility
+
+ai-control-prompt-checkbox =
+    .label = Ask for permission before an AI agent connects
+    .description = Displays a confirmation dialog whenever an external application tries to attach to this session.
+
+ai-control-banner-checkbox =
+    .label = Show warning banner while AI Control is listening
+    .description = Displays a top bar across windows whenever remote control ports are open.
+
+ai-control-connection-banner-checkbox =
+    .label = Show active session banner with Disconnect button
+    .description = Keeps a visible indicator and one-click Disconnect control while an agent is driving the browser.
+
+ai-control-protocols-heading =
+    .label = Protocols & Ports
+
+ai-control-experimental-bidi-checkbox =
+    .label = Enable experimental WebDriver BiDi commands and events
+    .description = Exposes extended debugging and instrumentation capabilities used by modern AI coding harnesses.
+
+ai-control-bidi-port-input =
+    .label = WebDriver BiDi port
+    .description = Loopback port for WebDriver BiDi (default 9222; set 0 for automatic assignment). Applies next time AI Control starts.
+
+ai-control-marionette-port-input =
+    .label = Marionette port
+    .description = Loopback port for Marionette and firefox-devtools-mcp discovery (default 2828; set 0 for automatic assignment). Applies next time AI Control starts.
+
+ai-control-connect-heading =
+    .label = Connect AI Coding Harnesses
+
+ai-control-connect-mcp-item =
+    .label = MCP Server (Claude Code, Cursor, Cline, Codex)
+    .description = { $command }
+
+ai-control-connect-bidi-item =
+    .label = WebDriver BiDi endpoint
+    .description = { $url }
+
+ai-control-connect-marionette-item =
+    .label = Marionette endpoint
+    .description = { $address }
+
+ai-control-copy-command-button =
+    .label = Copy command
+
+ai-control-copy-button =
+    .label = Copy
+
+ai-control-copied-button =
+    .label = Copied
