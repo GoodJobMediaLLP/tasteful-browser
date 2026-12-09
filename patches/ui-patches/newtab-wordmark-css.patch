@@ -9,7 +9,7 @@ index 1d2a4edfbe..4253eae729 100644
  .logo-and-wordmark {
    $logo-size: 64px;
 -  $wordmark-size: 105px;
-+  $wordmark-size: 200px;
++  $wordmark-size: 270px;
  
    // @nova-cleanup(remove-conditional): Make default behavior, remove .nova-enabled selector
    .nova-enabled & {
@@ -22,7 +22,7 @@ index 1658360902..fff9d85d70 100644
    display: inline-block;
    background: url("chrome://branding/content/firefox-wordmark.svg") no-repeat center center;
 -  background-size: 172px;
-+  background-size: 250px;
++  background-size: 280px;
    margin-inline-start: var(--space-large);
    -moz-context-properties: fill;
    fill: currentColor;
@@ -30,7 +30,7 @@ index 1658360902..fff9d85d70 100644
    /* Wordmark asset width; no matching size token. */
    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
 -  width: 172px;
-+  width: 250px;
++  width: 280px;
  }
  
  .search-inner-wrapper {

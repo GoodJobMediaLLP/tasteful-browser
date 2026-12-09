@@ -12,12 +12,12 @@
 ##
 ## Reference: https://www.mozilla.org/styleguide/communications/translation/
 
--brand-shorter-name = LibreWolf
--brand-short-name = LibreWolf
--brand-full-name = LibreWolf
--brand-shortcut-name = LibreWolf
+-brand-shorter-name = Tasteful Browser
+-brand-short-name = Tasteful Browser
+-brand-full-name = Tasteful Browser
+-brand-shortcut-name = Tasteful Browser
 # This brand name can be used in messages where the product name needs to
 # remain unchanged across different versions (Nightly, Beta, etc.).
--brand-product-name = LibreWolf
--vendor-short-name = LibreWolf
+-brand-product-name = Tasteful Browser
+-vendor-short-name = Tasteful Browser
 trademarkInfo = { " " }

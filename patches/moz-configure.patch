@@ -8,7 +8,7 @@ index 480453713a..3a7a12ade3 100644
  
  project_flag(
      env="MOZ_APP_VENDOR",
-+    default="LibreWolf",
++    default="Tasteful Browser",
      nargs=1,
      help='Used for application.ini\'s "Vendor" field, which also impacts profile location and user-visible fields',
  )
@@ -16,7 +16,7 @@ index 480453713a..3a7a12ade3 100644
  
  project_flag(
      "MOZ_APP_PROFILE",
-+    default="librewolf",
++    default="tasteful-browser",
      nargs=1,
      help='Used for application.ini\'s "Profile" field, which controls profile location',
  )

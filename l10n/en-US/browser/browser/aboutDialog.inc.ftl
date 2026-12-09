@@ -1,1 +1,1 @@
-about-librewolf = LibreWolf is a custom version of Firefox, with the primary goals of privacy, security and user freedom.
+about-librewolf = Tasteful Browser is an open-source browser built on LibreWolf and Firefox, focused on privacy, security, and a refined browsing experience.

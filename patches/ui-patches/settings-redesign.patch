@@ -9,7 +9,7 @@ index cd48402faa..872b257464 100644
     * @see BACKUP_DIR_NAME
     */
 -  static #backupFolderName = "Restore Firefox";
-+  static #backupFolderName = "Restore LibreWolf";
++  static #backupFolderName = "Restore Tasteful Browser";
  
    /**
     * The name of the backup archive file. Should be localized.

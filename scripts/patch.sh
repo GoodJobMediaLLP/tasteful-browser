@@ -81,7 +81,7 @@ fi
 
 # Replace hardcoded "Firefox" strings
 echo "-> Patching appstrings.properties"
-find . -path '*/appstrings.properties' -exec sed -i 's/Firefox/LibreWolf/g' {} \;
+find . -path '*/appstrings.properties' -exec sed -i 's/Firefox/Tasteful Browser/g' {} \;
 
 echo "-> Applying LibreWolf locales"
 find ../l10n -type f ! -name '*.md' -print |

@@ -64,10 +64,10 @@ index 0000000000..cad0ac6b6a
 +<assemblyIdentity
 +        version="1.0.0.0"
 +        processorArchitecture="*"
-+        name="LibreWolf"
++        name="Tasteful Browser"
 +        type="win32"
 +/>
-+<description>LibreWolf</description>
++<description>Tasteful Browser</description>
 +<dependency>
 +        <dependentAssembly>
 +                <assemblyIdentity

@@ -8,17 +8,17 @@
 
 # BrandFullNameInternal is used for some registry and file system values
 # instead of BrandFullName and typically should not be modified.
-!define BrandFullNameInternal "LibreWolf"
-!define BrandFullName         "LibreWolf"
-!define CompanyName           "LibreWolf"
-!define URLInfoAbout          "https://www.libreWolf.gitlab.io"
-!define HelpLink              "https://github.com/LibreWolf-Browser"
+!define BrandFullNameInternal "Tasteful Browser"
+!define BrandFullName         "Tasteful Browser"
+!define CompanyName           "Tasteful Browser"
+!define URLInfoAbout          "https://tastefulbrowser.org"
+!define HelpLink              "https://tastefulbrowser.org"
 
-!define URLStubDownloadX86 "https://github.com/LibreWolf-Browser/LibreWolf/releases"
-!define URLStubDownloadAMD64 "https://github.com/LibreWolf-Browser/LibreWolf/releases"
-!define URLStubDownloadAArch64 "https://github.com/LibreWolf-Browser/LibreWolf/releases"
-!define URLManualDownload "https://github.com/LibreWolf-Browser/LibreWolf/releases"
-!define URLSystemRequirements "https://github.com/LibreWolf-Browser/LibreWolf"
+!define URLStubDownloadX86 "https://tastefulbrowser.org"
+!define URLStubDownloadAMD64 "https://tastefulbrowser.org"
+!define URLStubDownloadAArch64 "https://tastefulbrowser.org"
+!define URLManualDownload "https://tastefulbrowser.org"
+!define URLSystemRequirements "https://tastefulbrowser.org"
 !define Channel "unofficial"
 
 # The installer's certificate name and issuer expected by the stub installer

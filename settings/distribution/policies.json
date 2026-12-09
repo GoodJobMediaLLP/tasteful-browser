@@ -60,7 +60,7 @@
         },
         "ExtensionSettings": {
             "*": {
-                "blocked_install_message": "LibreWolf does not allow installing Language Packs.",
+                "blocked_install_message": "Tasteful Browser does not allow installing Language Packs.",
                 "installation_mode": "allowed",
                 "allowed_types": ["dictionary", "extension", "sitepermission", "theme"]
             },
@@ -92,10 +92,6 @@
         "NoDefaultBookmarks": true,
         "OverridePostUpdatePage": "",
         "SkipTermsOfUse": true,
-        "SupportMenu": {
-            "Title": "LibreWolf Issue Tracker",
-            "URL": "https://librewolf.dev/librewolf/issues"
-        },
         "UserMessaging": {
             "UrlbarInterventions": false,
             "SkipOnboarding": true,
