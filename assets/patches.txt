@@ -105,3 +105,4 @@ patches/tasteful-drag-image-opacity.patch
 patches/tasteful-shortcut-override.patch
 patches/tasteful-media-controller-position.patch
 patches/tasteful-lto-pgo-configure.patch
+patches/ui-patches/flush-window-chrome-edges.patch

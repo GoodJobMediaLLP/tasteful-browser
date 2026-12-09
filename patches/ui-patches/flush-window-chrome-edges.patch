@@ -1,0 +1,42 @@
+Tasteful Browser: Flush window chrome edges to match Chromium/OS window geometry
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1877,8 +1877,8 @@
+ 
+ /* --- Unified Merged Top Header (Tabs + URL Bar + Bookmarks on One Surface) --- */
+ :root:not([inFullscreen], [chromehidden~="toolbar"]) #navigator-toolbox {
+-  margin: 4px 6px 2px 6px !important;
+-  border-radius: 13px !important;
++  margin: 0 !important;
++  border-radius: 0 !important;
+   corner-shape: squircle;
+   background-color: light-dark(#f4f4f4, #0d0d0d) !important;
+   background-image: none !important;
+@@ -1895,7 +1895,7 @@
+ }
+ 
+ :root {
+-  background-color: light-dark(#ffffff, #000000) !important;
++  background-color: light-dark(#f4f4f4, #0d0d0d) !important;
+ }
+ 
+ #TabsToolbar {
+@@ -2149,7 +2149,7 @@
+ 
+ /* --- Material 3 Floating Squircle Content Sheet & Sidebar (Calm Matte Framing) --- */
+ :root:not([inFullscreen], [chromehidden~="toolbar"]) #tabbrowser-tabbox {
+-  margin: 2px 6px 6px 6px !important;
++  margin: 0 5px 5px 5px !important;
+   border-radius: 12px !important;
+   corner-shape: squircle;
+   overflow: clip !important;
+@@ -2165,7 +2165,7 @@
+ }
+ 
+ :root:not([inFullscreen]) #sidebar-box {
+-  margin: 0 0 6px 6px !important;
++  margin: 0 0 5px 5px !important;
+   border-radius: 12px !important;
+   corner-shape: squircle;
+   overflow: clip !important;
