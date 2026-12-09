@@ -5,7 +5,7 @@
 #aboutDialog {
   background-color: light-dark(#ffffff, #000000);
   color: light-dark(#15141a, #ededed);
-  border-bottom: light-dark(#d4d4d4, #262626) 2px solid;
+  border-bottom: none;
 }
 
 #grid {
