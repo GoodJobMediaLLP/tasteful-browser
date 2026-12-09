@@ -93,3 +93,15 @@ patches/webgl-permission.patch
 patches/windows-theming-bug.patch
 patches/window-round.patch
 patches/xdg-dir.patch
+patches/tasteful-sessionwriter-length-hint.patch
+patches/ui-patches/tasteful-open-settings-shortcut.patch
+patches/ui-patches/tasteful-close-tab-on-back.patch
+patches/ui-patches/tasteful-ctrltab-skip-unloaded.patch
+patches/ui-patches/tasteful-smart-pip.patch
+patches/ui-patches/tasteful-subdialog-motion.patch
+patches/ui-patches/tasteful-glance.patch
+patches/tasteful-servo-bool-pref-media.patch
+patches/tasteful-drag-image-opacity.patch
+patches/tasteful-shortcut-override.patch
+patches/tasteful-media-controller-position.patch
+patches/tasteful-lto-pgo-configure.patch

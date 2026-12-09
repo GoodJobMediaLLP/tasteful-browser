@@ -1,0 +1,149 @@
+Tasteful Browser: Restrained GPU-composited SubDialog enter/exit animations with double-rAF reveal and reduced-motion support
+---
+diff --git a/toolkit/modules/SubDialog.sys.mjs b/toolkit/modules/SubDialog.sys.mjs
+--- a/toolkit/modules/SubDialog.sys.mjs
++++ b/toolkit/modules/SubDialog.sys.mjs
+@@ -287,7 +287,43 @@
+     this._closingPromise = new Promise(resolve => {
+       this._resolveClosePromise = resolve;
+     });
+-
++    if (!this._tastefulAnimateClose(() => this._tastefulFinishClose(aEvent))) {
++      this._tastefulFinishClose(aEvent);
++    }
++  },
++
++  _tastefulAnimateClose(aDone) {
++    let box = this._box;
++    if (
++      !box?.classList.contains("dialogBox") ||
++      !this._frame.contentWindow ||
++      this._window.matchMedia("(prefers-reduced-motion: reduce)").matches
++    ) {
++      return false;
++    }
++    let finished = false;
++    let timeoutId;
++    let onAnimationEnd = aEvent => {
++      if (aEvent.target == box) {
++        finish();
++      }
++    };
++    let finish = () => {
++      if (finished) {
++        return;
++      }
++      finished = true;
++      this._window.clearTimeout(timeoutId);
++      box.removeEventListener("animationend", onAnimationEnd);
++      aDone();
++    };
++    box.addEventListener("animationend", onAnimationEnd);
++    box.setAttribute("tasteful-closing", "true");
++    timeoutId = this._window.setTimeout(finish, 400);
++    return true;
++  },
++
++  _tastefulFinishClose(aEvent) {
+     if (this._closingCallback) {
+       try {
+         this._closingCallback.call(null, aEvent);
+@@ -303,6 +339,7 @@
+     // Clear the sizing inline styles.
+     this._frame.removeAttribute("style");
+     // Clear the sizing attributes
++    this._box.removeAttribute("tasteful-closing");
+     this._box.removeAttribute("width");
+     this._box.removeAttribute("height");
+     this._box.style.removeProperty("--box-max-height-requested");
+@@ -542,6 +579,14 @@
+       })
+     );
+     this._overlay.style.visibility = "inherit";
++    await Promise.race([
++      new Promise(resolve =>
++        this._window.requestAnimationFrame(() =>
++          this._window.requestAnimationFrame(resolve)
++        )
++      ),
++      new Promise(resolve => this._window.setTimeout(resolve, 100)),
++    ]);
+     this._overlay.style.opacity = ""; // XXX: focus hack continued from _onContentLoaded
+ 
+     if (this._box.getAttribute("resizable") == "true") {
+diff --git a/browser/themes/shared/tabbrowser/content-area.css b/browser/themes/shared/tabbrowser/content-area.css
+--- a/browser/themes/shared/tabbrowser/content-area.css
++++ b/browser/themes/shared/tabbrowser/content-area.css
+@@ -1289,6 +1289,15 @@
+    * viewport-height changes from being odd to even.) */
+   will-change: transform;
+ 
++  @media (prefers-reduced-motion: no-preference) {
++    animation: tb-dialog-enter 140ms cubic-bezier(0.2, 0.9, 0.25, 1);
++
++    &[tasteful-closing="true"] {
++      animation: tb-dialog-exit 110ms cubic-bezier(0.4, 0, 1, 1) forwards;
++      pointer-events: none;
++    }
++  }
++
+   &:not(.spotlightBox) {
+     box-shadow: var(--dialog-box-shadow);
+     border-radius: var(--dialog-border-radius);
+@@ -1350,6 +1359,28 @@
+      * adjacent to or clipped by the top of the window), or above the window
+      * size. */
+     margin-top: clamp(3px, var(--chrome-offset, 20px) - 5px, calc(100vh - var(--subdialog-inner-height) - 5px));
++  }
++}
++
++@keyframes tb-dialog-enter {
++  from {
++    opacity: 0;
++    transform: translateY(-6px) scale(0.975);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++}
++
++@keyframes tb-dialog-exit {
++  from {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++  to {
++    opacity: 0;
++    transform: translateY(-4px) scale(0.975);
+   }
+ }
+ 
+diff --git a/toolkit/themes/shared/in-content/common-shared.css b/toolkit/themes/shared/in-content/common-shared.css
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1301,6 +1301,24 @@
+   }
+ }
+ 
++@keyframes tb-dialog-exit {
++  from {
++    opacity: 1;
++    transform: translateY(0) scale(1);
++  }
++  to {
++    opacity: 0;
++    transform: translateY(4px) scale(0.975);
++  }
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  .dialogBox[tasteful-closing="true"] {
++    animation: tb-dialog-exit 110ms cubic-bezier(0.4, 0, 1, 1) forwards;
++    pointer-events: none;
++  }
++}
++
+ @keyframes tb-check-spring {
+   0% {
+     transform: scale(0.86);

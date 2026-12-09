@@ -1,0 +1,87 @@
+Allow customizing drag-image opacity via `tasteful.widget.drag-image-opacity` on GTK and Cocoa
+---
+diff --git a/widget/gtk/nsDragSessionSource.cpp b/widget/gtk/nsDragSessionSource.cpp
+--- a/widget/gtk/nsDragSessionSource.cpp
++++ b/widget/gtk/nsDragSessionSource.cpp
+@@ -4,11 +4,13 @@
+ 
+ #include "nsDragSessionSource.h"
+ 
++#include <algorithm>
+ #include <dlfcn.h>
+ #include <gtk/gtk.h>
+ 
+ #include "GRefPtr.h"
+ #include "mozilla/Logging.h"
++#include "mozilla/Preferences.h"
+ #include "mozilla/PresShell.h"
+ #include "mozilla/Services.h"
+ #include "mozilla/StaticPrefs_widget.h"
+@@ -1224,11 +1226,16 @@ bool nsDragSessionSource::SetAlphaPixmap(SourceSurface* aSurface,
+       cairo_image_surface_get_stride(surf), SurfaceFormat::B8G8R8A8);
+   if (!dt) return false;
+ 
++  const float dragOpacity = std::clamp(
++      mozilla::Preferences::GetFloat(
++          "tasteful.widget.drag-image-opacity",
++          static_cast<float>(DRAG_IMAGE_ALPHA_LEVEL)),
++      0.1f, 1.0f);
+   dt->ClearRect(Rect(0, 0, dragRect.width, dragRect.height));
+   dt->DrawSurface(
+       aSurface, Rect(0, 0, dragRect.width, dragRect.height),
+       Rect(0, 0, dragRect.width, dragRect.height), DrawSurfaceOptions(),
+-      DrawOptions(DRAG_IMAGE_ALPHA_LEVEL, CompositionOp::OP_SOURCE));
++      DrawOptions(dragOpacity, CompositionOp::OP_SOURCE));
+ 
+   cairo_surface_mark_dirty(surf);
+   cairo_surface_set_device_offset(surf, -aXOffset, -aYOffset);
+diff --git a/widget/cocoa/nsDragService.mm b/widget/cocoa/nsDragService.mm
+--- a/widget/cocoa/nsDragService.mm
++++ b/widget/cocoa/nsDragService.mm
+@@ -4,8 +4,11 @@
+ 
+ #include "mozilla/Logging.h"
+ 
++#include <algorithm>
++
+ #include "gfxContext.h"
+ #include "gfxPlatform.h"
++#include "mozilla/Preferences.h"
+ #include "mozilla/PresShell.h"
+ #include "mozilla/dom/Document.h"
+ #include "mozilla/dom/DocumentInlines.h"
+@@ -199,22 +202,26 @@
+                                             bitsPerPixel:32];
+ 
+   uint8_t* dest = [imageRep bitmapData];
++  const float dragOpacity = std::clamp(
++      mozilla::Preferences::GetFloat("tasteful.widget.drag-image-opacity",
++                                     static_cast<float>(DRAG_TRANSLUCENCY)),
++      0.1f, 1.0f);
+   for (uint32_t i = 0; i < height; ++i) {
+     uint8_t* src = map.mData + i * map.mStride;
+     for (uint32_t j = 0; j < width; ++j) {
+       // Reduce transparency overall by multipying by a factor. Remember, Alpha
+       // is premultipled here. Also, Quartz likes RGBA, so do that translation
+       // as well.
+ #ifdef IS_BIG_ENDIAN
+-      dest[0] = uint8_t(src[1] * DRAG_TRANSLUCENCY);
+-      dest[1] = uint8_t(src[2] * DRAG_TRANSLUCENCY);
+-      dest[2] = uint8_t(src[3] * DRAG_TRANSLUCENCY);
+-      dest[3] = uint8_t(src[0] * DRAG_TRANSLUCENCY);
++      dest[0] = uint8_t(src[1] * dragOpacity);
++      dest[1] = uint8_t(src[2] * dragOpacity);
++      dest[2] = uint8_t(src[3] * dragOpacity);
++      dest[3] = uint8_t(src[0] * dragOpacity);
+ #else
+-      dest[0] = uint8_t(src[2] * DRAG_TRANSLUCENCY);
+-      dest[1] = uint8_t(src[1] * DRAG_TRANSLUCENCY);
+-      dest[2] = uint8_t(src[0] * DRAG_TRANSLUCENCY);
+-      dest[3] = uint8_t(src[3] * DRAG_TRANSLUCENCY);
++      dest[0] = uint8_t(src[2] * dragOpacity);
++      dest[1] = uint8_t(src[1] * dragOpacity);
++      dest[2] = uint8_t(src[0] * dragOpacity);
++      dest[3] = uint8_t(src[3] * dragOpacity);
+ #endif
+       src += 4;
+       dest += 4;

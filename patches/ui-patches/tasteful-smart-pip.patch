@@ -1,0 +1,136 @@
+Tasteful Browser: Smart Picture-in-Picture (skip auto-PiP for muted videos/tabs and add Minimize button)
+---
+diff --git a/toolkit/actors/PictureInPictureChild.sys.mjs b/toolkit/actors/PictureInPictureChild.sys.mjs
+--- a/toolkit/actors/PictureInPictureChild.sys.mjs
++++ b/toolkit/actors/PictureInPictureChild.sys.mjs
+@@ -346,6 +346,7 @@
+       if (
+         video &&
+         PictureInPictureChild.videoIsPlaying(video) &&
++        !video.muted &&
+         PictureInPictureChild.videoIsPiPEligible(video)
+       ) {
+         this.togglePictureInPicture({ video, reason: "AutoPip" }, false);
+diff --git a/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs b/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs
+--- a/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs
++++ b/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs
+@@ -158,6 +158,10 @@
+             break;
+           }
+         } else if (!lazy.PIP_WHEN_SWITCHING_TABS) {
++          break;
++        }
++
++        if (browser.audioMuted) {
+           break;
+         }
+ 
+diff --git a/toolkit/components/pictureinpicture/content/player.js b/toolkit/components/pictureinpicture/content/player.js
+--- a/toolkit/components/pictureinpicture/content/player.js
++++ b/toolkit/components/pictureinpicture/content/player.js
+@@ -265,6 +265,7 @@
+       ? `pictureinpicture-exit-fullscreen-btn2`
+       : `pictureinpicture-fullscreen-btn2`;
+     this.setupTooltip("piphide", "pictureinpicture-piphide-btn");
++    this.setupTooltip("minimize", "pictureinpicture-minimize-btn");
+     this.setupTooltip("fullscreen", strId, "fullscreenToggleShortcut");
+ 
+     // Set the specific remoteType and browsingContextGroupID to use for the
+@@ -924,6 +925,11 @@
+ 
+       case "piphide": {
+         this.onClose(true);
++        break;
++      }
++
++      case "minimize": {
++        window.minimize();
+         break;
+       }
+ 
+diff --git a/toolkit/components/pictureinpicture/content/player.xhtml b/toolkit/components/pictureinpicture/content/player.xhtml
+--- a/toolkit/components/pictureinpicture/content/player.xhtml
++++ b/toolkit/components/pictureinpicture/content/player.xhtml
+@@ -53,6 +53,10 @@
+       class="control-item control-button tooltip-under-controls" data-l10n-id="pictureinpicture-piphide-btn" data-l10n-attrs="tooltip"
+       mac="true"
+       />
++      <button id="minimize"
++      class="control-item control-button tooltip-under-controls" data-l10n-id="pictureinpicture-minimize-btn" data-l10n-attrs="tooltip"
++      mac="true"
++      />
+       <button id="unpip"
+       class="control-item control-button tooltip-under-controls" data-l10n-id="pictureinpicture-unpip-btn" data-l10n-attrs="tooltip"
+       mac="true"
+@@ -60,6 +64,9 @@
+ #else
+       <button id="unpip"
+       class="control-item control-button tooltip-under-controls" data-l10n-id="pictureinpicture-unpip-btn" data-l10n-attrs="tooltip"
++      />
++      <button id="minimize"
++      class="control-item control-button tooltip-under-controls" data-l10n-id="pictureinpicture-minimize-btn" data-l10n-attrs="tooltip"
+       />
+       <button id="piphide"
+       class="control-item control-button tooltip-under-controls" data-l10n-id="pictureinpicture-piphide-btn" data-l10n-attrs="tooltip"
+diff --git a/toolkit/themes/shared/pictureinpicture/player.css b/toolkit/themes/shared/pictureinpicture/player.css
+--- a/toolkit/themes/shared/pictureinpicture/player.css
++++ b/toolkit/themes/shared/pictureinpicture/player.css
+@@ -230,6 +230,8 @@
+   bottom: -3em;
+ }
+ 
++#minimize:focus-visible::after,
++#minimize:hover::after,
+ #piphide:focus-visible::after,
+ #piphide:hover::after,
+ #close:focus-visible::after,
+@@ -240,6 +242,8 @@
+   transform: translateX(1em);
+ }
+ 
++#minimize[mac="true"]:focus-visible::after,
++#minimize[mac="true"]:hover::after,
+ #piphide[mac="true"]:focus-visible::after,
+ #piphide[mac="true"]:hover::after,
+ #unpip:focus-visible::after,
+@@ -317,6 +321,7 @@
+   opacity: 1;
+ }
+ 
++#minimize,
+ #piphide,
+ #close,
+ #unpip {
+@@ -325,10 +330,21 @@
+   fill: var(--close-btn-fill-color);
+ }
+ 
++#minimize:is(:hover, :focus-visible),
+ #piphide:is(:hover, :focus-visible),
+ #close:is(:hover, :focus-visible),
+ #unpip:is(:hover, :focus-visible) {
+   background-color: rgba(255, 255, 255, 0.9);
++}
++
++#minimize {
++  background-image: url("chrome://global/skin/icons/minus.svg");
++  inset-inline-end: 90px;
++  top: 10px;
++}
++
++#minimize[mac="true"] {
++  inset-inline: 90px auto;
+ }
+ 
+ #piphide {
+diff --git a/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl b/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl
+--- a/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl
++++ b/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl
+@@ -117,3 +117,7 @@
+ pictureinpicture-piphide-btn =
+   .aria-label = Play in background
+   .tooltip = Play in background
++
++pictureinpicture-minimize-btn =
++  .aria-label = Minimize
++  .tooltip = Minimize

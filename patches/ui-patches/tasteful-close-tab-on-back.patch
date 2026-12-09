@@ -1,0 +1,66 @@
+diff --git a/browser/base/content/browser-commands.js b/browser/base/content/browser-commands.js
+--- a/browser/base/content/browser-commands.js
++++ b/browser/base/content/browser-commands.js
+@@ -9,14 +9,32 @@
+   Ci.nsIWebNavigation.LOAD_FLAGS_BYPASS_CACHE;
+ 
+ var BrowserCommands = {
++  shouldCloseTabOnBack() {
++    if (!Services.prefs.getBoolPref("tasteful.tabs.close-tab-on-back", true)) {
++      return false;
++    }
++    const tab = gBrowser?.selectedTab;
++    return Boolean(
++      tab?.owner &&
++        tab.owner.isConnected &&
++        !tab.owner.closing &&
++        !tab.pinned &&
++        gBrowser.openTabs.length > 1
++    );
++  },
++
+   back(aEvent) {
+     const where = BrowserUtils.whereToOpenLink(aEvent, false, true);
+ 
+     if (where == "current") {
++      if (!gBrowser.webNavigation.canGoBack && this.shouldCloseTabOnBack()) {
++        gBrowser.removeTab(gBrowser.selectedTab, { animate: true });
++        return;
++      }
+       try {
+         gBrowser.goBack();
+       } catch (ex) {}
+-    } else {
++    } else if (gBrowser.webNavigation.canGoBack) {
+       duplicateTabIn(gBrowser.selectedTab, where, -1);
+     }
+   },
+diff --git a/browser/base/content/browser-gestureSupport.js b/browser/base/content/browser-gestureSupport.js
+--- a/browser/base/content/browser-gestureSupport.js
++++ b/browser/base/content/browser-gestureSupport.js
+@@ -901,7 +901,10 @@
+    * @return true if there is a previous page in history, false otherwise.
+    */
+   canGoBack: function HSA_canGoBack() {
+-    return gBrowser.webNavigation.canGoBack;
++    return (
++      gBrowser.webNavigation.canGoBack ||
++      BrowserCommands.shouldCloseTabOnBack()
++    );
+   },
+ 
+   /**
+diff --git a/browser/base/content/browser.js b/browser/base/content/browser.js
+--- a/browser/base/content/browser.js
++++ b/browser/base/content/browser.js
+@@ -893,7 +893,9 @@
+ 
+   var backDisabled = backCommand.hasAttribute("disabled");
+   var forwardDisabled = forwardCommand.hasAttribute("disabled");
+-  if (backDisabled == aWebNavigation.canGoBack) {
++  var canGoBack =
++    aWebNavigation.canGoBack || BrowserCommands.shouldCloseTabOnBack();
++  if (backDisabled == canGoBack) {
+     if (backDisabled) {
+       backCommand.removeAttribute("disabled");
+     } else {

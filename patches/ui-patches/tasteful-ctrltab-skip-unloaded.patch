@@ -1,0 +1,52 @@
+diff --git a/browser/components/tabbrowser/content/browser-ctrlTab.js b/browser/components/tabbrowser/content/browser-ctrlTab.js
+--- a/browser/components/tabbrowser/content/browser-ctrlTab.js
++++ b/browser/components/tabbrowser/content/browser-ctrlTab.js
+@@ -264,7 +264,14 @@
+   },
+ 
+   get tabList() {
+-    return this._recentlyUsedTabs;
++    const canShowPending = Services.prefs.getBoolPref(
++      "tasteful.ctrlTab.show-pending-tabs",
++      false
++    );
++    if (canShowPending) {
++      return this._recentlyUsedTabs;
++    }
++    return this._recentlyUsedTabs.filter(tab => !tab.hasAttribute("pending"));
+   },
+ 
+   init: function ctrlTab_init() {
+@@ -509,7 +516,7 @@
+   },
+ 
+   open: function ctrlTab_open() {
+-    if (this.isOpen) {
++    if (this.isOpen || this.tabCount < 2) {
+       return;
+     }
+ 
+@@ -613,7 +620,13 @@
+ 
+     document.addEventListener("keyup", this, { mozSystemGroup: true });
+ 
+-    let tabs = gBrowser.visibleTabs;
++    const canShowPending = Services.prefs.getBoolPref(
++      "tasteful.ctrlTab.show-pending-tabs",
++      false
++    );
++    let tabs = canShowPending
++      ? gBrowser.visibleTabs
++      : gBrowser.visibleTabs.filter(tab => !tab.hasAttribute("pending"));
+     if (tabs.length > 2) {
+       this.open();
+     } else if (tabs.length == 2) {
+@@ -654,7 +667,7 @@
+   },
+ 
+   removeClosingTabFromUI: function ctrlTab_removeClosingTabFromUI(aTab) {
+-    if (this.tabCount == 2) {
++    if (this.tabCount <= 2) {
+       this.close();
+       return;
+     }

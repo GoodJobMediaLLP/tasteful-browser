@@ -1,0 +1,186 @@
+--- a/build/moz.configure/lto-pgo.configure
++++ b/build/moz.configure/lto-pgo.configure
+@@ -21,8 +21,6 @@
+ 
+ set_config("MOZ_PROFILE_GENERATE", enable_profile_generate)
+ 
+-set_define("MOZ_PROFILE_GENERATE", enable_profile_generate)
+-
+ option(
+     "--enable-profile-use",
+     env="MOZ_PROFILE_USE",
+@@ -35,6 +33,59 @@
+ imply_option("MOZ_PGO", enable_profile_use)
+ set_config("MOZ_PROFILE_USE", enable_profile_use)
+ 
++option(
++    "--enable-cs-profile-generate",
++    help="Build a context-sensitive PGO instrumented binary",
++)
++
++option(
++    "--enable-cs-profile-use",
++    help="Use context-sensitive profile data during LTO",
++)
++
++
++@depends(
++    "--enable-cs-profile-generate",
++    "--enable-cs-profile-use",
++    "--enable-profile-use",
++    c_compiler,
++    target,
++    select_linker,
++    link,
++)
++@imports("os")
++def cs_profile_mode(
++    generate, use, profile_use, compiler, target, linker, linker_path
++):
++    generate = bool(generate)
++    use = bool(use)
++    if not generate and not use:
++        return namespace(generate=False, use=False)
++    if generate and use:
++        die("Cannot generate and use context-sensitive profiles in one build.")
++    if not profile_use or profile_use[0] != "cross":
++        die("Context-sensitive PGO requires --enable-profile-use=cross.")
++    if compiler.type == "clang-cl" and target.os == "WINNT" and target.cpu == "x86_64":
++        if not linker_path or not os.path.basename(linker_path).startswith("lld-link"):
++            die("Context-sensitive PGO requires lld-link.")
++    elif compiler.type == "clang" and target.kernel == "Linux":
++        if not linker or linker.KIND != "lld":
++            die("Context-sensitive PGO on Linux requires lld.")
++    else:
++        die(
++            "Context-sensitive PGO is only supported for Windows x64 "
++            "(clang-cl + lld-link) and Linux (clang + lld)."
++        )
++    return namespace(generate=generate, use=use)
++
++
++@depends(enable_profile_generate, cs_profile_mode)
++def profile_generate_define(profile_generate, cs_profile):
++    return True if profile_generate or cs_profile.generate else None
++
++
++set_define("MOZ_PROFILE_GENERATE", profile_generate_define)
++
+ llvm_profdata = check_prog(
+     "LLVM_PROFDATA", ["llvm-profdata"], allow_missing=True, paths=clang_search_path
+ )
+@@ -126,6 +177,21 @@
+ )
+ 
+ 
++@depends(c_compiler, cs_profile_mode)
++@imports("os")
++def cs_profile_runtime(compiler, cs_profile):
++    if not cs_profile.generate or compiler.type != "clang-cl":
++        return None
++
++    resource_dir = check_cmd_output(compiler.compiler, "--print-resource-dir").strip()
++    runtime = os.path.join(
++        resource_dir, "lib", "windows", "clang_rt.profile-x86_64.lib"
++    )
++    if not os.path.isfile(runtime):
++        die("Unable to find the context-sensitive profile runtime at %s" % runtime)
++    return runtime
++
++
+ @depends(
+     c_compiler,
+     select_linker,
+@@ -134,6 +200,8 @@
+     target_is_windows,
+     pgo_temporal,
+     orderfile_path,
++    cs_profile_mode,
++    cs_profile_runtime,
+ )
+ @imports("multiprocessing")
+ def pgo_flags(
+@@ -144,6 +212,8 @@
+     target_is_windows,
+     pgo_temporal,
+     orderfile,
++    cs_profile,
++    cs_runtime,
+ ):
+     if compiler.type == "gcc":
+         return namespace(
+@@ -196,15 +266,44 @@
+             # by default)
+             gen_cflags += ["-mllvm", "-enable-name-compression=false"]
+ 
++        use_cflags = [
++            prefix + "-fprofile-use=%s" % profdata,
++            # Some error messages about mismatched profile data
++            # come in via -Wbackend-plugin, so disable those too.
++            "-Wno-error=backend-plugin",
++        ]
++
++        if cs_profile.generate:
++            if compiler.type == "clang-cl":
++                use_cflags += [
++                    prefix + "-fcs-profile-generate",
++                    "-mllvm",
++                    "-enable-name-compression=false",
++                ]
++                use_ldflags += [
++                    "/lto-cs-profile-generate",
++                    "/lto-cs-profile-file:default_%m.profraw",
++                    "-mllvm:-enable-name-compression=false",
++                    "/include:__llvm_profile_runtime",
++                    cs_runtime,
++                ]
++            else:
++                use_cflags += ["-fcs-profile-generate"]
++                use_ldflags += [
++                    "-fcs-profile-generate",
++                    "-Wl,--lto-cs-profile-generate",
++                    "-Wl,--lto-cs-profile-file=default_%m.profraw",
++                ]
++        elif cs_profile.use:
++            if compiler.type == "clang-cl":
++                use_ldflags += ["/lto-cs-profile-file:" + profdata]
++            else:
++                use_ldflags += ["-Wl,--lto-cs-profile-file=" + profdata]
++
+         return namespace(
+             gen_cflags=gen_cflags,
+             gen_ldflags=gen_ldflags,
+-            use_cflags=[
+-                prefix + "-fprofile-use=%s" % profdata,
+-                # Some error messages about mismatched profile data
+-                # come in via -Wbackend-plugin, so disable those too.
+-                "-Wno-error=backend-plugin",
+-            ],
++            use_cflags=use_cflags,
+             use_ldflags=use_ldflags,
+         )
+ 
+@@ -245,6 +344,7 @@
+     if c_compiler.type == "gcc":
+         die("Cannot use cross-language PGO with GCC.")
+ 
++    log.info("Enabling cross-language PGO for Rust")
+     return True
+ 
+ 
+@@ -482,3 +582,15 @@
+ set_config("MOZ_LTO_LDFLAGS", lto.ldflags)
+ set_config("MOZ_LTO_RUST_CROSS", lto.rust_lto)
+ set_config("MOZ_LTO_FAT", lto.fat)
++
++
++@depends(cs_profile_mode, lto)
++def validated_cs_profile_mode(cs_profile, lto):
++    if cs_profile.generate or cs_profile.use:
++        if not lto or lto.rust_lto != "full":
++            die("Context-sensitive PGO requires full cross-language LTO.")
++    return cs_profile
++
++
++set_config("MOZ_CS_PROFILE_GENERATE", validated_cs_profile_mode.generate)
++set_config("MOZ_CS_PROFILE_USE", validated_cs_profile_mode.use)

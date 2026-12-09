@@ -39,5 +39,118 @@ export CFLAGS="-ftrivial-auto-var-init=zero -fwrapv -Wno-backend-plugin $CFLAGS"
 export CXXFLAGS="-ftrivial-auto-var-init=zero -fwrapv -Wno-backend-plugin $CXXFLAGS"
 #export LDFLAGS=
 
+# ==============================================================================
+# Tasteful Browser: Opt-In Modern Hardware & Release Build Optimizations
+# Default dev builds (no TASTEFUL_* env vars) stay fast & incremental-safe.
+#
+# Examples:
+#   TASTEFUL_ARCH=native ./mach build
+#   TASTEFUL_RELEASE_OPT=1 TASTEFUL_ARCH=x86-64-v3 ./mach build
+#   TASTEFUL_RELEASE_OPT=1 TASTEFUL_ARCH=native TASTEFUL_LTO=full ./mach build
+#   TASTEFUL_RELEASE_OPT=1 TASTEFUL_ARCH=x86-64-v3 TASTEFUL_PGO_GENERATE=1 ./mach build
+#   TASTEFUL_RELEASE_OPT=1 TASTEFUL_ARCH=x86-64-v3 TASTEFUL_LTO=full \
+#     TASTEFUL_PGO_USE=1 TASTEFUL_PGO_PROFILE_PATH=/abs/path/merged.profdata ./mach build
+# ==============================================================================
+
+if test -n "$TASTEFUL_ARCH"; then
+  export CFLAGS="${CFLAGS:+$CFLAGS }-march=$TASTEFUL_ARCH"
+  export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-march=$TASTEFUL_ARCH"
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Ctarget-cpu=$TASTEFUL_ARCH"
+fi
+
+if test "$TASTEFUL_RELEASE_OPT" = "1"; then
+  ac_add_options --enable-linker=lld
+  ac_add_options --disable-elf-hack
+
+  ac_add_options --disable-debug-symbols
+  ac_add_options --disable-debug-js-modules
+  ac_add_options --enable-install-strip
+  ac_add_options --enable-strip
+  export STRIP_FLAGS="--strip-debug --strip-unneeded"
+
+  if test "$(uname -s)" = "Linux"; then
+    export MOZ_STDCXX_COMPAT=1
+  fi
+
+  _tasteful_lto_mode="cross,thin"
+  if test "$TASTEFUL_CS_PGO_GENERATE" = "1" || test "$TASTEFUL_CS_PGO_USE" = "1"; then
+    _tasteful_lto_mode="cross,full"
+  elif test "$TASTEFUL_LTO" = "full"; then
+    _tasteful_lto_mode="cross,full"
+  elif test "$TASTEFUL_LTO" = "thin"; then
+    _tasteful_lto_mode="cross,thin"
+  elif test "$TASTEFUL_LTO" = "c-thin"; then
+    _tasteful_lto_mode="thin"
+  elif test "$TASTEFUL_LTO" = "c-full"; then
+    _tasteful_lto_mode="full"
+  elif test "$TASTEFUL_LTO" = "off" || test "$TASTEFUL_LTO" = "0"; then
+    _tasteful_lto_mode="off"
+  fi
+
+  # Guard cross-language LTO/PGO against clang/rustc LLVM version mismatch
+  _tasteful_want_cross=0
+  case "$_tasteful_lto_mode" in
+    cross,*) _tasteful_want_cross=1 ;;
+  esac
+  if test "$TASTEFUL_PGO_GENERATE" = "1" || test "$TASTEFUL_PGO_USE" = "1"; then
+    _tasteful_want_cross=1
+  fi
+
+  if test "$_tasteful_want_cross" = "1" && test -z "$CC" && command -v rustc >/dev/null 2>&1; then
+    _rustc_llvm_major="$(rustc -vV 2>/dev/null | sed -n 's/^LLVM version: \([0-9]*\).*/\1/p')"
+    _moz_clang="$HOME/.mozbuild/clang/bin/clang"
+    _moz_clang_major=""
+    if test -x "$_moz_clang"; then
+      _moz_clang_major="$("$_moz_clang" --version 2>/dev/null | sed -n 's/.*clang version \([0-9]*\).*/\1/p' | head -n1)"
+    fi
+    if test -n "$_rustc_llvm_major" && test -n "$_moz_clang_major" && test "$_moz_clang_major" -lt "$_rustc_llvm_major"; then
+      _sys_clang="$(command -v clang 2>/dev/null)"
+      _sys_clang_major=""
+      if test -n "$_sys_clang" && test -x "$_sys_clang"; then
+        _sys_clang_major="$("$_sys_clang" --version 2>/dev/null | sed -n 's/.*clang version \([0-9]*\).*/\1/p' | head -n1)"
+      fi
+      if test -n "$_sys_clang_major" && test "$_sys_clang_major" -ge "$_rustc_llvm_major"; then
+        export CC="$_sys_clang"
+        export CXX="$(dirname "$_sys_clang")/clang++"
+        export HOST_CC="$CC"
+        export HOST_CXX="$CXX"
+        if test -x "$(dirname "$_sys_clang")/llvm-profdata"; then
+          export LLVM_PROFDATA="$(dirname "$_sys_clang")/llvm-profdata"
+        fi
+      else
+        echo "WARNING: clang LLVM ($_moz_clang_major) < rustc LLVM ($_rustc_llvm_major); falling back to non-cross LTO" >&2
+        _tasteful_lto_mode="${_tasteful_lto_mode#cross,}"
+      fi
+    fi
+  fi
+
+  if test "$TASTEFUL_PGO_GENERATE" = "1"; then
+    mk_add_options "export MOZ_AUTOMATION_PACKAGE_GENERATED_SOURCES=0"
+    ac_add_options --enable-profile-generate=cross
+  else
+    if test "$_tasteful_lto_mode" = "off"; then
+      ac_add_options --disable-lto
+    else
+      export MOZ_LTO="$_tasteful_lto_mode"
+      ac_add_options --enable-lto="$_tasteful_lto_mode"
+    fi
+
+    if test "$TASTEFUL_PGO_USE" = "1"; then
+      ac_add_options --enable-profile-use=cross
+      if test -n "$TASTEFUL_PGO_PROFILE_PATH"; then
+        ac_add_options --with-pgo-profile-path="$TASTEFUL_PGO_PROFILE_PATH"
+      fi
+      if test -n "$TASTEFUL_PGO_JARLOG"; then
+        ac_add_options --with-pgo-jarlog="$TASTEFUL_PGO_JARLOG"
+      fi
+      if test "$TASTEFUL_CS_PGO_GENERATE" = "1"; then
+        ac_add_options --enable-cs-profile-generate
+      elif test "$TASTEFUL_CS_PGO_USE" = "1"; then
+        ac_add_options --enable-cs-profile-use
+      fi
+    fi
+  fi
+fi
+
 # Add your own stuff, libraries, architecture, etc..
 # ex: `cat mozconfig.orig mozconfig.my > mozconfig`

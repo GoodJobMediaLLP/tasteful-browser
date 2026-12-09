@@ -1,0 +1,121 @@
+Support `-moz-bool-pref` as a Chrome/UA-only media query feature in Servo
+---
+diff --git a/servo/components/style/gecko/media_features.rs b/servo/components/style/gecko/media_features.rs
+--- a/servo/components/style/gecko/media_features.rs
++++ b/servo/components/style/gecko/media_features.rs
+@@ -11,11 +11,14 @@ use crate::gecko_bindings::structs;
+ use crate::media_queries::MediaType;
+ use crate::parser::ParserContext;
++use crate::queries::condition::MozPrefFeatureValue;
+ use crate::queries::feature::{AllowsRanges, Evaluator, FeatureFlags, QueryFeatureDescription};
+ use crate::queries::values::{Orientation, PrefersColorScheme};
++use crate::values::AtomString;
+ use crate::values::computed::{CSSPixelLength, Context, Ratio, Resolution};
+ use crate::values::specified::color::ForcedColors;
+ use app_units::Au;
+ use euclid::default::Size2D;
++use selectors::kleene_value::KleeneValue;
+ 
+ fn device_size(device: &Device) -> Size2D<Au> {
+     let mut width = 0;
+@@ -619,6 +622,15 @@ fn eval_moz_overlay_scrollbars(context: &Context) -> bool {
+     unsafe { bindings::Gecko_MediaFeatures_UseOverlayScrollbars(context.device().document()) }
+ }
+ 
++fn eval_moz_bool_pref(_: &Context, pref: Option<&AtomString>) -> KleeneValue {
++    let Some(pref) = pref else {
++        return KleeneValue::False;
++    };
++    KleeneValue::from(unsafe {
++        bindings::Gecko_EvalMozPrefFeature(pref.as_ptr(), &MozPrefFeatureValue::<i32>::None)
++    })
++}
++
+ fn eval_moz_mac_rtl(context: &Context) -> bool {
+     unsafe { bindings::Gecko_MediaFeatures_MacRTL(context.device().document()) }
+ }
+@@ -659,7 +671,13 @@ macro_rules! lnf_int_feature {
+ /// to support new types in these entries and (2) ensuring that either
+ /// nsPresContext::MediaFeatureValuesChanged is called when the value that
+ /// would be returned by the evaluator function could change.
+-pub static MEDIA_FEATURES: [QueryFeatureDescription; 60] = [
++pub static MEDIA_FEATURES: [QueryFeatureDescription; 61] = [
++    feature!(
++        atom!("-moz-bool-pref"),
++        AllowsRanges::No,
++        Evaluator::String(eval_moz_bool_pref),
++        FeatureFlags::CHROME_AND_UA_ONLY,
++    ),
+     feature!(
+         atom!("width"),
+         AllowsRanges::Yes,
+diff --git a/servo/components/style/queries/feature.rs b/servo/components/style/queries/feature.rs
+--- a/servo/components/style/queries/feature.rs
++++ b/servo/components/style/queries/feature.rs
+@@ -7,6 +7,7 @@
+ use crate::Atom;
+ use crate::derives::*;
+ use crate::parser::ParserContext;
++use crate::values::AtomString;
+ use crate::values::computed::{self, CSSPixelLength, Ratio, Resolution};
+ use cssparser::Parser;
+ use selectors::kleene_value::KleeneValue;
+@@ -45,6 +46,8 @@ pub enum Evaluator {
+     OptionalNumberRatio(QueryFeatureGetter<Option<Ratio>>),
+     /// A resolution.
+     Resolution(QueryFeatureGetter<Resolution>),
++    /// A string value.
++    String(fn(&computed::Context, Option<&AtomString>) -> KleeneValue),
+     /// A keyword value.
+     Enumerated {
+         /// The parser to get a discriminant given a string.
+diff --git a/servo/components/style/queries/feature_expression.rs b/servo/components/style/queries/feature_expression.rs
+--- a/servo/components/style/queries/feature_expression.rs
++++ b/servo/components/style/queries/feature_expression.rs
+@@ -21,7 +21,7 @@ use crate::str::{starts_with_ignore_ascii_case, string_as_ascii_lowercase};
+ use crate::stylesheets::container_rule::AttrReferenceSet;
+ use crate::stylesheets::{CssRuleType, Origin, UrlExtraData};
+ use crate::substitution::{self, SubstitutionFunctionKind};
+-use crate::values::DashedIdent;
++use crate::values::{AtomString, DashedIdent};
+ use crate::values::computed::{self, CSSPixelLength, ToComputedValue};
+ use crate::values::specified::{
+     Angle, Integer, Length, Number, Percentage, Ratio, Resolution, Time,
+@@ -638,6 +638,10 @@ impl QueryFeatureExpression {
+                     .map(|v| *expect!(Enumerated, v));
+                 return evaluator(context, computed);
+             },
++            Evaluator::String(evaluator) => {
++                let string = self.kind.non_ranged_value().map(|v| expect!(String, v));
++                return evaluator(context, string);
++            },
+             Evaluator::BoolInteger(eval) => {
+                 let computed = self
+                     .kind
+@@ -676,6 +680,8 @@ pub enum QueryExpressionValue {
+     /// An enumerated value, defined by the variant keyword table in the
+     /// feature's `mData` member.
+     Enumerated(KeywordDiscriminant),
++    /// A string value.
++    String(AtomString),
+     /// Value types only used by style-range query expressions, not feature queries.
+     /// A CSS-wide keyword.
+     Keyword(CSSWideKeyword),
+@@ -723,6 +729,7 @@ impl QueryExpressionValue {
+                 Evaluator::Enumerated { serializer, .. } => dest.write_str(&serializer(value)),
+                 _ => unreachable!(),
+             },
++            QueryExpressionValue::String(ref s) => s.to_css(dest),
+         }
+     }
+ 
+@@ -759,6 +766,9 @@ impl QueryExpressionValue {
+             Evaluator::Resolution(..) => {
+                 QueryExpressionValue::Resolution(Resolution::parse(context, input)?)
+             },
++            Evaluator::String(..) => {
++                QueryExpressionValue::String(input.expect_string()?.as_ref().into())
++            },
+             Evaluator::Enumerated { parser, .. } => {
+                 QueryExpressionValue::Enumerated(parser(context, input)?)
+             },

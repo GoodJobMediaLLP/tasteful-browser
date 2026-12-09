@@ -1,0 +1,475 @@
+diff --git a/browser/components/customkeys/CustomKeys.sys.mjs b/browser/components/customkeys/CustomKeys.sys.mjs
+index cb55f6a..8e44b29 100644
+--- a/browser/components/customkeys/CustomKeys.sys.mjs
++++ b/browser/components/customkeys/CustomKeys.sys.mjs
+@@ -8,7 +8,8 @@ import { JSONFile } from "resource://gre/modules/JSONFile.sys.mjs";
+ // We include data-l10n-id because keys are often specified using Fluent. Note
+ // that we deliberately remove data-l10n-id when a key is customized because
+ // otherwise, Fluent would overwrite the customization.
+-const ATTRS = ["data-l10n-id", "key", "keycode", "modifiers"];
++const TASTEFUL_CONFLICT = "tasteful-website-conflict";
++const ATTRS = ["data-l10n-id", "key", "keycode", "modifiers", TASTEFUL_CONFLICT];
+ 
+ // On macOS, the user can assign a shortcut to a menu item in System Settings.
+ // The widget code then writes that shortcut over the key element's attributes,
+@@ -65,6 +66,23 @@ const config = new JSONFile({
+   path: PathUtils.join(PathUtils.profileDir, "customKeys.json"),
+ });
+ 
++function keyFromElement(id) {
++  for (const window of windows.keys()) {
++    const keyEl = window.document.getElementById(id);
++    if (keyEl?.tagName == "key") {
++      const data = {};
++      for (const attr of ["modifiers", "key", "keycode"]) {
++        const val = getAttr(keyEl, attr);
++        if (val) {
++          data[attr] = val;
++        }
++      }
++      return data;
++    }
++  }
++  return null;
++}
++
+ function applyToKeyEl(window, keyId) {
+   const keyEl = window.document.getElementById(keyId);
+   if (!keyEl || keyEl.tagName != "key") {
+@@ -84,7 +102,7 @@ function applyToKeyEl(window, keyId) {
+     removeAttr(keyEl, attr);
+   }
+   const data = config.data[keyId];
+-  for (const attr of ["modifiers", "key", "keycode"]) {
++  for (const attr of ["modifiers", "key", "keycode", TASTEFUL_CONFLICT]) {
+     const val = data[attr];
+     if (val) {
+       setAttr(keyEl, attr, val);
+@@ -168,19 +186,31 @@ export const CustomKeys = {
+    * @param {string} data.modifiers The modifiers for the key; e.g. "accel,shift".
+    * @param {string} data.key The key itself; e.g. "Y". Mutually exclusive with data.keycode.
+    * @param {string} data.keycode The key code; e.g. VK_F1. Mutually exclusive with data.key.
++   *   data may also carry the tasteful-website-conflict choice: omit it to
++   *   keep the current one, pass null to drop it.
+    */
+-  changeKey(id, { modifiers, key, keycode }) {
++  changeKey(id, { modifiers, key, keycode, ...rest }) {
+     const existing = config.data[id];
++    let conflict =
++      TASTEFUL_CONFLICT in rest
++        ? rest[TASTEFUL_CONFLICT]
++        : existing?.[TASTEFUL_CONFLICT];
++    if (!key && !keycode) {
++      conflict = null;
++    }
++    conflict ||= undefined;
+     if (
+       existing &&
+       modifiers == existing.modifiers &&
+       key == existing.key &&
+-      keycode == existing.keycode
++      keycode == existing.keycode &&
++      conflict == existing[TASTEFUL_CONFLICT]
+     ) {
+       return; // No change.
+     }
+     const defaultKey = this.getDefaultKey(id);
+     if (
++      !conflict &&
+       defaultKey &&
+       modifiers == defaultKey.modifiers &&
+       key == defaultKey.key &&
+@@ -199,6 +229,9 @@ export const CustomKeys = {
+     if (keycode) {
+       data.keycode = keycode;
+     }
++    if (conflict) {
++      data[TASTEFUL_CONFLICT] = conflict;
++    }
+     for (const window of windows.keys()) {
+       applyToKeyEl(window, id);
+     }
+@@ -274,6 +307,21 @@ export const CustomKeys = {
+     config.saveSoon();
+   },
+ 
++  getTastefulConflict(id) {
++    return config.data[id]?.[TASTEFUL_CONFLICT];
++  },
++
++  setTastefulConflict(id, value) {
++    const existing = config.data[id];
++    if (existing && !existing.key && !existing.keycode) {
++      return;
++    }
++    const current = existing ?? keyFromElement(id);
++    if (current) {
++      this.changeKey(id, { ...current, [TASTEFUL_CONFLICT]: value || null });
++    }
++  },
++
+   initWindow(window) {
+     applyToNewWindow(window);
+   },
+diff --git a/dom/events/GlobalKeyListener.cpp b/dom/events/GlobalKeyListener.cpp
+index f1d8b51..e92dedf 100644
+--- a/dom/events/GlobalKeyListener.cpp
++++ b/dom/events/GlobalKeyListener.cpp
+@@ -16,6 +16,7 @@
+ #include "mozilla/Preferences.h"
+ #include "mozilla/ShortcutKeys.h"
+ #include "mozilla/StaticPtr.h"
++#include "mozilla/TastefulBlockedShortcuts.h"
+ #include "mozilla/TextEvents.h"
+ #include "mozilla/dom/Document.h"
+ #include "mozilla/dom/Element.h"
+@@ -92,6 +93,8 @@ static void BuildHandlerChain(nsIContent* aContent,
+ 
+ void GlobalKeyListener::WalkHandlers(dom::KeyboardEvent* aKeyEvent) {
+   if (aKeyEvent->DefaultPrevented()) {
++    tasteful::TastefulBlockedShortcuts::OnKeyEventPreventedByContent(this,
++                                                                    aKeyEvent);
+     return;
+   }
+ 
+@@ -383,6 +386,7 @@ GlobalKeyListener::WalkHandlersResult GlobalKeyListener::WalkHandlersAndExecute(
+         result.mMeaningfulHandlerFound = true;
+         result.mReservedHandlerForChromeFound =
+             IsReservedKey(widgetKeyboardEvent, handler);
++        result.mHandler = handler;
+         // Only set relevantCommand if the handler can be executed for the
+         // command.
+         if (CanHandle(handler, true)) {
+@@ -471,6 +475,9 @@ bool GlobalKeyListener::IsReservedKey(WidgetKeyboardEvent* aKeyEvent,
+     return false;
+   }
+   ReservedKey reserved = aHandler->GetIsReserved();
++  if (tasteful::TastefulBlockedShortcuts::IsPreferredByTasteful(aHandler)) {
++    reserved = ReservedKey_True;
++  }
+   // reserved="true" means that the key is always reserved. reserved="false"
+   // means that the key is never reserved. Otherwise, we check site-specific
+   // permissions.
+diff --git a/dom/events/GlobalKeyListener.h b/dom/events/GlobalKeyListener.h
+index 15b06fb..b4c3a1f 100644
+--- a/dom/events/GlobalKeyListener.h
++++ b/dom/events/GlobalKeyListener.h
+@@ -13,6 +13,10 @@
+ 
+ class nsAtom;
+ 
++namespace tasteful {
++class TastefulBlockedShortcuts;
++}  // namespace tasteful
++
+ namespace mozilla {
+ class EventListenerManager;
+ class WidgetKeyboardEvent;
+@@ -38,6 +42,8 @@ class KeyEventHandler;
+  * when a keyboard event is received.
+  */
+ class GlobalKeyListener : public nsIDOMEventListener {
++  friend class tasteful::TastefulBlockedShortcuts;
++
+  public:
+   explicit GlobalKeyListener(dom::EventTarget* aTarget);
+ 
+@@ -71,6 +77,7 @@ class GlobalKeyListener : public nsIDOMEventListener {
+     // Set to a Command that is found but may correspond to a different type
+     // of keyboard event, this is set only for LookForCommand purpose.
+     Maybe<Command> mRelevantCommand;
++    KeyEventHandler* mHandler = nullptr;
+   };
+ 
+   // walk the handlers, looking for one to handle the event
+diff --git a/dom/events/TastefulBlockedShortcuts.cpp b/dom/events/TastefulBlockedShortcuts.cpp
+new file mode 100644
+index 0000000..6aef7e2
+--- /dev/null
++++ b/dom/events/TastefulBlockedShortcuts.cpp
+@@ -0,0 +1,165 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "TastefulBlockedShortcuts.h"
++
++#include "mozilla/EventDispatcher.h"
++#include "mozilla/GlobalKeyListener.h"
++#include "mozilla/KeyEventHandler.h"
++#include "mozilla/Preferences.h"
++#include "mozilla/RefPtr.h"
++#include "mozilla/TextEvents.h"
++#include "mozilla/dom/ContentList.h"
++#include "mozilla/dom/Document.h"
++#include "mozilla/dom/DocumentInlines.h"
++#include "mozilla/dom/Element.h"
++#include "mozilla/dom/KeyboardEvent.h"
++#include "mozilla/dom/UserActivation.h"
++#include "nsContentUtils.h"
++#include "nsGkAtoms.h"
++#include "nsPresContext.h"
++
++namespace tasteful {
++
++using namespace mozilla;
++using namespace mozilla::dom;
++
++static void GetOwnConflict(Element* aKey, nsAString& aConflict) {
++  aKey->GetAttribute(u"tasteful-website-conflict"_ns, aConflict);
++  if (aConflict.IsEmpty()) {
++    aKey->GetAttribute(u"tasteful-website-conflict-default"_ns, aConflict);
++  }
++}
++
++static void GetConflictFromNamedAlias(Element* aKey, nsAString& aConflict) {
++  nsAutoString command;
++  if (!aKey->GetAttr(nsGkAtoms::command, command) || command.IsEmpty()) {
++    return;
++  }
++  RefPtr<ContentList> keys = aKey->OwnerDoc()->GetElementsByTagName(u"key"_ns);
++  for (uint32_t i = 0, length = keys->Length(); i < length; ++i) {
++    Element* named = keys->Item(i);
++    if (!named || named == aKey || !named->HasID() ||
++        !named->AttrValueIs(kNameSpaceID_None, nsGkAtoms::command, command,
++                            eCaseMatters)) {
++      continue;
++    }
++    GetOwnConflict(named, aConflict);
++    if (!aConflict.IsEmpty()) {
++      return;
++    }
++  }
++}
++
++static void GetConflict(Element* aKey, nsAString& aConflict) {
++  GetOwnConflict(aKey, aConflict);
++  if (aConflict.IsEmpty() && !aKey->HasID()) {
++    GetConflictFromNamedAlias(aKey, aConflict);
++  }
++}
++
++bool TastefulBlockedShortcuts::IsOverridable(
++    const WidgetKeyboardEvent& aEvent) {
++  if (!Preferences::GetBool(
++          "tasteful.keyboard.shortcuts.override-page-shortcuts", true)) {
++    return false;
++  }
++  if (aEvent.mMessage != eKeyDown && aEvent.mMessage != eKeyPress) {
++    return false;
++  }
++  if (!aEvent.IsTrusted() || aEvent.mIsRepeat) {
++    return false;
++  }
++  return aEvent.IsControl() || aEvent.IsAlt() || aEvent.IsMeta();
++}
++
++void TastefulBlockedShortcuts::OnKeyEventPreventedByContent(
++    GlobalKeyListener* aListener, KeyboardEvent* aKeyEvent) {
++  WidgetKeyboardEvent* widgetEvent =
++      aKeyEvent->WidgetEventPtr()->AsKeyboardEvent();
++  if (!widgetEvent || !widgetEvent->IsHandledInRemoteProcess() ||
++      !widgetEvent->DefaultPreventedByContent() ||
++      widgetEvent->mFlags.mMultipleActionsPrevented ||
++      !IsOverridable(*widgetEvent)) {
++    return;
++  }
++
++  RefPtr<Element> key = FindKey(aListener, aKeyEvent);
++  if (!key) {
++    return;
++  }
++  nsAutoString conflict;
++  GetConflict(key, conflict);
++  if (conflict.EqualsLiteral("website")) {
++    return;
++  }
++  widgetEvent->mFlags.mMultipleActionsPrevented = true;
++
++  RefPtr<Document> doc = key->OwnerDoc();
++  bool defaultAction = true;
++  nsContentUtils::DispatchEventOnlyToChrome(
++      doc, key, u"TastefulShortcutBlocked"_ns, CanBubble::eYes,
++      Cancelable::eYes, &defaultAction);
++  if (defaultAction || !key->IsInComposedDoc() ||
++      key->GetBoolAttr(nsGkAtoms::disabled)) {
++    return;
++  }
++
++  // Same as KeyEventHandler::DispatchXULKeyCommand.
++  nsContentUtils::DispatchXULCommand(
++      key, true, nullptr, nullptr, aKeyEvent->CtrlKey(), aKeyEvent->AltKey(),
++      aKeyEvent->ShiftKey(), aKeyEvent->MetaKey());
++}
++
++void TastefulBlockedShortcuts::OnKeyPressSuppressedByContent(
++    Element* aFrameElement, const WidgetKeyboardEvent& aEvent) {
++  if (!aFrameElement || aEvent.mMessage != eKeyPress ||
++      !IsOverridable(aEvent)) {
++    return;
++  }
++  RefPtr<nsPresContext> presContext =
++      aFrameElement->OwnerDoc()->GetPresContext();
++  if (!presContext) {
++    return;
++  }
++
++  WidgetKeyboardEvent localEvent(aEvent);
++  localEvent.mFlags.mPropagationStopped = false;
++  localEvent.mFlags.mImmediatePropagationStopped = false;
++  localEvent.MarkAsHandledInRemoteProcess();
++  localEvent.mFlags.mOnlySystemGroupDispatch = true;
++  localEvent.PreventDefault(false);
++
++  AutoHandlingUserInputStatePusher userInputStatePusher(true, &localEvent);
++  RefPtr<Element> frameElement = aFrameElement;
++  nsEventStatus status = nsEventStatus_eIgnore;
++  EventDispatcher::Dispatch(frameElement, presContext, &localEvent, nullptr,
++                            &status);
++}
++
++bool TastefulBlockedShortcuts::IsPreferredByTasteful(
++    KeyEventHandler* aHandler) {
++  if (!Preferences::GetBool(
++          "tasteful.keyboard.shortcuts.override-page-shortcuts", true)) {
++    return false;
++  }
++  RefPtr<Element> key = aHandler->GetHandlerElement();
++  if (!key) {
++    return false;
++  }
++  nsAutoString conflict;
++  GetConflict(key, conflict);
++  return conflict.EqualsLiteral("tasteful");
++}
++
++already_AddRefed<Element> TastefulBlockedShortcuts::FindKey(
++    GlobalKeyListener* aListener, KeyboardEvent* aKeyEvent) {
++  KeyEventHandler* handler = aListener->HasHandlerForEvent(aKeyEvent).mHandler;
++  if (!handler || !aListener->CanHandle(handler, true)) {
++    return nullptr;
++  }
++  return handler->GetHandlerElement();
++}
++
++}  // namespace tasteful
+diff --git a/dom/events/TastefulBlockedShortcuts.h b/dom/events/TastefulBlockedShortcuts.h
+new file mode 100644
+index 0000000..8a65f7a
+--- /dev/null
++++ b/dom/events/TastefulBlockedShortcuts.h
+@@ -0,0 +1,72 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef mozilla_TastefulBlockedShortcuts_h_
++#define mozilla_TastefulBlockedShortcuts_h_
++
++#include "mozilla/AlreadyAddRefed.h"
++#include "mozilla/Attributes.h"
++#include "mozilla/EventForwards.h"
++
++namespace mozilla {
++class GlobalKeyListener;
++class KeyEventHandler;
++namespace dom {
++class Element;
++class KeyboardEvent;
++}  // namespace dom
++}  // namespace mozilla
++
++namespace tasteful {
++
++/**
++ * Lets the browser's shortcuts get past pages that take them over.
++ */
++class TastefulBlockedShortcuts final {
++ public:
++  /**
++   * Called by a GlobalKeyListener for every key event whose default
++   * was prevented before the listener could run its handlers.
++   *
++   * Only reply events from a remote page that called preventDefault()
++   * are acted on.
++   */
++  MOZ_CAN_RUN_SCRIPT static void OnKeyEventPreventedByContent(
++      mozilla::GlobalKeyListener* aListener,
++      mozilla::dom::KeyboardEvent* aKeyEvent);
++
++  /**
++   * Called by BrowserParent for a reply event that the remote process
++   * did not dispatch, which the parent drops.
++   *
++   * @param aFrameElement The <browser> the event was sent to.
++   * @param aEvent        The reply, as received.
++   */
++  MOZ_CAN_RUN_SCRIPT static void OnKeyPressSuppressedByContent(
++      mozilla::dom::Element* aFrameElement,
++      const mozilla::WidgetKeyboardEvent& aEvent);
++
++  /**
++   * Returns whether the user prefers Tasteful for aHandler's <key>, so that
++   * GlobalKeyListener reserves it as if it had reserved="true".
++   */
++  static bool IsPreferredByTasteful(mozilla::KeyEventHandler* aHandler);
++
++ private:
++  TastefulBlockedShortcuts() = delete;
++
++  static bool IsOverridable(const mozilla::WidgetKeyboardEvent& aEvent);
++
++  /**
++   * Returns the <key> of aListener that aKeyEvent would have run, if it
++   * could run it.
++   */
++  MOZ_CAN_RUN_SCRIPT static already_AddRefed<mozilla::dom::Element> FindKey(
++      mozilla::GlobalKeyListener* aListener,
++      mozilla::dom::KeyboardEvent* aKeyEvent);
++};
++
++}  // namespace tasteful
++
++#endif  // mozilla_TastefulBlockedShortcuts_h_
+diff --git a/dom/events/moz.build b/dom/events/moz.build
+index 62865ff..94bb353 100644
+--- a/dom/events/moz.build
++++ b/dom/events/moz.build
+@@ -50,6 +50,7 @@ EXPORTS.mozilla += [
+     "PendingFullscreenEvent.h",
+     "PhysicalKeyCodeNameList.inc",
+     "ShortcutKeys.h",
++    "TastefulBlockedShortcuts.h",
+     "TextComposition.h",
+     "VirtualKeyCodeList.inc",
+     "WheelHandlingHelper.h",
+@@ -152,6 +153,7 @@ UNIFIED_SOURCES += [
+     "ShortcutKeys.cpp",
+     "SimpleGestureEvent.cpp",
+     "StorageEvent.cpp",
++    "TastefulBlockedShortcuts.cpp",
+     "TextClause.cpp",
+     "TextComposition.cpp",
+     "TextEvent.cpp",
+diff --git a/dom/ipc/BrowserParent.cpp b/dom/ipc/BrowserParent.cpp
+index 208c4ac..79b3bdb 100644
+--- a/dom/ipc/BrowserParent.cpp
++++ b/dom/ipc/BrowserParent.cpp
+@@ -116,6 +116,7 @@
+ #include "gfxUtils.h"
+ #include "mozilla/NullPrincipal.h"
+ #include "mozilla/ProfilerLabels.h"
++#include "mozilla/TastefulBlockedShortcuts.h"
+ #include "mozilla/WebBrowserPersistDocumentParent.h"
+ #include "mozilla/dom/CanonicalBrowsingContext.h"
+ #include "mozilla/dom/CrashReport.h"
+@@ -2847,6 +2848,9 @@ mozilla::ipc::IPCResult BrowserParent::RecvReplyKeyEvent(
+   // was ignored in the child.  In the case, we should ignore it too because the
+   // focused web app didn't have a chance to prevent its default.
+   if (aEvent.PropagationStopped()) {
++    RefPtr<Element> frameElement = mFrameElement;
++    tasteful::TastefulBlockedShortcuts::OnKeyPressSuppressedByContent(
++        frameElement, aEvent);
+     return IPC_OK();
+   }
+ 

@@ -1,0 +1,1383 @@
+Tasteful Browser: Standalone Glance quick-preview modal overlay
+---
+--- a/browser/base/content/browser.xhtml
++++ b/browser/base/content/browser.xhtml
+@@ -58,6 +58,7 @@
+     rel="stylesheet"
+     href="chrome://global/content/resistfingerprinting/letterboxing.css"
+   />
++  <link rel="stylesheet" href="chrome://browser/skin/tasteful-glance.css" />
+ 
+   <link rel="localization" href="branding/brand.ftl"/>
+   <link rel="localization" href="browser/allTabsMenu.ftl"/>
+--- a/browser/base/content/browser-init.js
++++ b/browser/base/content/browser-init.js
+@@ -777,6 +777,11 @@
+     });
+ 
+     Referrals.maybeLockPref();
++
++    ChromeUtils.importESModule(
++      "chrome://browser/content/tasteful-glance.mjs",
++      { global: "current" }
++    ).TastefulGlance.init();
+ 
+     this.delayedStartupFinished = true;
+     _resolveDelayedStartup();
+--- a/browser/base/content/browser-context.inc.xhtml
++++ b/browser/base/content/browser-context.inc.xhtml
+@@ -117,6 +117,11 @@
+       <menuitem id="context-previewlink"
+                 data-l10n-id="main-context-menu-preview-link"
+                 />
++      <menuitem id="context-tastefulOpenLinkInGlance"
++                class="context-menu-open-link"
++                data-l10n-id="main-context-menu-open-link-in-glance"
++                hidden="true"
++                />
+       <menuseparator id="context-sep-open"/>
+       <menuitem id="context-bookmarklink"
+                 data-l10n-id="main-context-menu-bookmark-link-2"
+--- a/browser/base/content/nsContextMenu.sys.mjs
++++ b/browser/base/content/nsContextMenu.sys.mjs
+@@ -558,6 +558,13 @@
+     this.showItem(
+       "context-previewlink",
+       lazy.LinkPreview.shouldShowContextMenu(this)
++    );
++    this.showItem(
++      "context-tastefulOpenLinkInGlance",
++      Services.prefs.getBoolPref("tasteful.glance.enabled", true) &&
++        this.onLink &&
++        !this.onMailtoLink &&
++        !this.onTelLink
+     );
+     let isHiddenTab = !!window.gBrowser?.getTabForBrowser(this.browser)?.hidden;
+     let isPinnedTab = !!window.gBrowser?.getTabForBrowser(this.browser)?.pinned;
+@@ -1644,6 +1651,27 @@
+     );
+   }
+ 
++  // Open linked-to URL in Tasteful Glance overlay.
++  openLinkInGlance() {
++    if (!this.window.gTastefulGlance) {
++      return;
++    }
++    const currentTab = this.window.gBrowser?.getTabForBrowser(this.browser);
++    const referrerInfo = this.onLink
++      ? this.contentData?.linkReferrerInfo
++      : this.contentData?.referrerInfo;
++    this.window.gTastefulGlance.open({
++      url: this.linkURL,
++      triggeringPrincipal: this.principal,
++      originPrincipal: this.principal,
++      originStoragePrincipal: this.storagePrincipal || this.principal,
++      policyContainer: this.policyContainer,
++      referrerInfo,
++      userContextId: currentTab?.userContextId || 0,
++      sourceBrowser: this.browser,
++    });
++  }
++
+   // Open frame in a new tab.
+   openFrameInTab() {
+     this.window.openLinkIn(this.contentData.docLocation, "tab", {
+--- a/browser/locales/en-US/browser/browserContext.ftl
++++ b/browser/locales/en-US/browser/browserContext.ftl
+@@ -182,6 +182,18 @@
+ main-context-menu-preview-link =
+     .label = Preview Link
+     .accesskey = J
++
++main-context-menu-open-link-in-glance =
++    .label = Peek in Glance
++    .accesskey = G
++
++tasteful-glance-expand-button =
++    .title = Expand to Tab
++    .aria-label = Expand to Tab
++
++tasteful-glance-close-button =
++    .title = Close Glance (Esc)
++    .aria-label = Close Glance
+ 
+ # "Copy Clean Link" means that Firefox will remove things from the link you
+ # copied, like items that identify you for advertising purposes, and other items
+--- a/browser/base/jar.mn
++++ b/browser/base/jar.mn
+@@ -102,6 +102,9 @@
+         content/browser/spotlight.js                  (content/spotlight.js)
+ *       content/browser/default-bookmarks.html        (content/default-bookmarks.html)
+         content/browser/mullvadDoHNotification.js     (content/mullvadDoHNotification.js)
++        content/browser/tasteful-glance.mjs           (content/tasteful-glance.mjs)
++        content/browser/tasteful-glance-child.sys.mjs (content/tasteful-glance-child.sys.mjs)
++        content/browser/tasteful-glance-parent.sys.mjs (content/tasteful-glance-parent.sys.mjs)
+ 
+ # L10n resources and overrides.
+ % override chrome://global/locale/appstrings.properties chrome://browser/locale/appstrings.properties
+--- a/browser/themes/shared/jar.inc.mn
++++ b/browser/themes/shared/jar.inc.mn
+@@ -32,6 +32,7 @@
+   skin/classic/browser/smartbar.css                            (../shared/smartbar.css)
+   skin/classic/browser/smartwindowGroupTabs.css                (../shared/smartwindowGroupTabs.css)
+   skin/classic/browser/smartwindowMonitor.css                  (../shared/smartwindowMonitor.css)
++  skin/classic/browser/tasteful-glance.css                     (../shared/tasteful-glance.css)
+   skin/classic/browser/toolbarbuttons.css                      (../shared/toolbarbuttons.css)
+   skin/classic/browser/toolbarbutton-icons.css                 (../shared/toolbarbutton-icons.css)
+   skin/classic/browser/urlbar/badge-bookmark.svg               (../shared/urlbar/icons/badge-bookmark.svg)
+--- /dev/null
++++ b/browser/base/content/tasteful-glance.mjs
+@@ -0,0 +1,636 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* global gBrowser, gContextMenu, gURLBar */
++
++const HTML_NS = "http://www.w3.org/1999/xhtml";
++const CLOSE_ANIMATION_FALLBACK_MS = 200;
++const BLOCKED_SCHEMES = new Set(["javascript", "mailto", "tel"]);
++
++class TastefulGlanceController {
++  #initialized = false;
++  #active = null;
++  #opening = false;
++  #closing = false;
++  #expanding = false;
++  #contextMenuItem = null;
++
++  init() {
++    if (this.#initialized) {
++      return;
++    }
++    this.#initialized = true;
++
++    ChromeUtils.importESModule(
++      "chrome://browser/content/tasteful-glance-parent.sys.mjs"
++    ).ensureGlanceActorRegistered();
++
++    this.#contextMenuItem = document.getElementById(
++      "context-tastefulOpenLinkInGlance"
++    );
++    this.#contextMenuItem?.addEventListener(
++      "command",
++      this.#onContextMenuCommand
++    );
++
++    window.addEventListener("TabSelect", this.#onTabSelect);
++    window.addEventListener("TabClose", this.#onTabClose);
++    window.addEventListener("keydown", this.#onKeyDown, true);
++    window.addEventListener(
++      "MozDOMFullscreen:Entered",
++      this.#onFullscreenEntered
++    );
++    window.addEventListener("unload", this.#onUnload, { once: true });
++    Services.obs.addObserver(this, "quit-application-requested");
++  }
++
++  get isOpen() {
++    return !!this.#active;
++  }
++
++  get activeBrowser() {
++    return this.#active?.glanceBrowser ?? null;
++  }
++
++  isGlanceBrowser(browser) {
++    return !!browser && this.#active?.glanceBrowser === browser;
++  }
++
++  #prefersReducedMotion() {
++    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
++  }
++
++  #validateAndParseURI(data) {
++    const { url, triggeringPrincipal } = data ?? {};
++    if (typeof url !== "string" || !url.length || !triggeringPrincipal) {
++      return null;
++    }
++
++    let uri;
++    try {
++      uri = Services.io.newURI(url);
++    } catch {
++      return null;
++    }
++
++    if (BLOCKED_SCHEMES.has(uri.scheme)) {
++      return null;
++    }
++
++    try {
++      Services.scriptSecurityManager.checkLoadURIStrWithPrincipal(
++        triggeringPrincipal,
++        uri.spec
++      );
++    } catch {
++      return null;
++    }
++
++    return uri;
++  }
++
++  open(data) {
++    if (!Services.prefs.getBoolPref("tasteful.glance.enabled", true)) {
++      return null;
++    }
++
++    if (!gBrowser?.tabpanels || this.#closing || this.#expanding) {
++      return null;
++    }
++
++    const uri = this.#validateAndParseURI(data);
++    if (!uri) {
++      return null;
++    }
++
++    // If Glance is already open, navigate the existing preview seamlessly
++    // instead of stacking nested overlays.
++    if (this.#active) {
++      try {
++        this.#active.glanceBrowser.loadURI(uri, {
++          triggeringPrincipal: data.triggeringPrincipal,
++          referrerInfo: data.referrerInfo || null,
++          policyContainer: data.policyContainer || null,
++        });
++      } catch (ex) {
++        console.error("TastefulGlance: failed to navigate active glance:", ex);
++      }
++      return this.#active.glanceTab;
++    }
++
++    const parentTab =
++      (data.sourceBrowser && gBrowser.getTabForBrowser(data.sourceBrowser)) ||
++      gBrowser.selectedTab;
++    const parentBrowser = parentTab?.linkedBrowser;
++    const parentPanel = parentBrowser?.closest(".browserSidebarContainer");
++    if (!parentTab || !parentBrowser || !parentPanel) {
++      return null;
++    }
++
++    this.#opening = true;
++
++    let glanceTab;
++    try {
++      // Keep the parent tab rendered behind the dimmed Glance backdrop.
++      parentTab.setAttribute("tasteful-glance-parent", "true");
++      parentPanel.classList.add("tasteful-glance-parent");
++      parentPanel.inert = true;
++      gBrowser.activateBrowserForPrintPreview(parentBrowser);
++
++      const userContextId =
++        typeof data.userContextId === "number"
++          ? data.userContextId
++          : parentTab.userContextId || 0;
++
++      glanceTab = gBrowser.addTab(uri.spec, {
++        triggeringPrincipal: data.triggeringPrincipal,
++        originPrincipal: data.originPrincipal || data.triggeringPrincipal,
++        originStoragePrincipal:
++          data.originStoragePrincipal || data.triggeringPrincipal,
++        referrerInfo: data.referrerInfo || null,
++        policyContainer: data.policyContainer || null,
++        userContextId,
++        ownerTab: parentTab,
++        skipAnimation: true,
++        skipBackgroundNotify: true,
++        relatedToCurrent: true,
++      });
++
++      glanceTab.setAttribute("tasteful-glance-tab", "true");
++
++      const glanceBrowser = glanceTab.linkedBrowser;
++      const glancePanel = glanceBrowser?.closest(".browserSidebarContainer");
++      const glanceContainer = glanceBrowser?.closest(".browserContainer");
++      if (!glanceBrowser || !glancePanel || !glanceContainer) {
++        this.#rollbackFailedOpen(parentTab, parentBrowser, parentPanel, glanceTab);
++        return null;
++      }
++
++      const backdrop = this.#createBackdrop();
++      const { actionsBar, expandBtn, closeBtn } = this.#createActionsBar();
++
++      glancePanel.classList.add("tasteful-glance-overlay");
++      glancePanel.prepend(backdrop);
++      glancePanel.appendChild(actionsBar);
++
++      const state = {
++        glanceTab,
++        glanceBrowser,
++        glancePanel,
++        glanceContainer,
++        parentTab,
++        parentBrowser,
++        parentPanel,
++        backdrop,
++        actionsBar,
++        expandBtn,
++        closeBtn,
++        rafId1: 0,
++        rafId2: 0,
++      };
++      this.#active = state;
++
++      gBrowser.selectedTab = glanceTab;
++
++      if (this.#prefersReducedMotion()) {
++        glancePanel.classList.add("tasteful-glance-open");
++        parentPanel.classList.add("tasteful-glance-parent-dim");
++      } else {
++        state.rafId1 = window.requestAnimationFrame(() => {
++          state.rafId1 = 0;
++          if (this.#active !== state || this.#closing || this.#expanding) {
++            return;
++          }
++          state.rafId2 = window.requestAnimationFrame(() => {
++            state.rafId2 = 0;
++            if (this.#active !== state || this.#closing || this.#expanding) {
++              return;
++            }
++            glancePanel.classList.add("tasteful-glance-open");
++            parentPanel.classList.add("tasteful-glance-parent-dim");
++          });
++        });
++      }
++
++      glanceBrowser.focus();
++      return glanceTab;
++    } catch (ex) {
++      console.error("TastefulGlance: failed to open glance:", ex);
++      this.#rollbackFailedOpen(parentTab, parentBrowser, parentPanel, glanceTab);
++      return null;
++    } finally {
++      this.#opening = false;
++    }
++  }
++
++  #rollbackFailedOpen(parentTab, parentBrowser, parentPanel, glanceTab) {
++    this.#active = null;
++    parentTab?.removeAttribute("tasteful-glance-parent");
++    parentPanel?.classList.remove(
++      "tasteful-glance-parent",
++      "tasteful-glance-parent-dim"
++    );
++    if (parentPanel) {
++      parentPanel.inert = false;
++    }
++    if (parentBrowser) {
++      gBrowser._printPreviewBrowsers?.delete(parentBrowser);
++      if (parentBrowser.isConnected) {
++        parentBrowser.docShellIsActive =
++          gBrowser.shouldActivateDocShell(parentBrowser);
++      }
++    }
++    if (glanceTab?.isConnected && !glanceTab.closing) {
++      glanceTab.removeAttribute("tasteful-glance-tab");
++      gBrowser.removeTab(glanceTab, {
++        animate: false,
++        skipPermitUnload: true,
++      });
++    }
++  }
++
++  #createBackdrop() {
++    const backdrop = document.createElementNS(HTML_NS, "div");
++    backdrop.className = "tasteful-glance-backdrop";
++    backdrop.setAttribute("role", "presentation");
++    backdrop.addEventListener("click", event => {
++      if (event.button === 0) {
++        event.preventDefault();
++        event.stopPropagation();
++        this.close();
++      }
++    });
++    return backdrop;
++  }
++
++  #createActionsBar() {
++    const actionsBar = document.createElementNS(HTML_NS, "div");
++    actionsBar.className = "tasteful-glance-actions";
++    actionsBar.setAttribute("role", "toolbar");
++
++    const expandBtn = document.createElementNS(HTML_NS, "button");
++    expandBtn.type = "button";
++    expandBtn.className = "tasteful-glance-action-btn tasteful-glance-expand-btn";
++    document.l10n.setAttributes(expandBtn, "tasteful-glance-expand-button");
++    const expandIcon = document.createElementNS(HTML_NS, "span");
++    expandIcon.className = "tasteful-glance-btn-icon";
++    expandIcon.setAttribute("aria-hidden", "true");
++    expandBtn.appendChild(expandIcon);
++    expandBtn.addEventListener("click", event => {
++      event.preventDefault();
++      event.stopPropagation();
++      this.expand();
++    });
++
++    const closeBtn = document.createElementNS(HTML_NS, "button");
++    closeBtn.type = "button";
++    closeBtn.className = "tasteful-glance-action-btn tasteful-glance-close-btn";
++    document.l10n.setAttributes(closeBtn, "tasteful-glance-close-button");
++    const closeIcon = document.createElementNS(HTML_NS, "span");
++    closeIcon.className = "tasteful-glance-btn-icon";
++    closeIcon.setAttribute("aria-hidden", "true");
++    closeBtn.appendChild(closeIcon);
++    closeBtn.addEventListener("click", event => {
++      event.preventDefault();
++      event.stopPropagation();
++      this.close();
++    });
++
++    actionsBar.append(expandBtn, closeBtn);
++    return { actionsBar, expandBtn, closeBtn };
++  }
++
++  #cancelPendingFrames(state) {
++    if (state.rafId1) {
++      window.cancelAnimationFrame(state.rafId1);
++      state.rafId1 = 0;
++    }
++    if (state.rafId2) {
++      window.cancelAnimationFrame(state.rafId2);
++      state.rafId2 = 0;
++    }
++  }
++
++  #releaseParent(state) {
++    state.parentTab?.removeAttribute("tasteful-glance-parent");
++    state.parentPanel?.classList.remove(
++      "tasteful-glance-parent",
++      "tasteful-glance-parent-dim"
++    );
++    if (state.parentPanel) {
++      state.parentPanel.inert = false;
++    }
++    if (state.parentBrowser) {
++      gBrowser._printPreviewBrowsers?.delete(state.parentBrowser);
++    }
++  }
++
++  #removeOverlayChrome(state) {
++    state.backdrop?.remove();
++    state.actionsBar?.remove();
++    state.glancePanel?.classList.remove(
++      "tasteful-glance-overlay",
++      "tasteful-glance-open",
++      "tasteful-glance-closing"
++    );
++  }
++
++  #waitForCloseTransition(container) {
++    return new Promise(resolve => {
++      let done = false;
++      const finish = () => {
++        if (done) {
++          return;
++        }
++        done = true;
++        window.clearTimeout(timer);
++        container?.removeEventListener("transitionend", onEnd);
++        resolve();
++      };
++      const onEnd = event => {
++        if (event.target === container && event.propertyName === "opacity") {
++          finish();
++        }
++      };
++      const timer = window.setTimeout(finish, CLOSE_ANIMATION_FALLBACK_MS);
++      container?.addEventListener("transitionend", onEnd);
++    });
++  }
++
++  async close({
++    animate = true,
++    skipPermitUnload = false,
++    selectParent = true,
++  } = {}) {
++    if (!this.#active || this.#closing || this.#expanding) {
++      return;
++    }
++
++    const state = this.#active;
++
++    if (!skipPermitUnload && state.glanceBrowser?.isConnected) {
++      try {
++        const { permitUnload } = state.glanceBrowser.permitUnload();
++        if (!permitUnload) {
++          return;
++        }
++      } catch {}
++    }
++
++    // If no other non-closing tabs remain, promote Glance to a regular tab
++    // rather than closing the entire browser window.
++    const otherOpenTabs = gBrowser.tabs.filter(
++      tab => tab !== state.glanceTab && !tab.closing
++    );
++    if (
++      !otherOpenTabs.length &&
++      state.glanceTab?.isConnected &&
++      !state.glanceTab.closing
++    ) {
++      this.expand();
++      return;
++    }
++
++    this.#closing = true;
++    this.#cancelPendingFrames(state);
++
++    const shouldAnimate =
++      animate &&
++      !this.#prefersReducedMotion() &&
++      state.glancePanel?.classList.contains("tasteful-glance-open");
++
++    if (shouldAnimate) {
++      state.glancePanel.classList.remove("tasteful-glance-open");
++      state.glancePanel.classList.add("tasteful-glance-closing");
++      state.parentPanel?.classList.remove("tasteful-glance-parent-dim");
++      await this.#waitForCloseTransition(state.glanceContainer);
++    }
++
++    this.#finalizeClose(state, { selectParent });
++  }
++
++  #finalizeClose(state, { selectParent }) {
++    this.#removeOverlayChrome(state);
++    this.#releaseParent(state);
++    this.#active = null;
++
++    const parentAlive =
++      state.parentTab?.isConnected && !state.parentTab.closing;
++
++    if (
++      selectParent &&
++      parentAlive &&
++      gBrowser.selectedTab === state.glanceTab
++    ) {
++      gBrowser.selectedTab = state.parentTab;
++    }
++
++    if (state.parentBrowser?.isConnected) {
++      state.parentBrowser.docShellIsActive = gBrowser.shouldActivateDocShell(
++        state.parentBrowser
++      );
++    }
++
++    if (state.glanceTab?.isConnected && !state.glanceTab.closing) {
++      state.glanceTab.removeAttribute("tasteful-glance-tab");
++      gBrowser.removeTab(state.glanceTab, {
++        animate: false,
++        skipPermitUnload: true,
++      });
++    }
++
++    gBrowser.tabContainer?._invalidateCachedTabs();
++    this.#closing = false;
++
++    if (selectParent && parentAlive) {
++      state.parentBrowser?.focus();
++    }
++  }
++
++  expand() {
++    if (!this.#active || this.#closing || this.#expanding) {
++      return;
++    }
++
++    this.#expanding = true;
++    const state = this.#active;
++    this.#cancelPendingFrames(state);
++
++    this.#removeOverlayChrome(state);
++    this.#releaseParent(state);
++
++    if (state.parentBrowser?.isConnected) {
++      state.parentBrowser.docShellIsActive = false;
++    }
++
++    const glanceTab = state.glanceTab;
++    const parentAlive =
++      state.parentTab?.isConnected && !state.parentTab.closing;
++
++    if (glanceTab?.isConnected && !glanceTab.closing) {
++      glanceTab.removeAttribute("tasteful-glance-tab");
++      if (parentAlive) {
++        try {
++          gBrowser.moveTabAfter(glanceTab, state.parentTab);
++        } catch {}
++      }
++      gBrowser.selectedTab = glanceTab;
++    }
++
++    gBrowser.tabContainer?._invalidateCachedTabs();
++
++    if (!this.#prefersReducedMotion() && state.glanceContainer?.isConnected) {
++      try {
++        state.glanceContainer.animate(
++          [
++            { transform: "scale(0.965)", opacity: 0.92 },
++            { transform: "scale(1)", opacity: 1 },
++          ],
++          {
++            duration: 180,
++            easing: "cubic-bezier(0.2, 0, 0, 1)",
++          }
++        );
++      } catch {}
++    }
++
++    this.#active = null;
++    this.#expanding = false;
++
++    state.glanceBrowser?.focus();
++  }
++
++  #onContextMenuCommand = () => {
++    gContextMenu?.openLinkInGlance();
++  };
++
++  #onTabSelect = event => {
++    if (!this.#active || this.#opening || this.#closing || this.#expanding) {
++      return;
++    }
++    if (event.target === this.#active.glanceTab) {
++      return;
++    }
++    // User explicitly switched to another tab (or clicked the parent tab).
++    // Close Glance immediately without fighting AsyncTabSwitcher.
++    this.close({
++      animate: false,
++      skipPermitUnload: true,
++      selectParent: false,
++    });
++  };
++
++  #onTabClose = event => {
++    if (!this.#active || this.#closing || this.#expanding) {
++      return;
++    }
++
++    const state = this.#active;
++    if (event.target === state.glanceTab) {
++      this.#closing = true;
++      this.#cancelPendingFrames(state);
++      this.#removeOverlayChrome(state);
++      this.#releaseParent(state);
++      this.#active = null;
++
++      const parentAlive =
++        state.parentTab?.isConnected && !state.parentTab.closing;
++      if (parentAlive && gBrowser.selectedTab === state.glanceTab) {
++        gBrowser.selectedTab = state.parentTab;
++      }
++      if (state.parentBrowser?.isConnected) {
++        state.parentBrowser.docShellIsActive = gBrowser.shouldActivateDocShell(
++          state.parentBrowser
++        );
++      }
++      gBrowser.tabContainer?._invalidateCachedTabs();
++      this.#closing = false;
++      return;
++    }
++
++    if (event.target === state.parentTab) {
++      this.#releaseParent(state);
++      this.close({
++        animate: false,
++        skipPermitUnload: true,
++        selectParent: false,
++      });
++    }
++  };
++
++  #onKeyDown = event => {
++    if (!this.#active || this.#closing || this.#expanding) {
++      return;
++    }
++    if (
++      event.key !== "Escape" ||
++      event.defaultPrevented ||
++      event.altKey ||
++      event.ctrlKey ||
++      event.metaKey ||
++      event.shiftKey
++    ) {
++      return;
++    }
++
++    // Let open popups, menus, or the URL bar dropdown consume Escape first.
++    if (
++      gURLBar?.view?.isOpen ||
++      document.querySelector("menupopup[panelopen], panel[panelopen]")
++    ) {
++      return;
++    }
++
++    const findbar = gBrowser.getCachedFindBar?.(this.#active.glanceTab);
++    if (findbar && !findbar.hidden && findbar.contains(document.activeElement)) {
++      return;
++    }
++
++    event.preventDefault();
++    event.stopPropagation();
++    this.close();
++  };
++
++  #onFullscreenEntered = event => {
++    if (this.#active && event.target === this.#active.glanceBrowser) {
++      this.expand();
++    }
++  };
++
++  observe(_subject, topic) {
++    if (topic === "quit-application-requested" && this.#active) {
++      this.close({ animate: false, skipPermitUnload: false });
++    }
++  }
++
++  #onUnload = () => {
++    try {
++      Services.obs.removeObserver(this, "quit-application-requested");
++    } catch {}
++
++    this.#contextMenuItem?.removeEventListener(
++      "command",
++      this.#onContextMenuCommand
++    );
++    this.#contextMenuItem = null;
++
++    window.removeEventListener("TabSelect", this.#onTabSelect);
++    window.removeEventListener("TabClose", this.#onTabClose);
++    window.removeEventListener("keydown", this.#onKeyDown, true);
++    window.removeEventListener(
++      "MozDOMFullscreen:Entered",
++      this.#onFullscreenEntered
++    );
++
++    if (this.#active) {
++      this.#cancelPendingFrames(this.#active);
++      this.#releaseParent(this.#active);
++      this.#removeOverlayChrome(this.#active);
++      this.#active = null;
++    }
++  };
++}
++
++export const TastefulGlance = new TastefulGlanceController();
++window.gTastefulGlance = TastefulGlance;
+--- /dev/null
++++ b/browser/base/content/tasteful-glance-child.sys.mjs
+@@ -0,0 +1,214 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
++import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
++
++const lazy = {};
++
++ChromeUtils.defineESModuleGetters(lazy, {
++  BrowserUtils: "resource://gre/modules/BrowserUtils.sys.mjs",
++  E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
++});
++
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "glanceEnabled",
++  "tasteful.glance.enabled",
++  true
++);
++
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "activationMethod",
++  "tasteful.glance.activation-method",
++  "alt"
++);
++
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "blockJavascript",
++  "browser.link.alternative_click.block_javascript",
++  true
++);
++
++const MODIFIERS = ["ctrl", "alt", "shift", "meta"];
++const ACCEL_MODIFIER = AppConstants.platform === "macosx" ? "meta" : "ctrl";
++const CLICK_DRAG_THRESHOLD_PX = 4;
++const BLOCKED_SCHEMES = new Set(["mailto", "tel"]);
++
++function modifiersMatch(event, prefValue) {
++  if (!prefValue || typeof prefValue !== "string") {
++    return false;
++  }
++  const normalized = prefValue.trim().toLowerCase();
++  if (!normalized || normalized === "none" || normalized === "disabled") {
++    return false;
++  }
++
++  const wanted = new Set(
++    normalized
++      .split("+")
++      .map(part => part.trim())
++      .filter(Boolean)
++      .map(name => (name === "accel" ? ACCEL_MODIFIER : name))
++  );
++
++  if (!wanted.size || [...wanted].some(name => !MODIFIERS.includes(name))) {
++    return false;
++  }
++
++  return MODIFIERS.every(name => event[`${name}Key`] === wanted.has(name));
++}
++
++function isEditableTarget(target) {
++  if (!target) {
++    return false;
++  }
++  if (
++    target.isContentEditable ||
++    target.ownerDocument?.designMode === "on"
++  ) {
++    return true;
++  }
++  const className = ChromeUtils.getClassName(target);
++  return (
++    className === "HTMLInputElement" ||
++    className === "HTMLTextAreaElement"
++  );
++}
++
++export class TastefulGlanceChild extends JSWindowActorChild {
++  #mouseDownX = null;
++  #mouseDownY = null;
++
++  handleEvent(event) {
++    switch (event.type) {
++      case "mousedown":
++        this.#onMouseDown(event);
++        break;
++      case "click":
++        this.#onClick(event);
++        break;
++      case "keydown":
++        this.#onKeyDown(event);
++        break;
++    }
++  }
++
++  #onMouseDown(event) {
++    if (event.button === 0) {
++      this.#mouseDownX = event.clientX;
++      this.#mouseDownY = event.clientY;
++    } else {
++      this.#mouseDownX = null;
++      this.#mouseDownY = null;
++    }
++  }
++
++  #onClick(event) {
++    const downX = this.#mouseDownX;
++    const downY = this.#mouseDownY;
++    this.#mouseDownX = null;
++    this.#mouseDownY = null;
++
++    if (
++      !lazy.glanceEnabled ||
++      event.button !== 0 ||
++      event.defaultPrevented ||
++      !modifiersMatch(event, lazy.activationMethod)
++    ) {
++      return;
++    }
++
++    if (
++      downX !== null &&
++      downY !== null &&
++      (Math.abs(event.clientX - downX) > CLICK_DRAG_THRESHOLD_PX ||
++        Math.abs(event.clientY - downY) > CLICK_DRAG_THRESHOLD_PX)
++    ) {
++      return;
++    }
++
++    if (isEditableTarget(event.composedTarget)) {
++      return;
++    }
++
++    const ownerDoc = event.originalTarget?.ownerDocument;
++    if (!ownerDoc) {
++      return;
++    }
++
++    if (!event.isTrusted && !ownerDoc.hasValidTransientUserGestureActivation) {
++      return;
++    }
++
++    const [href, node, principal] =
++      lazy.BrowserUtils.hrefAndLinkNodeForClickEvent(event);
++    if (!href || !node) {
++      return;
++    }
++
++    let scheme;
++    try {
++      scheme = Services.io.extractScheme(href);
++    } catch {
++      return;
++    }
++
++    if (
++      BLOCKED_SCHEMES.has(scheme) ||
++      (lazy.blockJavascript && scheme === "javascript")
++    ) {
++      return;
++    }
++
++    try {
++      Services.scriptSecurityManager.checkLoadURIStrWithPrincipal(
++        principal,
++        href
++      );
++    } catch {
++      return;
++    }
++
++    let policyContainer = ownerDoc.policyContainer;
++    if (policyContainer) {
++      policyContainer =
++        lazy.E10SUtils.serializePolicyContainer(policyContainer);
++    }
++
++    const referrerInfo = Cc["@mozilla.org/referrer-info;1"].createInstance(
++      Ci.nsIReferrerInfo
++    );
++    referrerInfo.initWithElement(node);
++    const serializedReferrer =
++      lazy.E10SUtils.serializeReferrerInfo(referrerInfo);
++
++    event.preventDefault();
++    event.stopPropagation();
++    event.stopImmediatePropagation?.();
++
++    this.sendAsyncMessage("TastefulGlance:Open", {
++      url: href,
++      referrerInfo: serializedReferrer,
++      policyContainer,
++    });
++  }
++
++  #onKeyDown(event) {
++    if (
++      event.defaultPrevented ||
++      event.key !== "Escape" ||
++      event.altKey ||
++      event.ctrlKey ||
++      event.metaKey ||
++      event.shiftKey
++    ) {
++      return;
++    }
++
++    this.sendAsyncMessage("TastefulGlance:Escape", {});
++  }
++}
+--- /dev/null
++++ b/browser/base/content/tasteful-glance-parent.sys.mjs
+@@ -0,0 +1,101 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++const lazy = {};
++
++ChromeUtils.defineESModuleGetters(lazy, {
++  E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
++});
++
++let gActorRegistered = false;
++
++export function ensureGlanceActorRegistered() {
++  if (gActorRegistered) {
++    return;
++  }
++  gActorRegistered = true;
++
++  try {
++    const defaults = Services.prefs.getDefaultBranch("tasteful.glance.");
++    if (defaults.getPrefType("enabled") === Ci.nsIPrefBranch.PREF_INVALID) {
++      defaults.setBoolPref("enabled", true);
++    }
++    if (
++      defaults.getPrefType("activation-method") === Ci.nsIPrefBranch.PREF_INVALID
++    ) {
++      defaults.setStringPref("activation-method", "alt");
++    }
++  } catch (ex) {
++    console.error("TastefulGlance: failed to initialize default prefs:", ex);
++  }
++
++  try {
++    ChromeUtils.registerWindowActor("TastefulGlance", {
++      parent: {
++        esModuleURI: "chrome://browser/content/tasteful-glance-parent.sys.mjs",
++      },
++      child: {
++        esModuleURI: "chrome://browser/content/tasteful-glance-child.sys.mjs",
++        events: {
++          mousedown: { capture: true },
++          click: { capture: true },
++          keydown: { capture: true },
++        },
++      },
++      allFrames: true,
++      messageManagerGroups: ["browsers"],
++      safeForUntrustedWebProcess: true,
++    });
++  } catch (ex) {
++    if (ex?.result !== Cr.NS_ERROR_DOM_NOT_SUPPORTED_ERR) {
++      console.error("TastefulGlance: failed to register window actor:", ex);
++    }
++  }
++}
++
++export class TastefulGlanceParent extends JSWindowActorParent {
++  receiveMessage(message) {
++    const browser = this.manager?.browsingContext?.top?.embedderElement;
++    const win = browser?.ownerGlobal;
++    const glance = win?.gTastefulGlance;
++    if (!glance) {
++      return;
++    }
++
++    switch (message.name) {
++      case "TastefulGlance:Open": {
++        const { url, referrerInfo, policyContainer } = message.data ?? {};
++        if (typeof url !== "string" || !url.length) {
++          return;
++        }
++        const wgp = this.manager;
++        const principal = wgp.documentPrincipal;
++        if (!principal) {
++          return;
++        }
++        glance.open({
++          url,
++          triggeringPrincipal: principal,
++          originPrincipal: principal,
++          originStoragePrincipal: wgp.documentStoragePrincipal || principal,
++          userContextId: principal.originAttributes?.userContextId || 0,
++          referrerInfo: referrerInfo
++            ? lazy.E10SUtils.deserializeReferrerInfo(referrerInfo)
++            : null,
++          policyContainer: policyContainer
++            ? lazy.E10SUtils.deserializePolicyContainer(policyContainer)
++            : null,
++          sourceBrowser: browser,
++        });
++        break;
++      }
++      case "TastefulGlance:Escape": {
++        if (glance.isGlanceBrowser(browser)) {
++          glance.close();
++        }
++        break;
++      }
++    }
++  }
++}
+--- /dev/null
++++ b/browser/themes/shared/tasteful-glance.css
+@@ -0,0 +1,293 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* Tasteful Browser: Glance quick-preview modal overlay
++ * Matches OLED monotone dark / monotone light surfaces, squircle radii,
++ * and restrained GPU-composited motion curves. */
++
++/* Keep the ephemeral Glance tab out of the tabstrip until expanded */
++.tabbrowser-tab[tasteful-glance-tab="true"] {
++  display: none !important;
++}
++
++/* Keep the parent tab visually highlighted while Glance is active */
++.tabbrowser-tab[tasteful-glance-parent="true"] > .tab-stack > .tab-background {
++  background-color: light-dark(#ffffff, #181818) !important;
++  box-shadow: 0 1px 3px light-dark(rgba(0, 0, 0, 0.05), transparent) !important;
++}
++
++/* Parent tab stays rendered behind the dimmed Glance backdrop */
++#tabbrowser-tabpanels > .browserSidebarContainer.tasteful-glance-parent {
++  -moz-subtree-hidden-only-visually: 0 !important;
++  visibility: visible !important;
++  z-index: 1 !important;
++  pointer-events: none !important;
++  transform-origin: center center;
++  transform: scale(1);
++  opacity: 1;
++  will-change: transform, opacity;
++  transition:
++    transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1),
++    opacity 180ms cubic-bezier(0.2, 0, 0, 1);
++}
++
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-parent.tasteful-glance-parent-dim {
++  transform: scale(0.985);
++  opacity: 0.72;
++}
++
++/* Floating Glance overlay layer */
++#tabbrowser-tabpanels > .browserSidebarContainer.tasteful-glance-overlay {
++  --tb-glance-w: min(calc(100% - 136px), 1240px);
++  --tb-glance-h: min(calc(100% - 56px), 920px);
++  z-index: 10 !important;
++  display: flex !important;
++  align-items: center !important;
++  justify-content: center !important;
++  background: transparent !important;
++  overflow: visible !important;
++}
++
++/* Dimmed backdrop */
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay
++  > .tasteful-glance-backdrop {
++  position: absolute;
++  inset: 0;
++  z-index: 0;
++  background-color: light-dark(rgba(12, 12, 16, 0.36), rgba(0, 0, 0, 0.64));
++  opacity: 0;
++  will-change: opacity;
++  transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1);
++}
++
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay.tasteful-glance-open
++  > .tasteful-glance-backdrop {
++  opacity: 1;
++}
++
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay.tasteful-glance-closing
++  > .tasteful-glance-backdrop {
++  opacity: 0;
++  pointer-events: none;
++  transition-duration: 150ms;
++}
++
++/* Rounded squircle modal browser frame */
++:root
++  #tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay
++  > .browserContainer {
++  flex: 0 0 auto !important;
++  width: var(--tb-glance-w) !important;
++  height: var(--tb-glance-h) !important;
++  position: relative !important;
++  z-index: 1 !important;
++  border-radius: 16px !important;
++  corner-shape: squircle;
++  overflow: clip !important;
++  border: none !important;
++  background-color: light-dark(#ffffff, #121212) !important;
++  box-shadow:
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.075)),
++    0 20px 56px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.78)),
++    0 4px 16px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.52)) !important;
++  opacity: 0;
++  transform: translate3d(0, 14px, 0) scale(0.955);
++  will-change: transform, opacity;
++  transition:
++    transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1),
++    opacity 180ms cubic-bezier(0.2, 0, 0, 1);
++}
++
++:root
++  #tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay
++  > .browserContainer
++  > .browserStack {
++  border-radius: 16px !important;
++  corner-shape: squircle;
++  overflow: clip !important;
++}
++
++:root
++  #tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay.tasteful-glance-open
++  > .browserContainer {
++  opacity: 1;
++  transform: translate3d(0, 0, 0) scale(1);
++}
++
++:root
++  #tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay.tasteful-glance-closing
++  > .browserContainer {
++  opacity: 0;
++  transform: translate3d(0, 10px, 0) scale(0.965);
++  pointer-events: none;
++  transition:
++    transform 150ms cubic-bezier(0.4, 0, 1, 1),
++    opacity 140ms cubic-bezier(0.4, 0, 1, 1);
++}
++
++/* Floating action pill (concentric 13px outer - 4px padding = 9px buttons) */
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay
++  > .tasteful-glance-actions {
++  position: absolute;
++  z-index: 2;
++  inset-inline-start: calc(50% + var(--tb-glance-w) / 2 + 12px);
++  inset-block-start: calc(50% - var(--tb-glance-h) / 2);
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  padding: 4px;
++  border-radius: 13px;
++  corner-shape: squircle;
++  background-color: light-dark(#ffffff, #181818);
++  color: light-dark(#18181b, #ededed);
++  box-shadow:
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.07)),
++    0 8px 24px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.62));
++  opacity: 0;
++  transform: translate3d(-6px, 0, 0) scale(0.94);
++  will-change: transform, opacity;
++  transition:
++    transform 200ms cubic-bezier(0.2, 0.9, 0.25, 1) 40ms,
++    opacity 180ms cubic-bezier(0.2, 0, 0, 1) 40ms;
++}
++
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay
++  > .tasteful-glance-actions:dir(rtl) {
++  transform: translate3d(6px, 0, 0) scale(0.94);
++}
++
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay.tasteful-glance-open
++  > .tasteful-glance-actions {
++  opacity: 1;
++  transform: translate3d(0, 0, 0) scale(1);
++}
++
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay.tasteful-glance-closing
++  > .tasteful-glance-actions {
++  opacity: 0;
++  transform: translate3d(-4px, 0, 0) scale(0.94);
++  pointer-events: none;
++  transition:
++    transform 120ms cubic-bezier(0.4, 0, 1, 1),
++    opacity 110ms cubic-bezier(0.4, 0, 1, 1);
++}
++
++#tabbrowser-tabpanels
++  > .browserSidebarContainer.tasteful-glance-overlay.tasteful-glance-closing
++  > .tasteful-glance-actions:dir(rtl) {
++  transform: translate3d(4px, 0, 0) scale(0.94);
++}
++
++.tasteful-glance-action-btn {
++  appearance: none;
++  border: none;
++  margin: 0;
++  padding: 0;
++  width: 34px;
++  height: 34px;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  border-radius: 9px;
++  corner-shape: squircle;
++  background-color: transparent;
++  color: inherit;
++  cursor: pointer;
++  transition:
++    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++    transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
++}
++
++.tasteful-glance-action-btn:hover {
++  background-color: light-dark(rgba(0, 0, 0, 0.065), #252525);
++}
++
++.tasteful-glance-action-btn:hover:active {
++  background-color: light-dark(rgba(0, 0, 0, 0.1), #2f2f2f);
++  transform: scale(0.94);
++}
++
++.tasteful-glance-action-btn:focus-visible {
++  outline: 2px solid light-dark(#18181b, #ededed);
++  outline-offset: -2px;
++}
++
++.tasteful-glance-btn-icon {
++  display: block;
++  width: 16px;
++  height: 16px;
++  background-position: center;
++  background-repeat: no-repeat;
++  background-size: 16px 16px;
++  -moz-context-properties: fill, fill-opacity;
++  fill: currentColor;
++  fill-opacity: 0.9;
++}
++
++.tasteful-glance-expand-btn > .tasteful-glance-btn-icon {
++  background-image: url("chrome://global/skin/icons/open-in-new.svg");
++}
++
++.tasteful-glance-close-btn > .tasteful-glance-btn-icon {
++  background-image: url("chrome://global/skin/icons/close.svg");
++}
++
++/* Compact viewport fallback so action pill never clips offscreen */
++@media (max-width: 560px) {
++  #tabbrowser-tabpanels > .browserSidebarContainer.tasteful-glance-overlay {
++    --tb-glance-w: calc(100% - 24px);
++    --tb-glance-h: calc(100% - 76px);
++  }
++
++  #tabbrowser-tabpanels
++    > .browserSidebarContainer.tasteful-glance-overlay
++    > .tasteful-glance-actions {
++    flex-direction: row;
++    inset-inline-start: auto;
++    inset-inline-end: 12px;
++    inset-block-start: 8px;
++  }
++}
++
++/* Respect prefers-reduced-motion */
++@media (prefers-reduced-motion: reduce) {
++  #tabbrowser-tabpanels > .browserSidebarContainer.tasteful-glance-parent,
++  #tabbrowser-tabpanels
++    > .browserSidebarContainer.tasteful-glance-overlay
++    > .tasteful-glance-backdrop,
++  :root
++    #tabbrowser-tabpanels
++    > .browserSidebarContainer.tasteful-glance-overlay
++    > .browserContainer,
++  #tabbrowser-tabpanels
++    > .browserSidebarContainer.tasteful-glance-overlay
++    > .tasteful-glance-actions,
++  .tasteful-glance-action-btn {
++    transition: none !important;
++  }
++
++  #tabbrowser-tabpanels
++    > .browserSidebarContainer.tasteful-glance-parent.tasteful-glance-parent-dim,
++  :root
++    #tabbrowser-tabpanels
++    > .browserSidebarContainer.tasteful-glance-overlay
++    > .browserContainer,
++  #tabbrowser-tabpanels
++    > .browserSidebarContainer.tasteful-glance-overlay
++    > .tasteful-glance-actions {
++    transform: none !important;
++  }
++}
