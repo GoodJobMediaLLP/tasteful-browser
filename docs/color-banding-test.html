@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasteful Browser — Color Banding &amp; Gradient Dithering Test</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #000000;
+    --surface: #0e0e0e;
+    --surface-hover: #181818;
+    --text: #ededed;
+    --text-dim: #8c8c94;
+    --accent: #4a94fb;
+    --band-h: 110px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.88);
+    backdrop-filter: blur(14px);
+    padding: 16px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 300;
+    letter-spacing: -0.02em;
+  }
+  .sub {
+    color: var(--text-dim);
+    font-size: 12.5px;
+    margin-top: 3px;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    border: none;
+    border-radius: 8px;
+    corner-shape: squircle;
+    background: var(--surface);
+    color: var(--text-dim);
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms, color 150ms;
+  }
+  .btn:hover { background: var(--surface-hover); color: var(--text); }
+  .btn.active { background: #1f1f24; color: #fff; }
+  .caps {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 0 28px 18px;
+  }
+  .chip {
+    background: var(--surface);
+    color: var(--text-dim);
+    font-size: 11.5px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    corner-shape: squircle;
+    font-variant-numeric: tabular-nums;
+  }
+  .chip b { color: var(--text); font-weight: 500; }
+  main {
+    padding: 0 28px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 350;
+    letter-spacing: -0.015em;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .band-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .band-wrap {
+    position: relative;
+    border-radius: 10px;
+    corner-shape: squircle;
+    overflow: hidden;
+  }
+  .band {
+    width: 100%;
+    height: var(--band-h);
+    display: block;
+  }
+  .band-label {
+    position: absolute;
+    top: 8px;
+    left: 12px;
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.72);
+    background: rgba(0, 0, 0, 0.45);
+    padding: 3px 8px;
+    border-radius: 6px;
+    corner-shape: squircle;
+    pointer-events: none;
+  }
+  .band-label.right {
+    left: auto;
+    right: 12px;
+  }
+  .radial-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 12px;
+  }
+  .radial-box {
+    height: 260px;
+    border-radius: 12px;
+    corner-shape: squircle;
+    position: relative;
+    overflow: hidden;
+  }
+  .radial-dark {
+    background: radial-gradient(circle at 50% 50%, #242428 0%, #101014 45%, #000000 100%);
+  }
+  .radial-blue {
+    background: radial-gradient(circle at 50% 50%, #172a4f 0%, #091224 50%, #000000 100%);
+  }
+  .radial-warm {
+    background: radial-gradient(circle at 50% 50%, #3a1d12 0%, #170b07 52%, #000000 100%);
+  }
+  .css-near-black-16 { background: linear-gradient(90deg, #000000 0%, #101010 100%); }
+  .css-near-black-32 { background: linear-gradient(90deg, #000000 0%, #202020 100%); }
+  .css-near-black-64 { background: linear-gradient(90deg, #000000 0%, #404040 100%); }
+  .css-full-gray     { background: linear-gradient(90deg, #000000 0%, #ffffff 100%); }
+  .css-oklch-dark    { background: linear-gradient(90deg in oklch, #000000 0%, #24242c 100%); }
+  .css-night-blue    { background: linear-gradient(90deg, #000000 0%, #0d1d3a 100%); }
+  .css-dark-green    { background: linear-gradient(90deg, #000000 0%, #0b2418 100%); }
+  .css-dark-red      { background: linear-gradient(90deg, #000000 0%, #2c0d0d 100%); }
+  .css-p3-red        { background: linear-gradient(90deg in display-p3, color(display-p3 0 0 0) 0%, color(display-p3 0.28 0.04 0.04) 100%); }
+  .css-p3-blue       { background: linear-gradient(90deg in display-p3, color(display-p3 0 0 0) 0%, color(display-p3 0.05 0.14 0.34) 100%); }
+
+  body.hide-labels .band-label { opacity: 0; }
+  body.tall-bands { --band-h: 190px; }
+  .custom-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--surface);
+    padding: 10px 14px;
+    border-radius: 10px;
+    corner-shape: squircle;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .custom-bar input[type="color"] {
+    width: 30px;
+    height: 24px;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+  .custom-bar input[type="range"] {
+    width: 140px;
+    accent-color: var(--accent);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Color Banding &amp; Gradient Dithering Test</h1>
+    <div class="sub">Inspect Firefox WebRender 8-bit quantization steps vs triangular-PDF dithered gradients</div>
+  </div>
+  <div class="controls">
+    <button class="btn" id="btn-tall">Tall Strips</button>
+    <button class="btn" id="btn-labels">Hide Labels</button>
+    <button class="btn" id="btn-fs">Fullscreen (F)</button>
+  </div>
+</header>
+
+<div class="caps" id="caps"></div>
+
+<main>
+  <!-- 1. Side-by-side CSS vs Dithered Canvas -->
+  <section>
+    <div class="sec-head">
+      <h2>1. Direct Comparison: Standard CSS Gradient vs Dithered Reference</h2>
+      <span class="hint">Same #000000 → #202020 range (only 32 discrete 8-bit steps). Vertical stripes = banding.</span>
+    </div>
+    <div class="band-stack">
+      <div class="band-wrap">
+        <div class="band css-near-black-32"></div>
+        <span class="band-label">CSS linear-gradient (#000000 → #202020 · WebRender default)</span>
+      </div>
+      <div class="band-wrap">
+        <canvas class="band" id="cv-undithered" data-from="#000000" data-to="#202020" data-dither="0"></canvas>
+        <span class="band-label">Canvas 2D Undithered 8-bit (#000000 → #202020 · exact quantization baseline)</span>
+      </div>
+      <div class="band-wrap">
+        <canvas class="band" id="cv-dithered" data-from="#000000" data-to="#202020" data-dither="1"></canvas>
+        <span class="band-label">Canvas 2D Triangular-PDF Dithered (#000000 → #202020 · ideal smooth reference)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. OLED Near-Black Stress Test -->
+  <section>
+    <div class="sec-head">
+      <h2>2. OLED Near-Black Stress Ramps</h2>
+      <span class="hint">Dark UI shadows &amp; night video frames expose banding most harshly</span>
+    </div>
+    <div class="band-stack">
+      <div class="band-wrap">
+        <div class="band css-near-black-16"></div>
+        <span class="band-label">Extreme: #000000 → #101010 (16 steps across viewport)</span>
+      </div>
+      <div class="band-wrap">
+        <div class="band css-near-black-64"></div>
+        <span class="band-label">Dark Gray: #000000 → #404040 (64 steps)</span>
+      </div>
+      <div class="band-wrap">
+        <div class="band css-oklch-dark"></div>
+        <span class="band-label">CSS OKLCH: #000000 → #24242c (in oklch)</span>
+      </div>
+      <div class="band-wrap">
+        <div class="band css-full-gray"></div>
+        <span class="band-label">Full Grayscale: #000000 → #ffffff (256 steps)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Radial Vignettes (Classic Firefox Onion-Ring Test) -->
+  <section>
+    <div class="sec-head">
+      <h2>3. Radial Gradients (Concentric Onion-Ring Banding Test)</h2>
+      <span class="hint">Look for concentric circular rings radiating outward from the center</span>
+    </div>
+    <div class="radial-grid">
+      <div class="radial-box radial-dark">
+        <span class="band-label">CSS Radial Neutral (#242428 → #000000)</span>
+      </div>
+      <div class="radial-box radial-blue">
+        <span class="band-label">CSS Radial Night Sky (#172a4f → #000000)</span>
+      </div>
+      <div class="radial-box">
+        <canvas class="band" id="cv-radial-dither" style="height:100%"></canvas>
+        <span class="band-label">Dithered Radial Reference (#172a4f → #000000)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Chromatic & Wide-Gamut (Display-P3) Ramps -->
+  <section>
+    <div class="sec-head">
+      <h2>4. Chromatic &amp; Wide-Gamut (Display-P3) Dark Ramps</h2>
+      <span class="hint">Tests sRGB dark blue/green/red vs Display-P3 gradients</span>
+    </div>
+    <div class="band-stack">
+      <div class="band-wrap">
+        <div class="band css-night-blue"></div>
+        <span class="band-label">sRGB Night Blue: #000000 → #0d1d3a</span>
+      </div>
+      <div class="band-wrap">
+        <div class="band css-p3-blue"></div>
+        <span class="band-label">Display-P3 Blue: color(display-p3 0 0 0) → color(display-p3 0.05 0.14 0.34)</span>
+      </div>
+      <div class="band-wrap">
+        <div class="band css-dark-green"></div>
+        <span class="band-label">sRGB Dark Green: #000000 → #0b2418</span>
+      </div>
+      <div class="band-wrap">
+        <div class="band css-dark-red"></div>
+        <span class="band-label">sRGB Dark Red: #000000 → #2c0d0d</span>
+      </div>
+      <div class="band-wrap">
+        <div class="band css-p3-red"></div>
+        <span class="band-label">Display-P3 Red: color(display-p3 0 0 0) → color(display-p3 0.28 0.04 0.04)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Interactive Custom Gradient Lab -->
+  <section>
+    <div class="sec-head">
+      <h2>5. Interactive Custom Gradient &amp; Dither Lab</h2>
+      <span class="hint">Pick any two colors and compare live CSS vs dithered output</span>
+    </div>
+    <div class="custom-bar">
+      <label>Start <input type="color" id="c-from" value="#05070c"></label>
+      <label>End <input type="color" id="c-to" value="#1e2942"></label>
+      <label>Dither Strength <input type="range" id="d-strength" min="0" max="2" step="0.1" value="1"> <span id="d-val">1.0</span></label>
+    </div>
+    <div class="band-stack">
+      <div class="band-wrap">
+        <div class="band" id="custom-css"></div>
+        <span class="band-label">Custom CSS linear-gradient</span>
+      </div>
+      <div class="band-wrap">
+        <canvas class="band" id="custom-dither"></canvas>
+        <span class="band-label">Custom Dithered Canvas</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Environment capabilities readout
+  const capsEl = document.getElementById("caps");
+  const gamut = matchMedia("(color-gamut: rec2020)").matches ? "Rec.2020"
+              : matchMedia("(color-gamut: p3)").matches ? "Display-P3"
+              : matchMedia("(color-gamut: srgb)").matches ? "sRGB" : "Unknown";
+  const hdr = matchMedia("(dynamic-range: high)").matches ? "High (HDR)" : "Standard (SDR)";
+  const caps = [
+    ["Color Depth", `${screen.colorDepth}-bit (${Math.round(screen.colorDepth / 3)} bpc)`],
+    ["Pixel Depth", `${screen.pixelDepth}-bit`],
+    ["Color Gamut", gamut],
+    ["Dynamic Range", hdr],
+    ["Device Pixel Ratio", `${window.devicePixelRatio.toFixed(2)}x`],
+    ["Viewport", `${window.innerWidth}×${window.innerHeight}`],
+  ];
+  capsEl.innerHTML = caps.map(([k, v]) => `<div class="chip">${k}: <b>${v}</b></div>`).join("");
+
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  // Deterministic fast hash for triangular-PDF dithering (zero pattern artifacts)
+  function tpdfNoise(x, y, c) {
+    let h1 = Math.imul(x ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(y ^ (c * 131), 0xc2b2ae35);
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 0x27d4eb2d);
+    const u1 = ((h1 >>> 0) / 4294967296);
+    let h2 = Math.imul((x + 37) ^ 0x517cc1b7, 0xc2b2ae35) ^ Math.imul((y + 91) ^ (c * 257), 0x85ebca6b);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 0x165667b1);
+    const u2 = ((h2 >>> 0) / 4294967296);
+    return (u1 + u2 - 1.0); // Triangular PDF in [-1, 1]
+  }
+
+  function renderLinearCanvas(cv, fromHex, toHex, strength) {
+    const rect = cv.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext("2d");
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const [r0, g0, b0] = hexToRgb(fromHex);
+    const [r1, g1, b1] = hexToRgb(toHex);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const t = x / Math.max(1, w - 1);
+        const idx = (y * w + x) * 4;
+        const n0 = strength ? tpdfNoise(x, y, 0) * strength : 0;
+        const n1 = strength ? tpdfNoise(x, y, 1) * strength : 0;
+        const n2 = strength ? tpdfNoise(x, y, 2) * strength : 0;
+        data[idx]     = Math.max(0, Math.min(255, Math.round(r0 + (r1 - r0) * t + n0)));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(g0 + (g1 - g0) * t + n1)));
+        data[idx + 2] = Math.max(0, Math.min(255, Math.round(b0 + (b1 - b0) * t + n2)));
+        data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function renderRadialDither(cv) {
+    const rect = cv.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext("2d");
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const cx = w / 2, cy = h / 2;
+    const maxR = Math.hypot(cx, cy);
+    // Matches #172a4f (0%) -> #091224 (50%) -> #000000 (100%)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const t = Math.min(1, Math.hypot(x - cx, y - cy) / maxR);
+        let r, g, b;
+        if (t < 0.5) {
+          const u = t * 2;
+          r = 23 + (9 - 23) * u;
+          g = 42 + (18 - 42) * u;
+          b = 79 + (36 - 79) * u;
+        } else {
+          const u = (t - 0.5) * 2;
+          r = 9 * (1 - u);
+          g = 18 * (1 - u);
+          b = 36 * (1 - u);
+        }
+        const idx = (y * w + x) * 4;
+        data[idx]     = Math.max(0, Math.min(255, Math.round(r + tpdfNoise(x, y, 0))));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(g + tpdfNoise(x, y, 1))));
+        data[idx + 2] = Math.max(0, Math.min(255, Math.round(b + tpdfNoise(x, y, 2))));
+        data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const cFrom = document.getElementById("c-from");
+  const cTo = document.getElementById("c-to");
+  const dStrength = document.getElementById("d-strength");
+  const dVal = document.getElementById("d-val");
+  const customCss = document.getElementById("custom-css");
+  const customDither = document.getElementById("custom-dither");
+
+  function renderAll() {
+    renderLinearCanvas(document.getElementById("cv-undithered"), "#000000", "#202020", 0);
+    renderLinearCanvas(document.getElementById("cv-dithered"), "#000000", "#202020", 1);
+    renderRadialDither(document.getElementById("cv-radial-dither"));
+    renderCustom();
+  }
+
+  function renderCustom() {
+    const f = cFrom.value, t = cTo.value, s = parseFloat(dStrength.value);
+    dVal.textContent = s.toFixed(1);
+    customCss.style.background = `linear-gradient(90deg, ${f} 0%, ${t} 100%)`;
+    renderLinearCanvas(customDither, f, t, s);
+  }
+
+  cFrom.addEventListener("input", renderCustom);
+  cTo.addEventListener("input", renderCustom);
+  dStrength.addEventListener("input", renderCustom);
+
+  const btnTall = document.getElementById("btn-tall");
+  btnTall.addEventListener("click", () => {
+    btnTall.classList.toggle("active");
+    document.body.classList.toggle("tall-bands");
+    requestAnimationFrame(renderAll);
+  });
+  const btnLabels = document.getElementById("btn-labels");
+  btnLabels.addEventListener("click", () => {
+    btnLabels.classList.toggle("active");
+    document.body.classList.toggle("hide-labels");
+  });
+  const btnFs = document.getElementById("btn-fs");
+  const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  btnFs.addEventListener("click", toggleFs);
+  window.addEventListener("keydown", e => { if (e.key === "f" || e.key === "F") toggleFs(); });
+
+  let resizeTimer;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderAll, 120);
+  });
+
+  renderAll();
+</script>
+</body>
+</html>
