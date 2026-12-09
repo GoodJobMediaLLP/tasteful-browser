@@ -54,6 +54,7 @@ patches/ui-patches/sidebar-nav-hierarchy.patch
 patches/ui-patches/restrained-depth-and-motion.patch
 patches/ui-patches/fix-xul-popup-animation.patch
 patches/ui-patches/fix-xul-selector-syntax.patch
+patches/ui-patches/unified-merged-topbar.patch
 patches/ui-patches/pref-naming.patch
 patches/ui-patches/remove-branding.patch
 patches/ui-patches/settings-redesign.patch

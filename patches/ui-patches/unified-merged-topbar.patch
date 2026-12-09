@@ -1,0 +1,336 @@
+Tasteful Browser: Unified merged top header combining tab strip and URL bar on one compact surface
+---
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1855,106 +1855,140 @@
+   --panel-menuitem-border-radius: 8px;
+   --menuitem-border-radius: 8px;
+ 
+-  /* Comfortable Material 3 chrome proportions (exact concentric math) */
+-  --tab-min-height: 36px;
+-  --tab-margin-block: 5px;
+-  --urlbar-min-height: 36px;
+-  --urlbar-height: 36px;
+-  --urlbar-input-container-padding: 4px;
+-  --urlbar-basic-component-size: 28px;
+-  --urlbar-icon-padding: 6px;
++  /* Compact unified top-bar proportions (exact concentric math) */
++  --tab-min-height: 30px;
++  --tab-margin-block: 2px;
++  --urlbar-min-height: 32px;
++  --urlbar-height: 32px;
++  --urlbar-input-container-padding: 3px;
++  --urlbar-basic-component-size: 26px;
++  --urlbar-icon-padding: 5px;
+   --urlbar-component-gap: 4px;
+ }
+ 
+-/* --- Tab Strip & Material Squircle Tabs (Depth Layered) --- */
++/* --- Unified Merged Top Header (Tabs + URL Bar + Bookmarks on One Surface) --- */
++:root:not([inFullscreen], [chromehidden~="toolbar"]) #navigator-toolbox {
++  margin: 4px 6px 2px 6px !important;
++  border-radius: 13px !important;
++  corner-shape: squircle;
++  background-color: light-dark(#f2f2f6, #0d0d0d) !important;
++  border-bottom: none !important;
++  overflow: visible !important;
++}
++
++:root[inFullscreen] #navigator-toolbox {
++  margin: 0 !important;
++  border-radius: 0 !important;
++  background-color: light-dark(#f2f2f6, #0d0d0d) !important;
++  border-bottom: none !important;
++}
++
+ #TabsToolbar {
+-  padding-inline: 6px;
+-  padding-top: 2px;
+-  background-color: light-dark(#eeeef2, #000000) !important;
++  padding: 4px 5px 1px 5px !important;
++  background-color: transparent !important;
+ }
+ 
+ .tabbrowser-tab {
+-  padding-inline: 3px !important;
++  padding-inline: 2px !important;
++  position: relative;
+ }
+ 
++/* Quiet vertical tab divider between inactive tabs (hides next to active/hovered tab) */
++.tabbrowser-tab:not([selected], :hover, [beforeselected-visible], [beforehovered], :last-of-type)::after {
++  content: "";
++  display: block;
++  position: absolute;
++  inset-inline-end: 0;
++  inset-block-start: 50%;
++  transform: translateY(-50%);
++  width: 1px;
++  height: 14px;
++  background-color: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.09));
++  pointer-events: none;
++}
++
++/* Concentric with 13px outer header radius minus 5px inset = 8px */
+ .tab-background {
+-  border-radius: 11px !important;
++  border-radius: 8px !important;
+   corner-shape: squircle;
+-  transition:
+-    background-color var(--tb-motion),
+-    box-shadow var(--tb-motion) !important;
++  margin-block: 1px !important;
++  transition: background-color var(--tb-motion) !important;
+ }
+ 
+ .tab-content {
+-  padding-inline: 10px 6px !important;
++  padding-inline: 9px 5px !important;
++}
++
++.tabbrowser-tab:not([selected]) {
++  color: light-dark(#52525b, #9a9aa2) !important;
++}
++
++.tabbrowser-tab:hover:not([selected]) {
++  color: light-dark(#18181b, #e4e4e8) !important;
+ }
+ 
+ .tabbrowser-tab:hover:not([selected]) > .tab-stack > .tab-background {
+-  background-color: light-dark(rgba(0, 0, 0, 0.06), #121212) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.055), #161616) !important;
++}
++
++.tabbrowser-tab[selected] {
++  color: light-dark(#111114, #ffffff) !important;
+ }
+ 
+ .tabbrowser-tab[selected] > .tab-stack > .tab-background {
+   border: none !important;
+-  background-color: light-dark(#ffffff, #181818) !important;
+-  box-shadow: 0 1px 3px light-dark(rgba(0, 0, 0, 0.05), transparent) !important;
++  background-color: light-dark(#ffffff, #1d1d1d) !important;
++  box-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.05), transparent) !important;
+ }
+ 
+-/* Concentric with 11px tab radius minus 5px inset = 6px */
++/* Concentric with 8px tab radius minus 3px inset = 5px */
+ .tab-close-button {
+-  border-radius: 6px !important;
++  border-radius: 5px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+ 
+-/* --- Elevated Floating Navigation Deck & Sculpted Material URL Bar --- */
+-#navigator-toolbox {
+-  background-color: light-dark(#eeeef2, #000000) !important;
+-  border-bottom: none !important;
+-}
+-
+-/* Nav bar: calm single matte tonal deck — 14px outer radius, 5px padding -> 9px buttons */
++/* Nav bar merged seamlessly directly into #navigator-toolbox (no separate card/gap) */
+ #nav-bar {
+-  margin: 2px 6px 4px 6px !important;
+-  padding-block: 5px !important;
+-  padding-inline: 5px !important;
+-  border-radius: 14px !important;
+-  corner-shape: squircle;
++  margin: 0 !important;
++  padding: 2px 5px 5px 5px !important;
++  border-radius: 0 !important;
+   border: none !important;
+-  background-color: light-dark(#ffffff, #0e0e0e) !important;
++  background-color: transparent !important;
+   box-shadow: none !important;
+ }
+ 
+-/* URL bar: exact 36px height, exact 4px padding on all 4 sides -> 28px pills */
++/* Sleek compact URL bar: exact 32px height, 3px uniform inset -> 26px inner pills */
+ #urlbar,
+ .urlbar {
+-  --urlbar-height: 36px;
+-  --urlbar-min-height: 36px;
+-  --urlbar-toolbar-height: 36px;
+-  --urlbar-input-container-padding: 4px;
+-  --urlbar-basic-component-size: 28px;
+-  --urlbar-icon-padding: 6px;
++  --urlbar-height: 32px;
++  --urlbar-min-height: 32px;
++  --urlbar-toolbar-height: 32px;
++  --urlbar-input-container-padding: 3px;
++  --urlbar-basic-component-size: 26px;
++  --urlbar-icon-padding: 5px;
+   --urlbar-component-gap: 4px;
+-  --urlbar-border-radius: 11px;
+-  --urlbar-inner-border-radius: 7px;
+-  min-height: 36px !important;
++  --urlbar-border-radius: 9px;
++  --urlbar-inner-border-radius: 6px;
++  min-height: 32px !important;
+ }
+ 
+ #urlbar > .urlbar-input-container,
+ .urlbar > .urlbar-input-container {
+-  padding-block: 4px !important;
+-  padding-inline: 4px !important;
++  padding-block: 3px !important;
++  padding-inline: 3px !important;
+   border: none !important;
+-  border-radius: 11px !important;
++  border-radius: 9px !important;
+   corner-shape: squircle;
+ }
+ 
+-/* Closed URL bar: 11px outer radius, 4px inset -> 7px inner pills (11 - 4 = 7) */
++/* Closed URL bar: 9px outer radius, 3px inset -> 6px inner pills (9 - 3 = 6) */
+ #urlbar-background,
+ .urlbar-background {
+-  border-radius: 11px !important;
++  border-radius: 9px !important;
+   corner-shape: squircle;
+   border: none !important;
+-  background-color: light-dark(#f1f1f5, #1b1b1b) !important;
++  background-color: light-dark(#e7e7ee, #181818) !important;
+   box-shadow: none !important;
+   transition:
+     background-color var(--tb-motion),
+@@ -1963,34 +1997,34 @@
+ 
+ #urlbar:hover:not([focused]) > #urlbar-background,
+ .urlbar:hover:not([focused]) > .urlbar-background {
+-  background-color: light-dark(#e9e9ef, #212121) !important;
++  background-color: light-dark(#dfdfe8, #1f1f1f) !important;
+   box-shadow: none !important;
+ }
+ 
+ #urlbar[focused] > #urlbar-background,
+ .urlbar[focused] > .urlbar-background {
+-  background-color: light-dark(#ffffff, #1f1f1f) !important;
++  background-color: light-dark(#ffffff, #212121) !important;
+   border: none !important;
+   outline: none !important;
+-  box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.07)) !important;
++  box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.08)) !important;
+ }
+ 
+-/* Open URL bar floating sheet: 17px outer, calm matte floating tier */
++/* Open URL bar floating sheet: 15px outer, calm matte floating tier */
+ #urlbar[open] > #urlbar-background,
+ .urlbar[open] > .urlbar-background {
+-  border-radius: 17px !important;
++  border-radius: 15px !important;
+   corner-shape: squircle;
+   background-color: light-dark(#ffffff, #1b1b1b) !important;
+   border: none !important;
+   box-shadow:
+-    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.035)),
++    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.04)),
+     0 8px 24px light-dark(rgba(0, 0, 0, 0.11), rgba(0, 0, 0, 0.6)) !important;
+ }
+ 
+-/* Concentric result rows inside 17px open sheet with 6px inset = 11px */
++/* Concentric result rows inside 15px open sheet with 6px inset = 9px */
+ .urlbarView-row,
+ .urlbarView-row-inner {
+-  border-radius: 11px !important;
++  border-radius: 9px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+@@ -2013,14 +2047,14 @@
+   }
+ }
+ 
+-/* Concentric inner URL bar pills: 11px outer - 4px padding = 7px */
++/* Concentric inner URL bar pills: 9px outer - 3px padding = 6px */
+ .urlbar-page-action,
+ #identity-box > box,
+ #tracking-protection-icon-container,
+ #urlbar-zoom-button,
+ #urlbar-label-box,
+ .searchmode-switcher {
+-  border-radius: 7px !important;
++  border-radius: 6px !important;
+   corner-shape: squircle;
+   transition: background-color var(--tb-motion) !important;
+ }
+@@ -2028,28 +2062,27 @@
+ /* Quiet tonal inner pills inside the URL bar (e.g., Tasteful Browser badge, shield) */
+ #identity-box > box:not([hidden]),
+ #tracking-protection-icon-container:not([hidden]) {
+-  background-color: light-dark(rgba(0, 0, 0, 0.05), #252525) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.055), #242424) !important;
+   box-shadow: none !important;
+ }
+ 
+ #identity-box > box:hover,
+ #tracking-protection-icon-container:hover {
+-  background-color: light-dark(rgba(0, 0, 0, 0.09), #2f2f2f) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.095), #2e2e2e) !important;
+ }
+ 
+ /* --- Material Squircle Toolbar Buttons & Bookmarks --- */
+-/* Concentric with 14px nav bar radius minus 5px padding = 9px */
++/* Concentric with 13px unified header radius minus 5px padding = 8px */
+ toolbar .toolbarbutton-1 > .toolbarbutton-icon,
+ toolbar .toolbarbutton-1 > .toolbarbutton-text,
+ toolbar .toolbarbutton-1 > .toolbarbutton-badge-stack,
+ #tabs-newtab-button > .toolbarbutton-icon,
+ #new-tab-button > .toolbarbutton-icon,
+ #alltabs-button > .toolbarbutton-badge-stack {
+-  border-radius: 9px !important;
++  border-radius: 8px !important;
+   corner-shape: squircle;
+   transition:
+     background-color var(--tb-motion),
+-    box-shadow var(--tb-motion),
+     transform var(--tb-motion) !important;
+ }
+ 
+@@ -2057,17 +2090,15 @@
+ toolbar .toolbarbutton-1:not([disabled="true"]):hover > .toolbarbutton-badge-stack,
+ #tabs-newtab-button:hover > .toolbarbutton-icon,
+ #new-tab-button:hover > .toolbarbutton-icon {
+-  background-color: light-dark(rgba(0, 0, 0, 0.065), #1f1f1f) !important;
++  background-color: light-dark(rgba(0, 0, 0, 0.065), #1c1c1c) !important;
+   box-shadow: none !important;
+ }
+ 
+-/* Bookmarks bar: quiet transparent strip directly on canvas (no extra stacked box) */
++/* Bookmarks bar flows directly inside the unified #navigator-toolbox surface */
+ #PersonalToolbar {
+-  margin: 0 6px 2px 6px !important;
+-  padding-inline: 6px !important;
+-  padding-block: 2px !important;
+-  border-radius: 10px !important;
+-  corner-shape: squircle;
++  margin: 0 !important;
++  padding: 0 5px 5px 5px !important;
++  border-radius: 0 !important;
+   background-color: transparent !important;
+   box-shadow: none !important;
+ }
+@@ -2075,7 +2106,7 @@
+ toolbarbutton.bookmark-item:not(.subviewbutton) {
+   border-radius: 7px !important;
+   corner-shape: squircle;
+-  padding: 4px 10px !important;
++  padding: 3px 9px !important;
+   transition: background-color var(--tb-motion) !important;
+ }
+ 
+--- a/browser/themes/shared/identity-block/identity-block.css
++++ b/browser/themes/shared/identity-block/identity-block.css
+@@ -120,9 +120,9 @@
+ #urlbar-label-box {
+   background-color: var(--urlbar-box-background-color);
+   color: var(--urlbar-box-text-color);
+-  /* Optical icon+text pill padding: 6px leading matches 6px top/bottom around 16px icon, 10px trailing balances text */
++  /* Optical icon+text pill padding: 5px leading matches 5px top/bottom around 16px icon in 26px pill, 9px trailing balances text */
+   /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+-  padding-inline: 6px 10px;
++  padding-inline: 5px 9px;
+   /* Use urlbar inner border radius set in urlbar/variables.css */
+   /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+   border-radius: var(--urlbar-inner-border-radius);
