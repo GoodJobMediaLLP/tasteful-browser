@@ -1,0 +1,183 @@
+--- a/widget/gtk/nsWindowWayland.h
++++ b/widget/gtk/nsWindowWayland.h
+@@ -162,6 +162,9 @@
+ 
+   nsWindow* GetEffectiveParent() const;
+ 
++  void CreateCompositorVsyncDispatcher() override;
++  RefPtr<mozilla::VsyncDispatcher> GetVsyncDispatcher() override;
++
+  protected:
+   virtual ~nsWindowWaylandPopup() = default;
+ 
+--- a/widget/gtk/nsWindowWayland.cpp
++++ b/widget/gtk/nsWindowWayland.cpp
+@@ -1033,6 +1033,42 @@
+   return mPopupTrackInHierarchy && mWaylandToplevel && mWaylandWindowPrev;
+ }
+ 
++void nsWindowWaylandPopup::CreateCompositorVsyncDispatcher() {
++  LOG_VSYNC("nsWindowWaylandPopup::CreateCompositorVsyncDispatcher()");
++  RefPtr<VsyncDispatcher> vsyncDispatcher = GetVsyncDispatcher();
++  if (!vsyncDispatcher) {
++    nsIWidget::CreateCompositorVsyncDispatcher();
++    return;
++  }
++  if (!mCompositorVsyncDispatcherLock) {
++    mCompositorVsyncDispatcherLock =
++        std::make_unique<Mutex>("mCompositorVsyncDispatcherLock");
++  }
++  MutexAutoLock lock(*mCompositorVsyncDispatcherLock);
++  if (!mCompositorVsyncDispatcher) {
++    LOG_VSYNC("  create popup CompositorVsyncDispatcher from toplevel");
++    mCompositorVsyncDispatcher =
++        new CompositorVsyncDispatcher(vsyncDispatcher);
++  }
++}
++
++RefPtr<VsyncDispatcher> nsWindowWaylandPopup::GetVsyncDispatcher() {
++  if (mWaylandToplevel) {
++    if (auto dispatcher = mWaylandToplevel->GetVsyncDispatcher()) {
++      return dispatcher;
++    }
++  }
++  nsIWidget* topWidget = GetTopLevelWidget();
++  if (topWidget && topWidget != this) {
++    if (nsWindow* top = nsWindow::FromWidget(topWidget)) {
++      if (auto* toplevel = top->AsWaylandToplevel()) {
++        return toplevel->GetVsyncDispatcher();
++      }
++    }
++  }
++  return nullptr;
++}
++
+ void nsWindowWaylandPopup::AddWindowToPopupHierarchy() {
+   LOG("nsWindowWaylandPopup::AddWindowToPopupHierarchy\n");
+   if (!GetPopupFrame()) {
+--- a/browser/components/customizableui/PanelMultiView.sys.mjs
++++ b/browser/components/customizableui/PanelMultiView.sys.mjs
+@@ -1234,34 +1234,48 @@
+ 
+     // Set the transition style and listen for its end to clean up and make sure
+     // the box sizing becomes dynamic again.
+-    // Somehow, putting these properties in PanelUI.css doesn't work for newly
+-    // shown nodes in a XUL parent node.
++    // Tasteful Browser: use a fluid ease curve, GPU-only transform + subtle
++    // opacity cross-fade, and keep popup dimensions locked during the slide so
++    // Wayland never reallocates the popup surface mid-animation.
++    let targetHeight = Math.max(prevPanelView.knownHeight, viewRect.height);
++    let targetWidth = Math.max(prevPanelView.knownWidth, viewRect.width);
++    this._viewContainer.style.height = targetHeight + "px";
++    this._viewContainer.style.width = targetWidth + "px";
++    viewNode.style.width = viewRect.width + "px";
++
+     this._viewStack.style.transition =
+-      "transform var(--animation-easing-function)" +
+-      " var(--panelui-subview-transition-duration)";
++      "transform var(--panelui-subview-transition-duration)" +
++      " var(--panelui-subview-transition-easing)";
+     this._viewStack.style.willChange = "transform";
+-    // Use an outline instead of a border so that the size is not affected.
+-    deepestNode.style.outline = "1px solid var(--panel-separator-color)";
++
++    let reduceMotion = !this.window.matchMedia(
++      "(prefers-reduced-motion: no-preference)"
++    ).matches;
++    if (!reduceMotion && !viewNode.getAttribute("no-panelview-transition")) {
++      previousViewNode.style.willChange = "opacity";
++      viewNode.style.willChange = "opacity";
++      previousViewNode.style.opacity = "1";
++      viewNode.style.opacity = "0.25";
++      previousViewNode.style.transition =
++        "opacity var(--panelui-subview-transition-duration)" +
++        " var(--panelui-subview-transition-easing)";
++      viewNode.style.transition =
++        "opacity var(--panelui-subview-transition-duration)" +
++        " var(--panelui-subview-transition-easing)";
++    }
++
++    details.previousViewNode = previousViewNode;
++    details.viewNode = viewNode;
+ 
+     // Now that all the elements are in place for the start of the transition,
+-    // give the layout code a chance to set the initial values.
++    // give the layout code a chance to set the initial values and promote layers.
+     await window.promiseDocumentFlushed(() => {});
+     // Bail out if the panel was closed in the meantime.
+     if (!nextPanelView.isOpenIn(this)) {
+       return;
+     }
+ 
+-    // Now set the viewContainer dimensions to that of the new view, which
+-    // kicks of the height animation.
+-    this._viewContainer.style.height = viewRect.height + "px";
+-    this._viewContainer.style.width = viewRect.width + "px";
+-    this.#panel.style.removeProperty("width");
+-    this.#panel.style.removeProperty("height");
+-    // We're setting the width property to prevent flickering during the
+-    // sliding animation with smaller views.
+-    viewNode.style.width = viewRect.width + "px";
+-
+-    // Kick off the transition!
++    // Kick off the transition without resizing the popup surface mid-flight!
+     details.phase = TRANSITION_PHASES.TRANSITION;
+ 
+     // If we're going to show the main view, we can remove the
+@@ -1275,13 +1289,11 @@
+     }
+ 
+     // Avoid transforming element if the user has prefers-reduced-motion set
+-    if (
+-      this.window.matchMedia("(prefers-reduced-motion: no-preference)")
+-        .matches &&
+-      !viewNode.getAttribute("no-panelview-transition")
+-    ) {
++    if (!reduceMotion && !viewNode.getAttribute("no-panelview-transition")) {
+       this._viewStack.style.transform =
+         "translateX(" + (moveToLeft ? "" : "-") + deltaX + "px)";
++      previousViewNode.style.opacity = "0.3";
++      viewNode.style.opacity = "1";
+ 
+       await new Promise(resolve => {
+         details.resolve = resolve;
+@@ -1330,7 +1342,6 @@
+ 
+     // This will complete the operation by removing any transition properties.
+     nextPanelView.node.style.removeProperty("width");
+-    deepestNode.style.removeProperty("outline");
+     this.#cleanupTransitionPhase();
+     // Ensure the newly-visible view has been through a layout flush before we
+     // attempt to focus anything in it.
+@@ -1350,12 +1361,15 @@
+       return;
+     }
+ 
+-    let { phase, resolve, listener, cancelListener } = this._transitionDetails;
++    let { phase, resolve, listener, cancelListener, previousViewNode, viewNode } =
++      this._transitionDetails;
+     this._transitionDetails = null;
+ 
+     if (phase >= TRANSITION_PHASES.START) {
+       this.#panel.removeAttribute("width");
+       this.#panel.removeAttribute("height");
++      this.#panel.style.removeProperty("width");
++      this.#panel.style.removeProperty("height");
+       this._viewContainer.style.removeProperty("height");
+       this._viewContainer.style.removeProperty("width");
+     }
+@@ -1363,6 +1377,14 @@
+       this.#transitioning = false;
+       this._viewStack.style.removeProperty("margin-inline-start");
+       this._viewStack.style.removeProperty("transition");
++      this._viewStack.style.removeProperty("will-change");
++      for (const n of [previousViewNode, viewNode]) {
++        if (n) {
++          n.style.removeProperty("opacity");
++          n.style.removeProperty("transition");
++          n.style.removeProperty("will-change");
++        }
++      }
+     }
+     if (phase >= TRANSITION_PHASES.TRANSITION) {
+       this._viewStack.style.removeProperty("transform");
