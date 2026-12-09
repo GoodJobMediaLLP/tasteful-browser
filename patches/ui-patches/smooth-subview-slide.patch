@@ -7,12 +7,12 @@ Tasteful Browser: High-FPS GPU-only PanelMultiView submenu slide and CSP-safe ch
  
  :root {
 -  --panelui-subview-transition-duration: 150ms;
-+  --panelui-subview-transition-duration: 360ms;
++  --panelui-subview-transition-duration: 310ms;
 +  --panelui-subview-transition-easing: linear(
-+    0, 0.0349, 0.1215, 0.2369, 0.3641, 0.4908, 0.6089, 0.7136,
-+    0.8024, 0.8747, 0.9314, 0.9737, 1.0038, 1.0237, 1.0355, 1.041,
-+    1.042, 1.04, 1.036, 1.0309, 1.0255, 1.0203, 1.0154, 1.0111,
-+    1.0076, 1.0047, 1.0024, 1.0008, 1
++    0, 0.0329, 0.113, 0.2181, 0.3327, 0.4464, 0.5524, 0.6471,
++    0.7289, 0.7974, 0.8533, 0.8978, 0.9323, 0.9584, 0.9775, 0.991,
++    1.0001, 1.0059, 1.0092, 1.0108, 1.0111, 1.0106, 1.0097, 1.0085,
++    1.0072, 1.0059, 1.0048, 1.0038, 1
 +  );
  
    --panel-banner-item-color: var(--button-text-color);
