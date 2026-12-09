@@ -158,30 +158,29 @@
       <stop offset="100%" stop-color="#ffffff" stop-opacity="0.40"/>
     </linearGradient>
 
-    <!-- Semi-translucent frosted glass / satin ceramic fill for V3 emblem -->
-    <!-- Opacity smoothly increases from dreamy translucent lilac-frost on bottom-left (0.72) to creamy sunlit ivory on top-right (0.97)! -->
+    <!-- Solid satin ceramic fill for V3 emblem with subtle cool-to-warm depth -->
     <linearGradient id="logoFrostFill" x1="14%" y1="88%" x2="86%" y2="12%">
-      <stop offset="0%" stop-color="#ded0ff" stop-opacity="0.64"/>
-      <stop offset="28%" stop-color="#e6f2ff" stop-opacity="0.76"/>
-      <stop offset="56%" stop-color="#f2fff6" stop-opacity="0.88"/>
-      <stop offset="80%" stop-color="#fcfff0" stop-opacity="0.95"/>
-      <stop offset="100%" stop-color="#fffff9" stop-opacity="0.98"/>
+      <stop offset="0%" stop-color="#f2ecff" stop-opacity="0.92"/>
+      <stop offset="28%" stop-color="#f5f9ff" stop-opacity="0.95"/>
+      <stop offset="56%" stop-color="#f9fffb" stop-opacity="0.97"/>
+      <stop offset="80%" stop-color="#fefff8" stop-opacity="0.99"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="1"/>
     </linearGradient>
 
     <!-- Soft sunlit satin sheen blooming from top-right across V3 -->
     <radialGradient id="logoSunSheen" cx="82%" cy="18%" r="72%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
-      <stop offset="38%" stop-color="#fcfff2" stop-opacity="0.55"/>
-      <stop offset="75%" stop-color="#eefcff" stop-opacity="0.15"/>
-      <stop offset="100%" stop-color="#eefcff" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="38%" stop-color="#fdfff8" stop-opacity="0.76"/>
+      <stop offset="75%" stop-color="#f7feff" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#f7feff" stop-opacity="0.14"/>
     </radialGradient>
 
-    <!-- Dreamy translucent rim highlight on V3 emblem -->
+    <!-- Crisp satin rim highlight on V3 emblem -->
     <linearGradient id="logoRimGrad" x1="82%" y1="8%" x2="18%" y2="92%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
-      <stop offset="45%" stop-color="#f9fff5" stop-opacity="0.65"/>
-      <stop offset="78%" stop-color="#e4dcff" stop-opacity="0.55"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.88"/>
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="45%" stop-color="#fcfffa" stop-opacity="0.88"/>
+      <stop offset="78%" stop-color="#f2eeff" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.96"/>
     </linearGradient>
   </defs>
 
