@@ -18,6 +18,16 @@ on:
         options:
           - ubuntu-24.04
           - self-hosted
+      platforms:
+        description: "Platforms to build (default: all)"
+        required: false
+        type: choice
+        default: "all"
+        options:
+          - all
+          - linux
+          - windows
+          - macos
 
 permissions:
   contents: write
@@ -72,6 +82,7 @@ jobs:
   build-linux:
     name: Build Linux (${{ matrix.arch }})
     needs: prepare-source
+    if: (inputs.platforms || 'all') == 'all' || inputs.platforms == 'linux'
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
@@ -160,6 +171,7 @@ jobs:
   build-windows:
     name: Build Windows (${{ matrix.arch }})
     needs: prepare-source
+    if: (inputs.platforms || 'all') == 'all' || inputs.platforms == 'windows'
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
@@ -190,7 +202,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            curl python3 python3-pip xz-utils zstd libc6-i386 jq file zip unzip \
+            curl python3 python3-pip msitools xz-utils zstd libc6-i386 jq file zip unzip \
             gettext-base pkg-config mingw-w64-tools make patch pigz ca-certificates
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
             sh -s -- -y --profile minimal --default-toolchain 1.100 --target "${{ matrix.rust_target }}"
@@ -249,6 +261,7 @@ jobs:
   build-macos:
     name: Build macOS (${{ matrix.arch }})
     needs: prepare-source
+    if: (inputs.platforms || 'all') == 'all' || inputs.platforms == 'macos'
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
