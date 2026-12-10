@@ -1,27 +1,39 @@
 --- a/toolkit/themes/shared/popup.css
 +++ b/toolkit/themes/shared/popup.css
-@@ -15,9 +15,11 @@
+@@ -15,9 +15,10 @@
    --panel-background-color: light-dark(#ffffff, #1b1b1b);
    --panel-text-color: light-dark(#141414, #ededed);
-   --panel-border-color: transparent;
+-  --panel-border-color: transparent;
++  --panel-border-color: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06));
 +  --panel-box-shadow-margin: 32px;
    --panel-box-shadow:
 -    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
 -    0 10px 28px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.72));
-+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06)),
 +    0 2px 6px light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.34)),
 +    0 6px 18px -2px light-dark(rgba(0, 0, 0, 0.13), rgba(0, 0, 0, 0.52));
    --panel-padding: 6px;
    /* Crisp concentric squircle menu radius: 14px outer - 6px padding = 8px items */
    --panel-border-radius: 14px;
+@@ -82,9 +83,10 @@
+     padding: var(--panel-padding);
+     color: var(--panel-text-color);
+     background: var(--panel-background-color);
++    background-clip: padding-box;
+     border-radius: var(--panel-border-radius);
+     corner-shape: squircle;
+-    border: none;
++    border: 1px solid var(--panel-border-color);
+     width: var(--panel-width);
+     box-shadow: var(--panel-box-shadow);
+     margin: var(--panel-box-shadow-margin);
 @@ -138,6 +140,14 @@
    appearance: none;
    background-color: transparent;
  
 +  @media not (-moz-platform: macos) {
++    --panel-border-color: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06));
 +    --panel-box-shadow-margin: 32px;
 +    --panel-box-shadow:
-+      0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06)),
 +      0 2px 6px light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.34)),
 +      0 6px 18px -2px light-dark(rgba(0, 0, 0, 0.13), rgba(0, 0, 0, 0.52));
 +  }
@@ -31,14 +43,13 @@
    }
 --- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
 +++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
-@@ -450,8 +450,11 @@
+@@ -450,8 +450,10 @@
      --panel-background-color: light-dark(var(--color-white), rgb(66, 65, 77));
      --panel-border-color: var(--popup-border-color);
      --panel-border-radius: var(--popup-border-radius);
 -    --panel-box-shadow: 0 0 var(--panel-box-shadow-margin) hsla(0, 0%, 0%, 0.2);
 -    --panel-box-shadow-margin: 4px;
 +    --panel-box-shadow:
-+      0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06)),
 +      0 2px 6px light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.34)),
 +      0 6px 18px -2px light-dark(rgba(0, 0, 0, 0.13), rgba(0, 0, 0, 0.52));
 +    --panel-box-shadow-margin: 32px;
@@ -47,13 +58,13 @@
      --panel-menuitem-border-radius: var(--border-radius-small);
 --- a/toolkit/themes/shared/design-system/dist/tokens-platform.css
 +++ b/toolkit/themes/shared/design-system/dist/tokens-platform.css
-@@ -65,8 +65,9 @@
+@@ -65,8 +65,8 @@
      --popup-background-color: light-dark(#ffffff, #1b1b1b);
-     --popup-border-color: transparent;
+-    --popup-border-color: transparent;
++    --popup-border-color: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06));
      --popup-box-shadow:
 -      0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
 -      0 10px 28px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.72));
-+      0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06)),
 +      0 2px 6px light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.34)),
 +      0 6px 18px -2px light-dark(rgba(0, 0, 0, 0.13), rgba(0, 0, 0, 0.52));
  
@@ -61,14 +72,17 @@
      --sidebar-background-color: light-dark(#ffffff, #000000);
 --- a/toolkit/content/xul.css
 +++ b/toolkit/content/xul.css
-@@ -382,9 +382,10 @@
+@@ -380,11 +380,12 @@
+   pointer-events: none;
+-  border: none;
++  border: 1px solid light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.05));
++  background-clip: padding-box;
    border-radius: 9px;
    corner-shape: squircle;
    box-shadow:
 -    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.045)),
 -    0 6px 18px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.65));
 -  margin: 10px;
-+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.05)),
 +    0 1px 4px light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.32)),
 +    0 4px 12px -1px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.48));
 +  margin: 22px;
