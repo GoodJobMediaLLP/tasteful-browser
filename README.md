@@ -15,8 +15,15 @@ This project builds on and adapts open-source work from:
 - **[LibreWolf](https://librewolf.net/)** (MPL-2.0) — Privacy/security patches, hardened defaults, and build pipeline
 - **[Zen Browser](https://github.com/zen-browser/desktop)** (MPL-2.0) — Selected UX, Gecko/Servo, and build optimization patches
 - **[Phosphor Icons](https://phosphoricons.com/)** (MIT License) — UI iconography
+- **[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)** (MIT License) — Download Manager & popup file icons
 
 See [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) for full license notices and attributions.
+
+## Download & Install
+
+Prebuilt binaries for Linux (`.AppImage`, `.deb`, `.rpm`, `.tar.xz`, Arch `PKGBUILD`), Windows (`.exe`, `.zip`), and macOS (`.dmg`, Homebrew Cask) are published on [GitHub Releases](https://github.com/GoodJobMediaLLP/tasteful-browser/releases/latest).
+
+See [goodjob.media/tasteful-browser/#download](https://goodjob.media/tasteful-browser/#download) for per-OS install commands, and [docs/RELEASING.md](./docs/RELEASING.md) for automated release publishing.
 
 ## Project Structure
 

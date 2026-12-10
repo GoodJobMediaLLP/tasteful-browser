@@ -1,0 +1,33 @@
+# Maintainer: Good Job Media LLP <contact@goodjob.media>
+pkgname=tasteful-browser-bin
+pkgver=162.0
+pkgrel=1
+pkgdesc="LibreWolf, made smooth for the modern internet"
+arch=('x86_64' 'aarch64')
+url="https://goodjob.media/tasteful-browser/"
+license=('MPL-2.0')
+depends=('gtk3' 'libxt' 'mime-types' 'dbus-glib' 'nss' 'ttf-font' 'libpulse' 'ffmpeg')
+optdepends=(
+  'networkmanager: Location detection via available WiFi networks'
+  'libnotify: Notification integration'
+  'xdg-desktop-portal: Screensharing with Wayland'
+)
+provides=('tasteful-browser')
+conflicts=('tasteful-browser')
+source_x86_64=("tasteful-browser-${pkgver}-${pkgrel}-x86_64.tar.xz::https://github.com/GoodJobMediaLLP/tasteful-browser/releases/download/v162.0-1/tasteful-browser-linux-x86_64.tar.xz")
+source_aarch64=("tasteful-browser-${pkgver}-${pkgrel}-aarch64.tar.xz::https://github.com/GoodJobMediaLLP/tasteful-browser/releases/download/v162.0-1/tasteful-browser-linux-aarch64.tar.xz")
+source=(
+  "tasteful-browser.desktop::https://raw.githubusercontent.com/GoodJobMediaLLP/tasteful-browser/v162.0-1/assets/tasteful-browser.desktop"
+  "tasteful-browser.svg::https://raw.githubusercontent.com/GoodJobMediaLLP/tasteful-browser/v162.0-1/assets/branding/app-icon.svg"
+)
+sha256sums_x86_64=('22e3b3e0e4ebdfdf6d162ca70b326347462170a834f96cd51367ca093a8c6a39')
+sha256sums_aarch64=('SKIP')
+sha256sums=('SKIP' 'SKIP')
+
+package() {
+  install -d "$pkgdir/usr/lib/tasteful-browser" "$pkgdir/usr/bin"
+  cp -r "$srcdir/tasteful-browser/." "$pkgdir/usr/lib/tasteful-browser/"
+  ln -s /usr/lib/tasteful-browser/tasteful-browser "$pkgdir/usr/bin/tasteful-browser"
+  install -Dm644 "$srcdir/tasteful-browser.desktop" "$pkgdir/usr/share/applications/tasteful-browser.desktop"
+  install -Dm644 "$srcdir/tasteful-browser.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tasteful-browser.svg"
+}
