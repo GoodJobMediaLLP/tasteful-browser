@@ -65,7 +65,7 @@ build: $(lw_source_dir)
 	(cd $(lw_source_dir) && ./mach build)
 
 run: $(lw_source_dir)
-	(cd $(lw_source_dir) && ./mach run)
+	(cd $(lw_source_dir) && ./mach run --noprofile --default-appdata)
 
 package: $(lw_source_dir)
 	(cd $(lw_source_dir) && cat browser/locales/shipped-locales | xargs ./mach package-multi-locale --locales)
