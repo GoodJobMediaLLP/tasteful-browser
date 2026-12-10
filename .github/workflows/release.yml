@@ -33,7 +33,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ inputs.platforms || 'all' }}
   cancel-in-progress: false
 
 jobs:
@@ -253,7 +253,7 @@ jobs:
             echo "ac_add_options --disable-debug-symbols"
             echo "mk_add_options MOZ_MAKE_FLAGS=-j3"
             echo "export CARGO_BUILD_JOBS=2"
-            echo "export WINDOWSSDKDIR=$HOME/.mozbuild/vs/Windows Kits/10"
+            echo "export WINDOWSSDKDIR=\"$HOME/.mozbuild/vs/Windows Kits/10\""
             echo "export PATH=$HOME/.mozbuild/clang/bin:$HOME/.mozbuild/cbindgen:$HOME/.mozbuild/node/bin:$HOME/.mozbuild/nasm:$HOME/.mozbuild/nsis/bin:$HOME/.mozbuild/wine/bin:$HOME/.mozbuild/7zz:$HOME/.cargo/bin:\$PATH"
           } >> mozconfig
           ./mach build
