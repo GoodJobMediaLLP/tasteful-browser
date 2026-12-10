@@ -58,6 +58,36 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### Material Icon Theme
+- **Website:** https://marketplace.visualstudio.com/items?itemName=PKief.material-icon-theme
+- **Source:** https://github.com/material-extensions/vscode-material-icon-theme
+- **License:** MIT License
+- **Usage:** File type icons for the Download Manager, Downloads Panel popup, and file-open dialogs (`assets/material-file-icons/`, `patches/ui-patches/material-download-file-icons.patch`).
+
+```text
+MIT License
+
+Copyright (c) 2023 Philipp Kief
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### uBlock Origin Filter Lists Configuration
 - **Source:** https://github.com/gorhill/uBlock
 - **License:** GNU General Public License v3.0 (GPL-3.0)

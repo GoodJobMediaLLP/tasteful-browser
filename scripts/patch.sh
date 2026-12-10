@@ -25,6 +25,10 @@ cp -vr ../themes/browser/ .
 # Copy our patch icons
 cp -v ../assets/icons/* browser/themes/shared/icons/
 
+# Copy Material Design file icons for Download Manager and download popups
+mkdir -p browser/components/downloads/file-icons
+cp -r ../assets/material-file-icons/. browser/components/downloads/file-icons/
+
 # Copy the right search-config.json-v2 file and search-config-icons file
 cp -v ../assets/search-config-v2.json services/settings/dumps/main/search-config-v2.json
 cp -v ../assets/search-config-icons.json services/settings/dumps/main/search-config-icons.json
