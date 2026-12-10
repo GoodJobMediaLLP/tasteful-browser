@@ -1,0 +1,274 @@
+--- a/layout/generic/nsImageFrame.cpp
++++ b/layout/generic/nsImageFrame.cpp
+@@ -2333,7 +2333,9 @@
+ 
+   uint32_t flags = aBuilder->GetImageDecodeFlags();
+   if (oldImageIsDifferent || frame->mForceSyncDecoding ||
+-      frame->UsedImageDecoding() == StyleImageDecoding::Sync) {
++      frame->UsedImageDecoding() == StyleImageDecoding::Sync ||
++      (image->GetType() == imgIContainer::TYPE_VECTOR &&
++       frame->PresContext()->Document()->NodePrincipal()->IsSystemPrincipal())) {
+     flags |= imgIContainer::FLAG_SYNC_DECODE;
+   }
+ 
+@@ -2470,7 +2472,9 @@
+ 
+   uint32_t flags = aDisplayListBuilder->GetImageDecodeFlags();
+   if (oldImageIsDifferent || frame->mForceSyncDecoding ||
+-      frame->UsedImageDecoding() == StyleImageDecoding::Sync) {
++      frame->UsedImageDecoding() == StyleImageDecoding::Sync ||
++      (image->GetType() == imgIContainer::TYPE_VECTOR &&
++       frame->PresContext()->Document()->NodePrincipal()->IsSystemPrincipal())) {
+     flags |= imgIContainer::FLAG_SYNC_DECODE;
+   }
+   if (StaticPrefs::image_svg_blob_image() &&
+--- a/layout/painting/nsImageRenderer.cpp
++++ b/layout/painting/nsImageRenderer.cpp
+@@ -65,7 +65,11 @@
+       mFlags(aFlags),
+       mExtendMode(ExtendMode::CLAMP),
+       mMaskOp(StyleMaskMode::MatchSource) {
+-  if (aForFrame->UsedImageDecoding() == StyleImageDecoding::Sync) {
++  if (aForFrame->UsedImageDecoding() == StyleImageDecoding::Sync ||
++      aForFrame->PresContext()
++          ->Document()
++          ->NodePrincipal()
++          ->IsSystemPrincipal()) {
+     mFlags |= FLAG_SYNC_DECODE_IMAGES;
+   }
+ }
+--- a/toolkit/content/widgets/lit-utils.mjs
++++ b/toolkit/content/widgets/lit-utils.mjs
+@@ -544,7 +544,12 @@
+ 
+   iconTemplate() {
+     if (this.iconSrc) {
+-      return html`<img src=${this.iconSrc} role="presentation" class="icon" />`;
++      return html`<img
++        src=${this.iconSrc}
++        role="presentation"
++        class="icon"
++        decoding="sync"
++      />`;
+     }
+     return "";
+   }
+@@ -661,7 +666,12 @@
+     if (!this.iconSrc) {
+       return "";
+     }
+-    return html`<img src=${this.iconSrc} role="presentation" class="icon" />`;
++    return html`<img
++      src=${this.iconSrc}
++      role="presentation"
++      class="icon"
++      decoding="sync"
++    />`;
+   }
+ 
+   descriptionTemplate() {
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav.mjs
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav.mjs
+@@ -414,6 +414,7 @@
+             class="page-nav-icon"
+             src=${this.iconSrc}
+             role="presentation"
++            decoding="sync"
+           />`
+         : ""}
+       <slot></slot>
+--- a/toolkit/content/widgets/moz-page-header/moz-page-header.mjs
++++ b/toolkit/content/widgets/moz-page-header/moz-page-header.mjs
+@@ -69,7 +69,12 @@
+     if (!this.iconSrc) {
+       return "";
+     }
+-    return html`<img src=${this.iconSrc} role="presentation" class="icon" />`;
++    return html`<img
++      src=${this.iconSrc}
++      role="presentation"
++      class="icon"
++      decoding="sync"
++    />`;
+   }
+ 
+   descriptionTemplate() {
+--- a/toolkit/content/widgets/moz-box-button/moz-box-button.mjs
++++ b/toolkit/content/widgets/moz-box-button/moz-box-button.mjs
+@@ -75,6 +75,7 @@
+           class="icon nav-icon"
+           src="chrome://global/skin/icons/arrow-right.svg"
+           alt=""
++          decoding="sync"
+         />
+       </button>
+     `;
+--- a/toolkit/content/widgets/moz-box-link/moz-box-link.mjs
++++ b/toolkit/content/widgets/moz-box-link/moz-box-link.mjs
+@@ -49,6 +49,7 @@
+       class="icon nav-icon"
+       src="chrome://global/skin/icons/open-in-new.svg"
+       role="presentation"
++      decoding="sync"
+     />`;
+   }
+ 
+--- a/toolkit/content/widgets/moz-button/moz-button.mjs
++++ b/toolkit/content/widgets/moz-button/moz-button.mjs
+@@ -436,7 +436,11 @@
+ 
+   iconTemplate(position) {
+     if (this.iconSrc && position == this.iconPosition) {
+-      return html`<img src=${this.iconSrc} role="presentation" />`;
++      return html`<img
++        src=${this.iconSrc}
++        role="presentation"
++        decoding="sync"
++      />`;
+     }
+     return null;
+   }
+@@ -465,6 +469,7 @@
+               ? "-12"
+               : ""}.svg"
+             role="presentation"
++            decoding="sync"
+           />
+         </span>
+       </button>`;
+--- a/toolkit/content/widgets/moz-card/moz-card.mjs
++++ b/toolkit/content/widgets/moz-card/moz-card.mjs
+@@ -123,6 +123,7 @@
+               id="heading-icon"
+               src=${this.iconSrc}
+               role="presentation"
++              decoding="sync"
+             />`
+         )}
+         ${this.headingTextTemplate()}
+--- a/toolkit/content/widgets/moz-fieldset/moz-fieldset.mjs
++++ b/toolkit/content/widgets/moz-fieldset/moz-fieldset.mjs
+@@ -165,6 +165,7 @@
+     return html`<img
+       src=${this.iconSrc}
+       role="presentation"
++      decoding="sync"
+       class=${classMap({
+         icon: true,
+         "heading-xlarge": this.headingLevel == 1,
+--- a/toolkit/content/widgets/moz-message-bar/moz-message-bar.mjs
++++ b/toolkit/content/widgets/moz-message-bar/moz-message-bar.mjs
+@@ -178,6 +178,7 @@
+           <img
+             class="icon"
+             src=${iconSrc}
++            decoding="sync"
+             data-l10n-id=${l10nId}
+             data-l10n-attrs="alt"
+           />
+--- a/toolkit/content/widgets/moz-select/moz-select.mjs
++++ b/toolkit/content/widgets/moz-select/moz-select.mjs
+@@ -321,6 +321,7 @@
+         src=${this._selectedOptionIconSrc}
+         role="presentation"
+         class="select-option-icon"
++        decoding="sync"
+       />`;
+     }
+     return null;
+@@ -453,6 +454,7 @@
+           src="chrome://global/skin/icons/arrow-down.svg"
+           role="presentation"
+           class="select-chevron-icon"
++          decoding="sync"
+         />
+       </div>
+       ${this.usePanelList ? this.panelListTemplate() : ""}
+--- a/toolkit/content/widgets/moz-badge/moz-badge.mjs
++++ b/toolkit/content/widgets/moz-badge/moz-badge.mjs
+@@ -57,7 +57,7 @@
+       />
+       <div class="moz-badge" title=${ifDefined(this.title)}>
+         ${this.iconSrc
+-          ? html`<img class="moz-badge-icon" src=${this.iconSrc} role="presentation"></img>`
++          ? html`<img class="moz-badge-icon" src=${this.iconSrc} role="presentation" decoding="sync"></img>`
+           : ""}
+         <span
+           class="moz-badge-label"
+--- a/browser/components/preferences/preferences.xhtml
++++ b/browser/components/preferences/preferences.xhtml
+@@ -72,6 +72,30 @@
+ 
+   <link rel="shortcut icon" href="chrome://global/skin/icons/settings.svg"/>
+ 
++  <!-- Preload sidebar & core Settings SVG icons so they paint on frame 1 -->
++  <link rel="preload" as="image" href="chrome://browser/skin/preferences/category-general.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/fxa/avatar-empty.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/home.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/preferences/category-search.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/preferences/category-privacy-security.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/login.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/eye.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/downloads/downloads.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/cursor-arrow.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/preferences/category-accessibility.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/translations.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/remote-control.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/highlights.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/permissions.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/labs-16.svg"/>
++  <link rel="preload" as="image" href="chrome://browser/skin/sidebar/firefox.svg"/>
++  <link rel="preload" as="image" href="chrome://mozapps/skin/extensions/extension.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/arrow-right.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/arrow-down.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/open-in-new.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/info.svg"/>
++  <link rel="preload" as="image" href="chrome://global/skin/icons/search-glass.svg"/>
++
+   <script src="chrome://browser/content/utilityOverlay.js"/>
+   <script src="chrome://global/content/preferencesBindings.js"/>
+   <script src="chrome://browser/content/preferences/preferences.js"/>
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -702,6 +702,27 @@
+  * localization stalls.
+  */
+ function prewarmPreferencePanes() {
++  // Eagerly decode all pane & sidebar icon SVGs into the image cache so
++  // icons never pop in late when opening or switching categories.
++  const iconUrls = new Set();
++  for (const config of Object.values(CONFIG_PANES)) {
++    if (config.iconSrc) {
++      iconUrls.add(config.iconSrc);
++    }
++  }
++  for (const btn of document.querySelectorAll("moz-page-nav-button[iconsrc]")) {
++    const src = btn.getAttribute("iconsrc");
++    if (src) {
++      iconUrls.add(src);
++    }
++  }
++  for (const url of iconUrls) {
++    const img = new Image();
++    img.decoding = "sync";
++    img.src = url;
++    img.decode?.().catch(() => {});
++  }
++
+   let categories = document.getElementById("categories");
+   let mainPrefPane = document.getElementById("mainPrefPane");
+   if (!categories || !mainPrefPane) {
+@@ -745,11 +766,11 @@
+       }
+     }
+     if (queue.length) {
+-      window.requestIdleCallback(step, { timeout: 1500 });
++      window.requestIdleCallback(step, { timeout: 250 });
+     }
+   };
+   if (queue.length) {
+-    window.requestIdleCallback(step, { timeout: 1500 });
++    window.requestIdleCallback(step, { timeout: 250 });
+   }
+ }
+ 

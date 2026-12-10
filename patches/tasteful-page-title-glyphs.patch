@@ -1,0 +1,1210 @@
+--- a/gfx/harfbuzz/src/moz.build
++++ b/gfx/harfbuzz/src/moz.build
+@@ -33,6 +33,9 @@
+     'hb-shape-plan.h',
+     'hb-shape.h',
+     'hb-style.h',
++    'hb-subset-depend.h',
++    'hb-subset-serialize.h',
++    'hb-subset.h',
+     'hb-unicode.h',
+     'hb-version.h',
+     'hb.h',
+@@ -154,9 +157,6 @@
+ 	"hb-graphite2.h",
+ 	"hb-icu.h",
+ 	"hb-raster.h",
+-	"hb-subset-depend.h",
+-	"hb-subset-serialize.h",
+-	"hb-subset.h",
+ 	"hb-uniscribe.h",
+ 	"hb-vector.h",
+ 	"hb-wasm-api.h",
+--- a/layout/style/FontFaceSet.h
++++ b/layout/style/FontFaceSet.h
+@@ -56,6 +56,9 @@
+ 
+   void CopyNonRuleFacesTo(FontFaceSet* aFontFaceSet) const;
+ 
++  void CollectLoadedUserFontEntries(
++      nsTArray<RefPtr<gfxUserFontEntry>>& aOutEntries) const;
++
+   void CacheFontLoadability() { mImpl->CacheFontLoadability(); }
+ 
+   FontFaceSetImpl* GetImpl() const { return mImpl; }
+--- a/layout/style/FontFaceSet.cpp
++++ b/layout/style/FontFaceSet.cpp
+@@ -482,5 +482,27 @@
+   }
+ }
+ 
++void FontFaceSet::CollectLoadedUserFontEntries(
++    nsTArray<RefPtr<gfxUserFontEntry>>& aOutEntries) const {
++  auto collect = [&](const nsTArray<FontFaceRecord>& aRecords) {
++    for (const FontFaceRecord& rec : aRecords) {
++      if (!rec.mFontFace) {
++        continue;
++      }
++      FontFaceImpl* impl = rec.mFontFace->GetImpl();
++      if (!impl) {
++        continue;
++      }
++      if (gfxUserFontEntry* entry = impl->GetUserFontEntry()) {
++        if (entry->LoadState() == gfxUserFontEntry::STATUS_LOADED) {
++          aOutEntries.AppendElement(entry);
++        }
++      }
++    }
++  };
++  collect(mRuleFaces);
++  collect(mNonRuleFaces);
++}
++
+ #undef LOG_ENABLED
+ #undef LOG
+--- a/dom/chrome-webidl/InspectorUtils.webidl
++++ b/dom/chrome-webidl/InspectorUtils.webidl
+@@ -171,6 +171,15 @@
+   UTF8String? getSubstitutedValue(UTF8String expression,
+                                  Element element,
+                                  optional [LegacyNullToEmptyString] DOMString pseudo = "");
++
++  // Subset a single glyph for `codePoint` from the document's loaded @font-face
++  // webfonts into a minimal sanitized OpenType binary font (base64-encoded).
++  // Returns null if no loaded webfont defines a non-empty glyph for `codePoint`.
++  UTF8String? extractWebfontGlyphFont(Document document,
++                                      unsigned long codePoint);
++
++  // Returns true if the platform/system font list can render `codePoint`.
++  boolean systemHasGlyphForChar(unsigned long codePoint);
+ };
+ 
+ enum InspectorAnchorType {
+--- a/layout/inspector/moz.build
++++ b/layout/inspector/moz.build
+@@ -38,6 +38,7 @@
+     "../forms",
+     "../style",
+     "/dom/base",
++    "/gfx/thebes",
+ ]
+ 
+ SOURCE_HEADERS += [
+--- a/layout/inspector/InspectorUtils.h
++++ b/layout/inspector/InspectorUtils.h
+@@ -345,6 +345,10 @@
+                                   const nsACString& aExpression, Element&,
+                                   const nsAString& aPseudo,
+                                   nsACString& aResult);
++  static void ExtractWebfontGlyphFont(GlobalObject& aGlobal,
++                                      Document& aDocument, uint32_t aCodePoint,
++                                      nsACString& aResult);
++  static bool SystemHasGlyphForChar(GlobalObject& aGlobal, uint32_t aCodePoint);
+ };
+ 
+ }  // namespace mozilla::dom
+--- a/layout/inspector/InspectorUtils.cpp
++++ b/layout/inspector/InspectorUtils.cpp
+@@ -6,15 +6,22 @@
+ 
+ #include "AnchorPositioningUtils.h"
+ #include "ChildIterator.h"
++#include "FontData.h"
+ #include "Units.h"
++#include "gfxPlatformFontList.h"
+ #include "gfxTextRun.h"
++#include "gfxUserFontSet.h"
++#include "harfbuzz/hb.h"
++#include "harfbuzz/hb-subset.h"
+ #include "inLayoutUtils.h"
++#include "mozilla/Base64.h"
+ #include "mozilla/DeclarationBlock.h"
+ #include "mozilla/EventStateManager.h"
+ #include "mozilla/PresShell.h"
+ #include "mozilla/PresShellInlines.h"
+ #include "mozilla/RefPtr.h"
+ #include "mozilla/RelativeLuminanceUtils.h"
++#include "mozilla/ScopeExit.h"
+ #include "mozilla/ScrollContainerFrame.h"
+ #include "mozilla/ServoBindings.h"
+ #include "mozilla/ServoCSSParser.h"
+@@ -34,6 +41,7 @@
+ #include "mozilla/dom/DocumentInlines.h"
+ #include "mozilla/dom/Element.h"
+ #include "mozilla/dom/ElementInlines.h"
++#include "mozilla/dom/FontFaceSet.h"
+ #include "mozilla/dom/HTMLSlotElement.h"
+ #include "mozilla/dom/HTMLTemplateElement.h"
+ #include "mozilla/dom/Highlight.h"
+@@ -1711,4 +1719,195 @@
+       aElement.OwnerDoc()->EnsureStyleSet().RawData(), &aResult);
+ }
+ 
++/* static */
++void InspectorUtils::ExtractWebfontGlyphFont(GlobalObject& aGlobalObject,
++                                             Document& aDocument,
++                                             uint32_t aCodePoint,
++                                             nsACString& aResult) {
++  aResult.SetIsVoid(true);
++
++  if (aCodePoint == 0 || aCodePoint > 0x10FFFF) {
++    return;
++  }
++
++  FontFaceSet* fontFaceSet = aDocument.GetFonts();
++  if (!fontFaceSet) {
++    return;
++  }
++
++  nsTArray<RefPtr<gfxUserFontEntry>> loadedEntries;
++  fontFaceSet->CollectLoadedUserFontEntries(loadedEntries);
++  if (loadedEntries.IsEmpty()) {
++    return;
++  }
++
++  struct Candidate {
++    RefPtr<gfxFontEntry> mPlatformEntry;
++    double mScore;
++  };
++  nsTArray<Candidate> candidates;
++
++  for (const auto& entry : loadedEntries) {
++    if (!entry->CharacterInUnicodeRange(aCodePoint)) {
++      continue;
++    }
++    RefPtr<gfxFontEntry> platformEntry = entry->GetPlatformFontEntry();
++    if (!platformEntry || !platformEntry->HasCharacter(aCodePoint)) {
++      continue;
++    }
++    if (!platformEntry->mUserFontData ||
++        !platformEntry->mUserFontData->mFontData ||
++        !platformEntry->mUserFontData->mFontData->Data() ||
++        platformEntry->mUserFontData->mFontData->Length() == 0) {
++      continue;
++    }
++
++    // Prefer upright, regular-weight (~400-500), normal-width faces.
++    double score = 0.0;
++    if (!entry->IsUpright()) {
++      score += 10000.0;
++    }
++    const auto weightRange = entry->Weight();
++    const float minW = weightRange.Min().ToFloat();
++    const float maxW = weightRange.Max().ToFloat();
++    if (400.0f < minW) {
++      score += double(minW - 400.0f);
++    } else if (400.0f > maxW) {
++      score += double(400.0f - maxW);
++    }
++    const auto widthRange = entry->Width();
++    const float minWidth = widthRange.Min().ToFloat();
++    const float maxWidth = widthRange.Max().ToFloat();
++    if (100.0f < minWidth) {
++      score += double(minWidth - 100.0f) * 10.0;
++    } else if (100.0f > maxWidth) {
++      score += double(100.0f - maxWidth) * 10.0;
++    }
++
++    candidates.AppendElement(Candidate{std::move(platformEntry), score});
++  }
++
++  if (candidates.IsEmpty()) {
++    return;
++  }
++
++  candidates.Sort([](const Candidate& aA, const Candidate& aB) {
++    return aA.mScore < aB.mScore ? -1 : (aA.mScore > aB.mScore ? 1 : 0);
++  });
++
++  constexpr uint32_t kMaxSubsetFontBytes = 256 * 1024;
++
++  for (const auto& candidate : candidates) {
++    RefPtr<FontData> fontData = candidate.mPlatformEntry->mUserFontData->mFontData;
++    hb_blob_t* srcBlob = hb_blob_create(
++        reinterpret_cast<const char*>(fontData->Data()), fontData->Length(),
++        HB_MEMORY_MODE_READONLY, nullptr, nullptr);
++    if (!srcBlob) {
++      continue;
++    }
++    auto cleanupSrcBlob = MakeScopeExit([&] { hb_blob_destroy(srcBlob); });
++
++    hb_face_t* srcFace = hb_face_create(srcBlob, 0);
++    if (!srcFace || srcFace == hb_face_get_empty()) {
++      if (srcFace) {
++        hb_face_destroy(srcFace);
++      }
++      continue;
++    }
++    auto cleanupSrcFace = MakeScopeExit([&] { hb_face_destroy(srcFace); });
++
++    hb_font_t* hbFont = hb_font_create(srcFace);
++    if (!hbFont) {
++      continue;
++    }
++    auto cleanupHbFont = MakeScopeExit([&] { hb_font_destroy(hbFont); });
++
++    hb_codepoint_t gid = 0;
++    if (!hb_font_get_nominal_glyph(hbFont, aCodePoint, &gid) || gid == 0) {
++      continue;
++    }
++
++    hb_glyph_extents_t extents{};
++    bool hasExtents = hb_font_get_glyph_extents(hbFont, gid, &extents);
++    hb_position_t advance = hb_font_get_glyph_h_advance(hbFont, gid);
++    if (advance <= 0 && (!hasExtents || extents.width == 0 || extents.height == 0)) {
++      continue;
++    }
++
++    hb_subset_input_t* input = hb_subset_input_create_or_fail();
++    if (!input) {
++      continue;
++    }
++    auto cleanupInput = MakeScopeExit([&] { hb_subset_input_destroy(input); });
++
++    hb_set_add(hb_subset_input_unicode_set(input), aCodePoint);
++    hb_subset_input_set_flags(
++        input, HB_SUBSET_FLAGS_NO_HINTING | HB_SUBSET_FLAGS_NO_LAYOUT_CLOSURE |
++                   HB_SUBSET_FLAGS_NO_BIDI_CLOSURE |
++                   HB_SUBSET_FLAGS_DESUBROUTINIZE |
++                   HB_SUBSET_FLAGS_DOWNGRADE_CFF2);
++
++    if (hb_set_t* dropTables =
++            hb_subset_input_set(input, HB_SUBSET_SETS_DROP_TABLE_TAG)) {
++      hb_set_add(dropTables, HB_TAG('G', 'S', 'U', 'B'));
++      hb_set_add(dropTables, HB_TAG('G', 'P', 'O', 'S'));
++      hb_set_add(dropTables, HB_TAG('G', 'D', 'E', 'F'));
++      hb_set_add(dropTables, HB_TAG('k', 'e', 'r', 'n'));
++      hb_set_add(dropTables, HB_TAG('m', 'o', 'r', 'x'));
++      hb_set_add(dropTables, HB_TAG('m', 'o', 'r', 't'));
++      hb_set_add(dropTables, HB_TAG('f', 'e', 'a', 't'));
++      hb_set_add(dropTables, HB_TAG('J', 'S', 'T', 'F'));
++      hb_set_add(dropTables, HB_TAG('B', 'A', 'S', 'E'));
++      hb_set_add(dropTables, HB_TAG('M', 'A', 'T', 'H'));
++      hb_set_add(dropTables, HB_TAG('D', 'S', 'I', 'G'));
++    }
++
++    hb_subset_input_pin_all_axes_to_default(input, srcFace);
++
++    hb_face_t* subsetFace = hb_subset_or_fail(srcFace, input);
++    if (!subsetFace) {
++      continue;
++    }
++    auto cleanupSubsetFace =
++        MakeScopeExit([&] { hb_face_destroy(subsetFace); });
++
++    hb_blob_t* outBlob = hb_face_reference_blob(subsetFace);
++    if (!outBlob) {
++      continue;
++    }
++    auto cleanupOutBlob = MakeScopeExit([&] { hb_blob_destroy(outBlob); });
++
++    unsigned int outLen = 0;
++    const char* outData = hb_blob_get_data(outBlob, &outLen);
++    if (!outData || outLen == 0 || outLen > kMaxSubsetFontBytes) {
++      continue;
++    }
++
++    nsCString encoded;
++    if (NS_SUCCEEDED(mozilla::Base64Encode(outData, outLen, encoded)) &&
++        !encoded.IsEmpty()) {
++      aResult.Assign(encoded);
++      return;
++    }
++  }
++}
++
++/* static */
++bool InspectorUtils::SystemHasGlyphForChar(GlobalObject& aGlobalObject,
++                                           uint32_t aCodePoint) {
++  if (aCodePoint == 0 || aCodePoint > 0x10FFFF) {
++    return false;
++  }
++  gfxPlatformFontList* pfl = gfxPlatformFontList::PlatformFontList();
++  if (!pfl) {
++    return false;
++  }
++  gfxFontStyle style;
++  FontVisibility visibility = FontVisibility::Unknown;
++  RefPtr<gfxFont> font = pfl->SystemFindFontForChar(
++      nullptr, aCodePoint, 0, intl::Script::COMMON, FontPresentation::Any,
++      &style, &visibility);
++  return font != nullptr;
++}
++
+ }  // namespace mozilla::dom
+--- /dev/null
++++ b/browser/actors/PageTitleGlyphsChild.sys.mjs
+@@ -0,0 +1,201 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++import { PrivateBrowsingUtils } from "resource://gre/modules/PrivateBrowsingUtils.sys.mjs";
++
++const MAX_GLYPHS_PER_TITLE = 16;
++
++function isPrivateUseCodePoint(cp) {
++  return (
++    (cp >= 0xe000 && cp <= 0xf8ff) ||
++    (cp >= 0xf0000 && cp <= 0xffffd) ||
++    (cp >= 0x100000 && cp <= 0x10fffd)
++  );
++}
++
++/**
++ * Extracts single-glyph subset fonts from the page's loaded `@font-face`
++ * webfonts whenever `document.title` contains Private Use Area characters
++ * (e.g. Twitter Chirp's U+EA00 bird) or other non-ASCII characters missing
++ * from the system font list, so browser chrome (tabs, bookmarks, menus,
++ * previews, URL bar) renders them cleanly instead of tofu hexboxes.
++ */
++export class PageTitleGlyphsChild extends JSWindowActorChild {
++  #sentKeys = new Set();
++  #fontsListenerAttached = false;
++  #pendingCheck = false;
++  #boundOnFontsDone = null;
++
++  actorCreated() {
++    this.#boundOnFontsDone = () => {
++      this.#scheduleCheck();
++    };
++  }
++
++  didDestroy() {
++    this.#detachFontsListener();
++    this.#sentKeys.clear();
++  }
++
++  handleEvent(event) {
++    switch (event.type) {
++      case "DOMTitleChanged":
++      case "DOMContentLoaded":
++      case "pageshow":
++      case "load":
++        this.#scheduleCheck();
++        break;
++      case "pagehide":
++        this.#detachFontsListener();
++        break;
++    }
++  }
++
++  #attachFontsListener(doc) {
++    if (this.#fontsListenerAttached || !doc?.fonts) {
++      return;
++    }
++    try {
++      doc.fonts.addEventListener("loadingdone", this.#boundOnFontsDone);
++      this.#fontsListenerAttached = true;
++      doc.fonts.ready.then(
++        () => {
++          if (!this.isDestroyed) {
++            this.#scheduleCheck();
++          }
++        },
++        () => {}
++      );
++    } catch {
++      // Ignore if document is tearing down.
++    }
++  }
++
++  #detachFontsListener() {
++    if (!this.#fontsListenerAttached) {
++      return;
++    }
++    try {
++      this.document?.fonts?.removeEventListener(
++        "loadingdone",
++        this.#boundOnFontsDone
++      );
++    } catch {
++      // Document may already be gone.
++    }
++    this.#fontsListenerAttached = false;
++  }
++
++  #scheduleCheck() {
++    if (this.#pendingCheck) {
++      return;
++    }
++    this.#pendingCheck = true;
++    const win = this.contentWindow;
++    if (!win) {
++      this.#pendingCheck = false;
++      return;
++    }
++    win.queueMicrotask(() => {
++      this.#pendingCheck = false;
++      this.#scanTitle();
++    });
++  }
++
++  #scanTitle() {
++    const doc = this.document;
++    const win = this.contentWindow;
++    if (!doc || !win || !doc.title) {
++      return;
++    }
++
++    const title = doc.title;
++    // Fast path: pure ASCII titles never need custom webfont glyph extraction.
++    if (/^[\x00-\x7f]*$/.test(title)) {
++      return;
++    }
++
++    const uri = doc.documentURI;
++    if (!uri || (!uri.startsWith("http://") && !uri.startsWith("https://"))) {
++      return;
++    }
++
++    let origin = "";
++    try {
++      origin = new URL(uri).origin;
++    } catch {
++      return;
++    }
++
++    const candidates = new Map();
++    for (const ch of title) {
++      const cp = ch.codePointAt(0);
++      if (cp <= 0x7f || candidates.has(cp)) {
++        continue;
++      }
++      const isPUA = isPrivateUseCodePoint(cp);
++      if (isPUA) {
++        candidates.set(cp, true);
++      } else {
++        let systemHas = true;
++        try {
++          systemHas = win.InspectorUtils.systemHasGlyphForChar(cp);
++        } catch {
++          systemHas = true;
++        }
++        if (!systemHas) {
++          candidates.set(cp, false);
++        }
++      }
++      if (candidates.size >= MAX_GLYPHS_PER_TITLE) {
++        break;
++      }
++    }
++
++    if (candidates.size === 0) {
++      return;
++    }
++
++    // Listen for font loads in case @font-face rules finish loading after
++    // document.title is set (common in SPAs like X/Twitter).
++    this.#attachFontsListener(doc);
++
++    const captured = [];
++    for (const [cp, isPUA] of candidates) {
++      const dedupeKey = `${origin}#${cp}`;
++      if (this.#sentKeys.has(dedupeKey)) {
++        continue;
++      }
++
++      let fontBase64 = null;
++      try {
++        fontBase64 = win.InspectorUtils.extractWebfontGlyphFont(doc, cp);
++      } catch {
++        fontBase64 = null;
++      }
++
++      if (fontBase64) {
++        this.#sentKeys.add(dedupeKey);
++        captured.push({
++          codePoint: cp,
++          isPUA,
++          fontBase64,
++        });
++      }
++    }
++
++    if (captured.length) {
++      const isPrivate = PrivateBrowsingUtils.isContentWindowPrivate(win);
++      try {
++        this.sendAsyncMessage("PageTitleGlyphs:Captured", {
++          url: uri,
++          isPrivate,
++          glyphs: captured,
++        });
++      } catch {
++        // Actor may be closing.
++      }
++    }
++  }
++}
+--- /dev/null
++++ b/browser/actors/PageTitleGlyphsParent.sys.mjs
+@@ -0,0 +1,51 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++import { PageTitleGlyphsService } from "resource:///modules/PageTitleGlyphsService.sys.mjs";
++
++const MAX_GLYPHS_PER_MSG = 16;
++const MAX_BASE64_LENGTH = 360 * 1024;
++
++export class PageTitleGlyphsParent extends JSWindowActorParent {
++  receiveMessage(message) {
++    if (message.name !== "PageTitleGlyphs:Captured") {
++      return;
++    }
++
++    const { url, isPrivate, glyphs } = message.data || {};
++    if (
++      typeof url !== "string" ||
++      !Array.isArray(glyphs) ||
++      !glyphs.length ||
++      glyphs.length > MAX_GLYPHS_PER_MSG
++    ) {
++      return;
++    }
++
++    const sanitized = [];
++    for (const g of glyphs) {
++      if (
++        !g ||
++        typeof g.codePoint !== "number" ||
++        !Number.isInteger(g.codePoint) ||
++        g.codePoint <= 0 ||
++        g.codePoint > 0x10ffff ||
++        typeof g.fontBase64 !== "string" ||
++        !g.fontBase64.length ||
++        g.fontBase64.length > MAX_BASE64_LENGTH
++      ) {
++        continue;
++      }
++      sanitized.push({
++        codePoint: g.codePoint,
++        isPUA: !!g.isPUA,
++        fontBase64: g.fontBase64,
++      });
++    }
++
++    if (sanitized.length) {
++      PageTitleGlyphsService.recordGlyphs(url, sanitized, !!isPrivate);
++    }
++  }
++}
+--- a/browser/actors/moz.build
++++ b/browser/actors/moz.build
+@@ -125,6 +125,8 @@
+     "PageInfoPreviewChild.sys.mjs",
+     "PageStyleChild.sys.mjs",
+     "PageStyleParent.sys.mjs",
++    "PageTitleGlyphsChild.sys.mjs",
++    "PageTitleGlyphsParent.sys.mjs",
+     "PluginChild.sys.mjs",
+     "PluginParent.sys.mjs",
+     "PointerLockChild.sys.mjs",
+--- /dev/null
++++ b/browser/modules/PageTitleGlyphsService.sys.mjs
+@@ -0,0 +1,477 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  AsyncShutdown: "resource://gre/modules/AsyncShutdown.sys.mjs",
++  DeferredTask: "resource://gre/modules/DeferredTask.sys.mjs",
++});
++
++const CACHE_FILENAME = "page-title-glyphs.json";
++const CACHE_VERSION = 1;
++const MAX_CACHED_ENTRIES = 256;
++const SAVE_DELAY_MS = 2500;
++
++function hashSiteKey(siteKey) {
++  let hash = 2166136261;
++  for (let i = 0; i < siteKey.length; i++) {
++    hash ^= siteKey.charCodeAt(i);
++    hash = Math.imul(hash, 16777619);
++  }
++  return (hash >>> 0).toString(36);
++}
++
++function decodeBase64ToBytes(b64) {
++  if (typeof Uint8Array.fromBase64 === "function") {
++    return Uint8Array.fromBase64(b64);
++  }
++  const binary = atob(b64);
++  const bytes = new Uint8Array(binary.length);
++  for (let i = 0; i < binary.length; i++) {
++    bytes[i] = binary.charCodeAt(i);
++  }
++  return bytes;
++}
++
++function formatUnicodeRange(cp) {
++  return `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
++}
++
++function getSiteKeyFromURL(urlString) {
++  if (!urlString || typeof urlString !== "string") {
++    return null;
++  }
++  try {
++    const uri = Services.io.newURI(urlString);
++    if (!uri.schemeIs("http") && !uri.schemeIs("https")) {
++      return null;
++    }
++    try {
++      return Services.eTLD.getBaseDomain(uri).toLowerCase();
++    } catch {
++      return uri.host ? uri.host.toLowerCase() : null;
++    }
++  } catch {
++    return null;
++  }
++}
++
++class PageTitleGlyphsServiceImpl {
++  // Persistent (non-private) glyph records:
++  // Map<siteKey, Map<codePoint, { isPUA: boolean, fontBase64: string, ts: number }>>
++  #siteEntries = new Map();
++  // Session-only (private browsing) glyph records (never saved to disk).
++  #privateEntries = new Map();
++  // Quick lookup of all codePoints we have any glyph for (for fast-path checks).
++  #knownCodePoints = new Set();
++  // Registered chrome browser windows.
++  #windows = new Set();
++  // Per-window loaded font keys: WeakMap<Window, Set<string>>
++  #windowLoadedKeys = new WeakMap();
++  // Per-window cached computed base chrome font-family: WeakMap<Window, string>
++  #windowBaseFont = new WeakMap();
++
++  #initialized = false;
++  #loadPromise = null;
++  #saveTask = null;
++
++  get #cachePath() {
++    return PathUtils.join(PathUtils.profileDir, CACHE_FILENAME);
++  }
++
++  ensureInitialized() {
++    if (this.#initialized) {
++      return this.#loadPromise;
++    }
++    this.#initialized = true;
++    this.#loadPromise = this.#loadFromDisk();
++    this.#saveTask = new lazy.DeferredTask(
++      () => this.#saveToDisk(),
++      SAVE_DELAY_MS
++    );
++    lazy.AsyncShutdown.profileBeforeChange.addBlocker(
++      "PageTitleGlyphsService: flush cache",
++      async () => {
++        if (this.#saveTask?.isArmed) {
++          await this.#saveTask.finalize();
++        }
++      }
++    );
++    return this.#loadPromise;
++  }
++
++  async #loadFromDisk() {
++    try {
++      const exists = await IOUtils.exists(this.#cachePath);
++      if (!exists) {
++        return;
++      }
++      const data = await IOUtils.readJSON(this.#cachePath);
++      if (!data || data.version !== CACHE_VERSION || !Array.isArray(data.entries)) {
++        return;
++      }
++      for (const entry of data.entries) {
++        if (
++          !entry ||
++          typeof entry.siteKey !== "string" ||
++          !Number.isInteger(entry.codePoint) ||
++          typeof entry.fontBase64 !== "string" ||
++          !entry.fontBase64.length
++        ) {
++          continue;
++        }
++        this.#insertEntry(
++          this.#siteEntries,
++          entry.siteKey,
++          entry.codePoint,
++          !!entry.isPUA,
++          entry.fontBase64,
++          typeof entry.ts === "number" ? entry.ts : Date.now()
++        );
++      }
++      // Inject loaded fonts into any already-registered windows and refresh UI.
++      for (const win of this.#windows) {
++        this.#syncFontsToWindow(win);
++        this.refreshWindow(win);
++      }
++    } catch (ex) {
++      console.error("PageTitleGlyphsService: failed to load cache:", ex);
++    }
++  }
++
++  async #saveToDisk() {
++    try {
++      const flat = [];
++      for (const [siteKey, cpMap] of this.#siteEntries) {
++        for (const [codePoint, rec] of cpMap) {
++          flat.push({
++            siteKey,
++            codePoint,
++            isPUA: rec.isPUA,
++            fontBase64: rec.fontBase64,
++            ts: rec.ts,
++          });
++        }
++      }
++      if (flat.length > MAX_CACHED_ENTRIES) {
++        flat.sort((a, b) => b.ts - a.ts);
++        flat.length = MAX_CACHED_ENTRIES;
++      }
++      await IOUtils.writeJSON(
++        this.#cachePath,
++        {
++          version: CACHE_VERSION,
++          entries: flat,
++        },
++        { tmpPath: `${this.#cachePath}.tmp` }
++      );
++    } catch (ex) {
++      console.error("PageTitleGlyphsService: failed to save cache:", ex);
++    }
++  }
++
++  #insertEntry(store, siteKey, codePoint, isPUA, fontBase64, ts) {
++    let cpMap = store.get(siteKey);
++    if (!cpMap) {
++      cpMap = new Map();
++      store.set(siteKey, cpMap);
++    }
++    const existing = cpMap.get(codePoint);
++    if (existing && existing.fontBase64 === fontBase64) {
++      existing.ts = ts;
++      return false;
++    }
++    cpMap.set(codePoint, { isPUA, fontBase64, ts });
++    this.#knownCodePoints.add(codePoint);
++    return true;
++  }
++
++  recordGlyphs(urlString, glyphs, isPrivate = false) {
++    this.ensureInitialized();
++    const siteKey = getSiteKeyFromURL(urlString);
++    if (!siteKey) {
++      return;
++    }
++
++    const store = isPrivate ? this.#privateEntries : this.#siteEntries;
++    const now = Date.now();
++    let changed = false;
++
++    for (const { codePoint, isPUA, fontBase64 } of glyphs) {
++      if (
++        this.#insertEntry(store, siteKey, codePoint, isPUA, fontBase64, now)
++      ) {
++        changed = true;
++      }
++    }
++
++    if (!changed) {
++      return;
++    }
++
++    if (!isPrivate && this.#saveTask) {
++      this.#saveTask.arm();
++    }
++
++    for (const win of this.#windows) {
++      this.#syncFontsToWindow(win);
++      this.refreshWindow(win);
++    }
++  }
++
++  registerWindow(win) {
++    if (!win || win.closed || this.#windows.has(win)) {
++      return;
++    }
++    this.#windows.add(win);
++    this.#windowLoadedKeys.set(win, new Set());
++    win.addEventListener(
++      "unload",
++      () => {
++        this.#windows.delete(win);
++        this.#windowLoadedKeys.delete(win);
++        this.#windowBaseFont.delete(win);
++      },
++      { once: true }
++    );
++
++    this.ensureInitialized();
++    this.#syncFontsToWindow(win);
++    this.refreshWindow(win);
++  }
++
++  #puaFamilyName(siteKey) {
++    return `tb-pg-pua-${hashSiteKey(siteKey)}`;
++  }
++
++  #fbFamilyName(siteKey) {
++    return `tb-pg-fb-${hashSiteKey(siteKey)}`;
++  }
++
++  #anyFamilyName() {
++    return "tb-pg-any";
++  }
++
++  #loadFaceIntoWindow(win, loadedKeys, familyName, codePoint, fontBase64) {
++    const faceKey = `${familyName}#${codePoint}`;
++    if (loadedKeys.has(faceKey)) {
++      return;
++    }
++    loadedKeys.add(faceKey);
++    try {
++      const bytes = decodeBase64ToBytes(fontBase64);
++      const face = new win.FontFace(familyName, bytes, {
++        unicodeRange: formatUnicodeRange(codePoint),
++        weight: "100 900",
++        style: "normal",
++        lineGapOverride: "0%",
++      });
++      // Adding to document.fonts makes it available immediately once loaded.
++      win.document.fonts.add(face);
++      face.load().catch(() => {
++        loadedKeys.delete(faceKey);
++      });
++    } catch {
++      loadedKeys.delete(faceKey);
++    }
++  }
++
++  #syncFontsToWindow(win) {
++    if (!win || win.closed || !win.document?.fonts) {
++      return;
++    }
++    let loadedKeys = this.#windowLoadedKeys.get(win);
++    if (!loadedKeys) {
++      loadedKeys = new Set();
++      this.#windowLoadedKeys.set(win, loadedKeys);
++    }
++
++    const isPrivateWin = !!win.PrivateBrowsingUtils?.isWindowPrivate?.(win);
++    const stores = isPrivateWin
++      ? [this.#siteEntries, this.#privateEntries]
++      : [this.#siteEntries];
++
++    for (const store of stores) {
++      for (const [siteKey, cpMap] of store) {
++        for (const [codePoint, rec] of cpMap) {
++          const family = rec.isPUA
++            ? this.#puaFamilyName(siteKey)
++            : this.#fbFamilyName(siteKey);
++          this.#loadFaceIntoWindow(
++            win,
++            loadedKeys,
++            family,
++            codePoint,
++            rec.fontBase64
++          );
++          // Also register under a lowest-priority fallback family so cross-site
++          // bookmarks / redirects (e.g. twitter.com -> x.com) still render the
++          // glyph when no system font covers that codepoint.
++          this.#loadFaceIntoWindow(
++            win,
++            loadedKeys,
++            this.#anyFamilyName(),
++            codePoint,
++            rec.fontBase64
++          );
++        }
++      }
++    }
++  }
++
++  #getSiteGlyphFlags(siteKey, isPrivateWin) {
++    let hasPUA = false;
++    let hasFB = false;
++    const checkStore = store => {
++      const cpMap = store.get(siteKey);
++      if (!cpMap) {
++        return;
++      }
++      for (const rec of cpMap.values()) {
++        if (rec.isPUA) {
++          hasPUA = true;
++        } else {
++          hasFB = true;
++        }
++      }
++    };
++    if (siteKey) {
++      checkStore(this.#siteEntries);
++      if (isPrivateWin) {
++        checkStore(this.#privateEntries);
++      }
++    }
++    return { hasPUA, hasFB };
++  }
++
++  #textNeedsGlyphFont(text) {
++    if (!text || this.#knownCodePoints.size === 0) {
++      return false;
++    }
++    if (/^[\x00-\x7f]*$/.test(text)) {
++      return false;
++    }
++    for (const ch of text) {
++      const cp = ch.codePointAt(0);
++      if (cp > 0x7f && this.#knownCodePoints.has(cp)) {
++        return true;
++      }
++    }
++    return false;
++  }
++
++  #getBaseFontFamily(win, element) {
++    let cached = this.#windowBaseFont.get(win);
++    if (cached) {
++      return cached;
++    }
++    try {
++      const prev = element.style.getPropertyValue("font-family");
++      if (prev) {
++        element.style.removeProperty("font-family");
++      }
++      const computed = win.getComputedStyle(element).fontFamily;
++      if (prev) {
++        element.style.setProperty("font-family", prev);
++      }
++      if (computed) {
++        this.#windowBaseFont.set(win, computed);
++        return computed;
++      }
++    } catch {
++      // Fallback below.
++    }
++    return "system-ui, sans-serif";
++  }
++
++  applyToElement(element, text, urlString) {
++    const win = element?.ownerDocument?.defaultView;
++    if (!element || !win || win.closed) {
++      return;
++    }
++    if (!this.#textNeedsGlyphFont(text)) {
++      if (element.hasAttribute("data-tb-page-glyph-font")) {
++        element.style.removeProperty("font-family");
++        element.removeAttribute("data-tb-page-glyph-font");
++      }
++      return;
++    }
++
++    const isPrivateWin = !!win.PrivateBrowsingUtils?.isWindowPrivate?.(win);
++    const siteKey = getSiteKeyFromURL(urlString);
++    const { hasPUA, hasFB } = this.#getSiteGlyphFlags(siteKey, isPrivateWin);
++
++    const baseFont = this.#getBaseFontFamily(win, element);
++    const stack = [];
++    if (hasPUA && siteKey) {
++      stack.push(`"${this.#puaFamilyName(siteKey)}"`);
++    }
++    stack.push(baseFont);
++    if (hasFB && siteKey) {
++      stack.push(`"${this.#fbFamilyName(siteKey)}"`);
++    }
++    stack.push(`"${this.#anyFamilyName()}"`);
++
++    const fontValue = stack.join(", ");
++    if (element.style.getPropertyValue("font-family") !== fontValue) {
++      element.style.setProperty("font-family", fontValue);
++    }
++    element.setAttribute("data-tb-page-glyph-font", "1");
++  }
++
++  applyToTab(tab) {
++    const win = tab?.ownerDocument?.defaultView;
++    if (!tab || !win || win.closed) {
++      return;
++    }
++    const labelEl = tab.textLabel || tab.querySelector(".tab-label");
++    if (!labelEl) {
++      return;
++    }
++    const title = tab.getAttribute("label") || "";
++    let url = "";
++    try {
++      url = tab.linkedBrowser?.currentURI?.spec || "";
++    } catch {
++      url = "";
++    }
++    this.applyToElement(labelEl, title, url);
++  }
++
++  applyToPlacesNode(element, placesNode) {
++    if (!element || !placesNode) {
++      return;
++    }
++    const title =
++      element.getAttribute("label") || placesNode.title || "";
++    const url = placesNode.uri || "";
++    this.applyToElement(element, title, url);
++  }
++
++  refreshWindow(win) {
++    if (!win || win.closed || this.#knownCodePoints.size === 0) {
++      return;
++    }
++    try {
++      if (win.gBrowser?.tabs) {
++        for (const tab of win.gBrowser.tabs) {
++          this.applyToTab(tab);
++        }
++      }
++    } catch {}
++
++    try {
++      const bookmarkItems = win.document.querySelectorAll(
++        "toolbarbutton.bookmark-item, menuitem.bookmark-item"
++      );
++      for (const item of bookmarkItems) {
++        if (item._placesNode) {
++          this.applyToPlacesNode(item, item._placesNode);
++        }
++      }
++    } catch {}
++  }
++}
++
++export const PageTitleGlyphsService = new PageTitleGlyphsServiceImpl();
+--- a/browser/modules/moz.build
++++ b/browser/modules/moz.build
+@@ -134,6 +134,7 @@
+     "LinksCache.sys.mjs",
+     "MenuSectionLayout.sys.mjs",
+     "PageActions.sys.mjs",
++    "PageTitleGlyphsService.sys.mjs",
+     "PermissionPromptTargeting.sys.mjs",
+     "PermissionUI.sys.mjs",
+     "PopupAndRedirectBlockerObserver.sys.mjs",
+--- a/browser/components/DesktopActorRegistry.sys.mjs
++++ b/browser/components/DesktopActorRegistry.sys.mjs
+@@ -732,6 +732,25 @@
+     safeForUntrustedWebProcess: true,
+   },
+ 
++  PageTitleGlyphs: {
++    parent: {
++      esModuleURI: "resource:///actors/PageTitleGlyphsParent.sys.mjs",
++    },
++    child: {
++      esModuleURI: "resource:///actors/PageTitleGlyphsChild.sys.mjs",
++      events: {
++        DOMTitleChanged: {},
++        DOMContentLoaded: {},
++        pageshow: {},
++        load: {},
++        pagehide: { createActor: false },
++      },
++    },
++    matches: ["http://*/*", "https://*/*"],
++    messageManagerGroups: ["browsers"],
++    safeForUntrustedWebProcess: true,
++  },
++
+   LinkPreview: {
+     parent: {
+       esModuleURI:
+--- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
++++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
+@@ -32,6 +32,7 @@
+   },
+   OpenInTabsUtils:
+     "moz-src:///browser/components/tabbrowser/OpenInTabsUtils.sys.mjs",
++  PageTitleGlyphsService: "resource:///modules/PageTitleGlyphsService.sys.mjs",
+   PictureInPicture:
+     "moz-src:///toolkit/components/pictureinpicture/PictureInPicture.sys.mjs",
+   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
+@@ -2699,6 +2700,7 @@
+       "labelendaligned",
+       isRTL != (this.document.dir == "rtl")
+     );
++    lazy.PageTitleGlyphsService.applyToTab(aTab);
+ 
+     // Dispatch TabAttrModified event unless we're setting the label
+     // before the TabOpen event was dispatched.
+--- a/browser/components/tabbrowser/content/tab-hover-preview.mjs
++++ b/browser/components/tabbrowser/content/tab-hover-preview.mjs
+@@ -9,6 +9,7 @@
+   ContextualIdentityService:
+     "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
+   PageThumbs: "resource://gre/modules/PageThumbs.sys.mjs",
++  PageTitleGlyphsService: "resource:///modules/PageTitleGlyphsService.sys.mjs",
+   PageWireframes:
+     "moz-src:///browser/components/sessionstore/PageWireframes.sys.mjs",
+   SponsorProtection:
+@@ -655,8 +656,13 @@
+       this.#tab = tab;
+     }
+ 
+-    this.panelElement.querySelector(".tab-preview-title").textContent =
+-      this.#displayTitle;
++    let previewTitleEl = this.panelElement.querySelector(".tab-preview-title");
++    previewTitleEl.textContent = this.#displayTitle;
++    lazy.PageTitleGlyphsService.applyToElement(
++      previewTitleEl,
++      this.#displayTitle,
++      this.#tab?.linkedBrowser?.currentURI?.spec || ""
++    );
+     this.panelElement.querySelector(".tab-preview-uri").textContent =
+       this.#displayURI;
+ 
+--- a/browser/components/places/content/browserPlacesViews.js
++++ b/browser/components/places/content/browserPlacesViews.js
+@@ -16,6 +16,10 @@
+   500
+ );
+ 
++ChromeUtils.defineESModuleGetters(this, {
++  PageTitleGlyphsService: "resource:///modules/PageTitleGlyphsService.sys.mjs",
++});
++
+ /**
+  * The base view implements everything that's common to all the views.
+  * It should not be instanced directly, use a derived class instead.
+@@ -471,6 +475,7 @@
+     if (!this._domNodes.has(aPlacesNode)) {
+       this._domNodes.set(aPlacesNode, element);
+     }
++    PageTitleGlyphsService.applyToPlacesNode(element, aPlacesNode);
+ 
+     return element;
+   }
+@@ -516,6 +521,7 @@
+       "scheme",
+       PlacesUIUtils.guessUrlSchemeForUI(aPlacesNode.uri)
+     );
++    PageTitleGlyphsService.applyToPlacesNode(elt, aPlacesNode);
+   }
+ 
+   nodeIconChanged(aPlacesNode) {
+@@ -558,6 +564,7 @@
+     } else {
+       elt.setAttribute("label", aNewTitle);
+     }
++    PageTitleGlyphsService.applyToPlacesNode(elt, aPlacesNode);
+   }
+ 
+   nodeRemoved(aParentPlacesNode, aPlacesNode) {
+@@ -1232,6 +1239,7 @@
+     } else {
+       aInsertionNode.appendChild(button);
+     }
++    PageTitleGlyphsService.applyToPlacesNode(button, aChild);
+     return button;
+   }
+ 

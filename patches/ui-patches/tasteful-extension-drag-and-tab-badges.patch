@@ -1,0 +1,858 @@
+--- /dev/null
++++ b/browser/base/content/tasteful-extension-drag.mjs
+@@ -0,0 +1,397 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Tasteful Browser: Direct pointer-drag reordering for top-bar extension icons.
++ * Lets users drag pinned extension buttons horizontally on #nav-bar or
++ * #TabsToolbar without entering Customize Toolbar mode, persisting the new
++ * order via CustomizableUI.moveWidgetWithinArea().
++ *
++ * Includes any intervening toolbar buttons (such as #remote-control-toolbar-button)
++ * in the live layout simulation so icons never overlap during or after dragging.
++ */
++
++const DRAG_THRESHOLD_PX = 6;
++const TARGET_IDS = [
++  "nav-bar-customization-target",
++  "TabsToolbar-customization-target",
++];
++const BARRIER_IDS = new Set([
++  "urlbar-container",
++  "search-container",
++  "unified-extensions-button",
++]);
++
++function isExtensionItem(el) {
++  return (
++    el.localName === "toolbaritem" &&
++    el.classList.contains("unified-extensions-item") &&
++    el.hasAttribute("data-extensionid") &&
++    !!el.id
++  );
++}
++
++function isBarrierElement(el) {
++  return (
++    BARRIER_IDS.has(el.id) ||
++    el.localName === "toolbarspring" ||
++    el.localName === "toolbarspacer" ||
++    el.localName === "toolbarseparator"
++  );
++}
++
++export const TastefulExtensionDrag = {
++  _initialized: false,
++  _drag: null,
++  _suppressClickUntil: 0,
++
++  init() {
++    if (this._initialized) {
++      return;
++    }
++    this._initialized = true;
++
++    window.addEventListener("pointerdown", this, true);
++    window.addEventListener("click", this, true);
++    window.addEventListener("command", this, true);
++    window.addEventListener(
++      "unload",
++      () => {
++        this._cleanupDrag(true);
++        window.removeEventListener("pointerdown", this, true);
++        window.removeEventListener("click", this, true);
++        window.removeEventListener("command", this, true);
++      },
++      { once: true }
++    );
++  },
++
++  handleEvent(event) {
++    switch (event.type) {
++      case "pointerdown":
++        this._onPointerDown(event);
++        break;
++      case "pointermove":
++        this._onPointerMove(event);
++        break;
++      case "pointerup":
++        this._onPointerUp(event);
++        break;
++      case "pointercancel":
++      case "blur":
++        this._cleanupDrag(true);
++        break;
++      case "keydown":
++        if (event.key === "Escape") {
++          event.preventDefault();
++          event.stopPropagation();
++          this._cleanupDrag(true);
++        }
++        break;
++      case "click":
++      case "command":
++        if (performance.now() < this._suppressClickUntil) {
++          event.preventDefault();
++          event.stopImmediatePropagation();
++        }
++        break;
++    }
++  },
++
++  _findExtensionWidget(target) {
++    if (!target || typeof target.closest !== "function") {
++      return null;
++    }
++    if (document.documentElement.hasAttribute("customizing")) {
++      return null;
++    }
++    const item = target.closest(
++      "toolbaritem.unified-extensions-item[data-extensionid]"
++    );
++    if (!item || !item.id) {
++      return null;
++    }
++    const container = item.parentElement;
++    if (!container || !TARGET_IDS.includes(container.id)) {
++      return null;
++    }
++    return { item, container };
++  },
++
++  /**
++   * Collect the contiguous segment of visible toolbar children around `draggedItem`
++   * bounded by barriers (URL bar, springs, unified-extensions-button) and trimmed
++   * to the span from the first to last extension item in that segment — preserving
++   * any intervening toolbar buttons (like AI remote control) so they shift cleanly
++   * instead of being overlapped.
++   */
++  _getReorderSlice(container, draggedItem) {
++    const visible = [];
++    for (const child of container.children) {
++      if (child.hidden) {
++        continue;
++      }
++      const rect = child.getBoundingClientRect();
++      if (rect.width <= 0 || rect.height <= 0) {
++        continue;
++      }
++      visible.push(child);
++    }
++
++    const draggedVisIdx = visible.indexOf(draggedItem);
++    if (draggedVisIdx < 0) {
++      return [];
++    }
++
++    // Expand left and right within the same barrier-free segment.
++    let segStart = draggedVisIdx;
++    while (segStart > 0 && !isBarrierElement(visible[segStart - 1])) {
++      segStart--;
++    }
++    let segEnd = draggedVisIdx;
++    while (
++      segEnd + 1 < visible.length &&
++      !isBarrierElement(visible[segEnd + 1])
++    ) {
++      segEnd++;
++    }
++
++    // Trim to the span covering all extension items in this segment (plus any
++    // intervening widgets like the AI control button between them).
++    let firstExt = draggedVisIdx;
++    let lastExt = draggedVisIdx;
++    for (let i = segStart; i <= segEnd; i++) {
++      if (isExtensionItem(visible[i])) {
++        firstExt = Math.min(firstExt, i);
++        lastExt = Math.max(lastExt, i);
++      }
++    }
++
++    const slice = visible.slice(firstExt, lastExt + 1);
++    return slice.length >= 2 ? slice : [];
++  },
++
++  _onPointerDown(event) {
++    if (event.button !== 0 || event.ctrlKey || event.altKey || event.metaKey) {
++      return;
++    }
++    const found = this._findExtensionWidget(event.target);
++    if (!found) {
++      return;
++    }
++    const { item, container } = found;
++    const items = this._getReorderSlice(container, item);
++    if (items.length < 2) {
++      return;
++    }
++    const fromIndex = items.indexOf(item);
++    if (fromIndex < 0) {
++      return;
++    }
++
++    const rects = items.map(el => el.getBoundingClientRect());
++    const isRTL = document.dir === "rtl";
++
++    // Measure actual gaps between consecutive elements so re-laid-out target
++    // coordinates match native flex/toolbar spacing to the subpixel.
++    const gaps = [];
++    for (let i = 0; i < rects.length - 1; i++) {
++      const gap = isRTL
++        ? rects[i].left - rects[i + 1].right
++        : rects[i + 1].left - rects[i].right;
++      gaps.push(Math.max(0, gap));
++    }
++
++    const itemRect = rects[fromIndex];
++    const minLeft = Math.min(...rects.map(r => r.left));
++    const maxRight = Math.max(...rects.map(r => r.right));
++
++    this._drag = {
++      pointerId: event.pointerId,
++      startX: event.clientX,
++      startY: event.clientY,
++      active: false,
++      item,
++      container,
++      items,
++      rects,
++      gaps,
++      fromIndex,
++      toIndex: fromIndex,
++      itemCenterX: itemRect.left + itemRect.width / 2,
++      minDelta: minLeft - itemRect.left - 4,
++      maxDelta: maxRight - itemRect.right + 4,
++      isRTL,
++    };
++
++    window.addEventListener("pointermove", this, true);
++    window.addEventListener("pointerup", this, true);
++    window.addEventListener("pointercancel", this, true);
++    window.addEventListener("keydown", this, true);
++    window.addEventListener("blur", this, true);
++  },
++
++  _activateDrag() {
++    const d = this._drag;
++    if (!d || d.active) {
++      return;
++    }
++    d.active = true;
++    try {
++      d.item.setPointerCapture(d.pointerId);
++    } catch {}
++
++    d.container.setAttribute("tb-dragging-extension", "true");
++    d.item.setAttribute("tb-extension-dragging", "true");
++    for (const el of d.items) {
++      if (el !== d.item) {
++        el.setAttribute("tb-extension-sibling", "true");
++      }
++    }
++  },
++
++  _layoutSiblings(d) {
++    // Build the simulated DOM order if fromIndex is moved to toIndex.
++    const order = d.items.map((_, idx) => idx);
++    order.splice(d.fromIndex, 1);
++    order.splice(d.toIndex, 0, d.fromIndex);
++
++    // Lay out the reordered items from the exact starting edge of the slice.
++    let cursor = d.isRTL ? d.rects[0].right : d.rects[0].left;
++    for (let pos = 0; pos < order.length; pos++) {
++      const idx = order[pos];
++      const w = d.rects[idx].width;
++      const targetLeft = d.isRTL ? cursor - w : cursor;
++      if (idx !== d.fromIndex) {
++        const shift = targetLeft - d.rects[idx].left;
++        d.items[idx].style.transform =
++          Math.abs(shift) > 0.5 ? `translateX(${shift}px)` : "";
++      }
++      const gap = pos < d.gaps.length ? d.gaps[pos] : 0;
++      cursor = d.isRTL ? targetLeft - gap : targetLeft + w + gap;
++    }
++  },
++
++  _onPointerMove(event) {
++    const d = this._drag;
++    if (!d || event.pointerId !== d.pointerId) {
++      return;
++    }
++    const rawDx = event.clientX - d.startX;
++    const rawDy = event.clientY - d.startY;
++    if (!d.active) {
++      if (Math.hypot(rawDx, rawDy) < DRAG_THRESHOLD_PX) {
++        return;
++      }
++      this._activateDrag();
++    }
++
++    event.preventDefault();
++    const dx = Math.max(d.minDelta, Math.min(d.maxDelta, rawDx));
++    d.item.style.transform = `translateX(${dx}px) scale(1.06)`;
++
++    const dragCenter = d.itemCenterX + dx;
++    let newIndex = d.fromIndex;
++
++    for (let i = 0; i < d.items.length; i++) {
++      if (i === d.fromIndex) {
++        continue;
++      }
++      const center = d.rects[i].left + d.rects[i].width / 2;
++      if (!d.isRTL) {
++        if (i > d.fromIndex && dragCenter > center) {
++          newIndex = i;
++        } else if (i < d.fromIndex && dragCenter < center) {
++          newIndex = Math.min(newIndex, i);
++        }
++      } else {
++        if (i > d.fromIndex && dragCenter < center) {
++          newIndex = i;
++        } else if (i < d.fromIndex && dragCenter > center) {
++          newIndex = Math.min(newIndex, i);
++        }
++      }
++    }
++
++    if (newIndex !== d.toIndex) {
++      d.toIndex = newIndex;
++      this._layoutSiblings(d);
++    }
++  },
++
++  _onPointerUp(event) {
++    const d = this._drag;
++    if (!d || event.pointerId !== d.pointerId) {
++      return;
++    }
++    const wasActive = d.active;
++    const { item, items, fromIndex, toIndex } = d;
++
++    this._cleanupDrag(false);
++
++    if (!wasActive) {
++      return;
++    }
++
++    // Prevent the trailing click/command from opening the extension popup.
++    this._suppressClickUntil = performance.now() + 250;
++
++    if (toIndex !== fromIndex) {
++      const draggedId = item.id;
++      const targetEl = items[toIndex];
++      const targetId = targetEl?.id;
++      if (draggedId && targetId && draggedId !== targetId) {
++        try {
++          const oldPlacement = CustomizableUI.getPlacementOfWidget(draggedId);
++          const targetPlacement = CustomizableUI.getPlacementOfWidget(targetId);
++          if (
++            oldPlacement &&
++            targetPlacement &&
++            oldPlacement.area === targetPlacement.area
++          ) {
++            const newPos =
++              targetPlacement.position > oldPlacement.position
++                ? targetPlacement.position + 1
++                : targetPlacement.position;
++            CustomizableUI.moveWidgetWithinArea(draggedId, newPos);
++          }
++        } catch (ex) {
++          console.error("TastefulExtensionDrag: reorder failed:", ex);
++        }
++      }
++    }
++  },
++
++  _cleanupDrag(cancelled) {
++    const d = this._drag;
++    if (!d) {
++      return;
++    }
++    window.removeEventListener("pointermove", this, true);
++    window.removeEventListener("pointerup", this, true);
++    window.removeEventListener("pointercancel", this, true);
++    window.removeEventListener("keydown", this, true);
++    window.removeEventListener("blur", this, true);
++
++    if (d.active) {
++      try {
++        if (d.item.hasPointerCapture(d.pointerId)) {
++          d.item.releasePointerCapture(d.pointerId);
++        }
++      } catch {}
++      d.container.removeAttribute("tb-dragging-extension");
++      d.item.removeAttribute("tb-extension-dragging");
++      d.item.style.transform = "";
++      for (const el of d.items) {
++        el.removeAttribute("tb-extension-sibling");
++        el.style.transform = "";
++      }
++      if (cancelled) {
++        this._suppressClickUntil = performance.now() + 250;
++      }
++    }
++
++    this._drag = null;
++  },
++};
+--- /dev/null
++++ b/browser/base/content/tasteful-tab-badges.mjs
+@@ -0,0 +1,210 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Tasteful Browser: Modifier-hold tab number badges.
++ * Holding Control or Alt reveals a crisp numeric keycap badge (1-8, and 9 on
++ * the last tab when >= 9 tabs are visible) on each tab so users immediately
++ * see which number key switches to which tab.
++ */
++
++const SHOW_DELAY_MS = 110;
++
++export const TastefulTabBadges = {
++  _initialized: false,
++  _visible: false,
++  _timer: null,
++  _activeModifier: null,
++
++  init() {
++    if (this._initialized) {
++      return;
++    }
++    this._initialized = true;
++
++    // Use window + mozSystemGroup + capture so modifier keys are seen
++    // immediately even when keyboard focus is inside a remote content tab.
++    window.addEventListener("keydown", this, {
++      mozSystemGroup: true,
++      capture: true,
++    });
++    window.addEventListener("keyup", this, {
++      mozSystemGroup: true,
++      capture: true,
++    });
++    window.addEventListener("blur", this);
++    document.addEventListener("visibilitychange", this);
++
++    const tabContainer = gBrowser?.tabContainer;
++    if (tabContainer) {
++      tabContainer.addEventListener("TabOpen", this);
++      tabContainer.addEventListener("TabClose", this);
++      tabContainer.addEventListener("TabMove", this);
++    }
++
++    window.addEventListener(
++      "unload",
++      () => {
++        this._hide();
++        window.removeEventListener("keydown", this, {
++          mozSystemGroup: true,
++          capture: true,
++        });
++        window.removeEventListener("keyup", this, {
++          mozSystemGroup: true,
++          capture: true,
++        });
++        window.removeEventListener("blur", this);
++        document.removeEventListener("visibilitychange", this);
++        if (tabContainer) {
++          tabContainer.removeEventListener("TabOpen", this);
++          tabContainer.removeEventListener("TabClose", this);
++          tabContainer.removeEventListener("TabMove", this);
++        }
++      },
++      { once: true }
++    );
++  },
++
++  handleEvent(event) {
++    switch (event.type) {
++      case "keydown":
++        this._onKeyDown(event);
++        break;
++      case "keyup":
++        this._onKeyUp(event);
++        break;
++      case "blur":
++      case "visibilitychange":
++        this._hide();
++        break;
++      case "TabOpen":
++      case "TabClose":
++      case "TabMove":
++        if (this._visible) {
++          this._updateNumbers();
++        }
++        break;
++    }
++  },
++
++  _onKeyDown(event) {
++    const key = event.key;
++    if (key === "Control" || key === "Alt") {
++      // Only trigger for a clean single-modifier hold (ignore Shift/Meta combos).
++      if (event.shiftKey || event.metaKey) {
++        this._hide();
++        return;
++      }
++      if (this._visible) {
++        this._activeModifier = key;
++        return;
++      }
++      if (this._timer) {
++        return;
++      }
++      this._activeModifier = key;
++      this._timer = window.setTimeout(() => {
++        this._timer = null;
++        if (this._activeModifier) {
++          this._show();
++        }
++      }, SHOW_DELAY_MS);
++      return;
++    }
++
++    // Pressing 1..9 while holding Ctrl or Alt switches tabs cleanly; keep
++    // badges visible until the modifier is released so users can rapid-switch.
++    if (
++      (event.ctrlKey || event.altKey) &&
++      !event.shiftKey &&
++      !event.metaKey &&
++      key >= "1" &&
++      key <= "9"
++    ) {
++      if (this._visible) {
++        this._updateNumbers();
++      }
++      return;
++    }
++
++    // Any other key (Ctrl+C, Ctrl+T, Alt+Left, etc.) cancels/hides badges.
++    this._hide();
++  },
++
++  _onKeyUp(event) {
++    if (
++      event.key === "Control" ||
++      event.key === "Alt" ||
++      (!event.ctrlKey && !event.altKey)
++    ) {
++      this._hide();
++    }
++  },
++
++  _show() {
++    const tabsEl = gBrowser?.tabContainer;
++    if (!tabsEl) {
++      return;
++    }
++    const visibleTabs = gBrowser.visibleTabs;
++    if (!visibleTabs || visibleTabs.length < 2) {
++      return;
++    }
++    this._visible = true;
++    this._updateNumbers();
++    tabsEl.setAttribute("tb-show-tab-numbers", "true");
++  },
++
++  _hide() {
++    this._activeModifier = null;
++    if (this._timer) {
++      window.clearTimeout(this._timer);
++      this._timer = null;
++    }
++    if (!this._visible) {
++      return;
++    }
++    this._visible = false;
++    const tabsEl = gBrowser?.tabContainer;
++    if (tabsEl) {
++      tabsEl.removeAttribute("tb-show-tab-numbers");
++      for (const tab of gBrowser.tabs) {
++        tab.removeAttribute("data-tb-tab-number");
++      }
++    }
++  },
++
++  _updateNumbers() {
++    if (!gBrowser) {
++      return;
++    }
++    for (const tab of gBrowser.tabs) {
++      tab.removeAttribute("data-tb-tab-number");
++    }
++    const visibleTabs = gBrowser.visibleTabs;
++    if (!visibleTabs || !visibleTabs.length) {
++      return;
++    }
++
++    const assign = (tab, num) => {
++      if (!tab) {
++        return;
++      }
++      tab.setAttribute("data-tb-tab-number", String(num));
++      const badge = tab.querySelector(".tab-number-badge");
++      if (badge) {
++        badge.textContent = String(num);
++      }
++    };
++
++    const limit = Math.min(8, visibleTabs.length);
++    for (let i = 0; i < limit; i++) {
++      assign(visibleTabs[i], i + 1);
++    }
++    if (visibleTabs.length >= 9) {
++      assign(visibleTabs[visibleTabs.length - 1], 9);
++    }
++  },
++};
+--- a/browser/base/jar.mn
++++ b/browser/base/jar.mn
+@@ -105,6 +105,8 @@
+         content/browser/tasteful-glance.mjs           (content/tasteful-glance.mjs)
+         content/browser/tasteful-glance-child.sys.mjs (content/tasteful-glance-child.sys.mjs)
+         content/browser/tasteful-glance-parent.sys.mjs (content/tasteful-glance-parent.sys.mjs)
++        content/browser/tasteful-extension-drag.mjs   (content/tasteful-extension-drag.mjs)
++        content/browser/tasteful-tab-badges.mjs       (content/tasteful-tab-badges.mjs)
+ 
+ # L10n resources and overrides.
+ % override chrome://global/locale/appstrings.properties chrome://browser/locale/appstrings.properties
+--- a/browser/base/content/browser-init.js
++++ b/browser/base/content/browser-init.js
+@@ -783,6 +783,20 @@
+       { global: "current" }
+     ).TastefulGlance.init();
+ 
++    ChromeUtils.importESModule(
++      "resource:///modules/PageTitleGlyphsService.sys.mjs"
++    ).PageTitleGlyphsService.registerWindow(window);
++
++    ChromeUtils.importESModule(
++      "chrome://browser/content/tasteful-extension-drag.mjs",
++      { global: "current" }
++    ).TastefulExtensionDrag.init();
++
++    ChromeUtils.importESModule(
++      "chrome://browser/content/tasteful-tab-badges.mjs",
++      { global: "current" }
++    ).TastefulTabBadges.init();
++
+     this.delayedStartupFinished = true;
+     _resolveDelayedStartup();
+     Services.obs.notifyObservers(window, "browser-delayed-startup-finished");
+@@ -1031,6 +1045,47 @@
+       if (window.closed) {
+         return;
+       }
++      // Pre-warm core UI & about:preferences SVG icons once per process into
++      // the shared parent-process imgLoader cache so opening Settings/menus
++      // renders icons instantaneously on frame 1.
++      if (!Services._tbIconsPrewarmed) {
++        Services._tbIconsPrewarmed = [];
++        const urls = [
++          "chrome://browser/skin/preferences/category-general.svg",
++          "chrome://browser/skin/fxa/avatar-empty.svg",
++          "chrome://browser/skin/home.svg",
++          "chrome://browser/skin/preferences/category-search.svg",
++          "chrome://browser/skin/preferences/category-privacy-security.svg",
++          "chrome://browser/skin/login.svg",
++          "chrome://global/skin/icons/eye.svg",
++          "chrome://browser/skin/downloads/downloads.svg",
++          "chrome://global/skin/icons/cursor-arrow.svg",
++          "chrome://browser/skin/preferences/category-accessibility.svg",
++          "chrome://browser/skin/translations.svg",
++          "chrome://browser/skin/remote-control.svg",
++          "chrome://global/skin/icons/highlights.svg",
++          "chrome://browser/skin/permissions.svg",
++          "chrome://browser/skin/labs-16.svg",
++          "chrome://browser/skin/sidebar/firefox.svg",
++          "chrome://browser/skin/history.svg",
++          "chrome://browser/skin/bookmark.svg",
++          "chrome://browser/skin/controlcenter/tracking-protection.svg",
++          "chrome://mozapps/skin/extensions/extension.svg",
++          "chrome://global/skin/icons/settings.svg",
++          "chrome://global/skin/icons/arrow-right.svg",
++          "chrome://global/skin/icons/arrow-down.svg",
++          "chrome://global/skin/icons/open-in-new.svg",
++          "chrome://global/skin/icons/info.svg",
++          "chrome://global/skin/icons/search-glass.svg",
++        ];
++        for (const url of urls) {
++          const img = new window.Image();
++          img.decoding = "sync";
++          img.src = url;
++          img.decode?.().catch(() => {});
++          Services._tbIconsPrewarmed.push(img);
++        }
++      }
+       this.idleTasksFinished.resolve();
+       Services.obs.notifyObservers(
+         window,
+--- a/browser/base/content/browser-sets.inc.xhtml
++++ b/browser/base/content/browser-sets.inc.xhtml
+@@ -400,6 +400,17 @@
+ #expand    <key id="key_selectTab7" key="7" modifiers="__NUM_SELECT_TAB_MODIFIER__"/>
+ #expand    <key id="key_selectTab8" key="8" modifiers="__NUM_SELECT_TAB_MODIFIER__"/>
+ #expand    <key id="key_selectLastTab" key="9" modifiers="__NUM_SELECT_TAB_MODIFIER__"/>
++#ifdef XP_GNOME
++    <key id="key_selectTabCtrl1" key="1" modifiers="accel"/>
++    <key id="key_selectTabCtrl2" key="2" modifiers="accel"/>
++    <key id="key_selectTabCtrl3" key="3" modifiers="accel"/>
++    <key id="key_selectTabCtrl4" key="4" modifiers="accel"/>
++    <key id="key_selectTabCtrl5" key="5" modifiers="accel"/>
++    <key id="key_selectTabCtrl6" key="6" modifiers="accel"/>
++    <key id="key_selectTabCtrl7" key="7" modifiers="accel"/>
++    <key id="key_selectTabCtrl8" key="8" modifiers="accel"/>
++    <key id="key_selectLastTabCtrl" key="9" modifiers="accel"/>
++#endif
+ 
+ #ifdef NIGHTLY_BUILD
+     <key id="key_windowRecordingCmd"
+--- a/browser/base/content/browser-sets.js
++++ b/browser/base/content/browser-sets.js
+@@ -433,7 +433,15 @@
+         case "key_selectTab5":
+         case "key_selectTab6":
+         case "key_selectTab7":
+-        case "key_selectTab8": {
++        case "key_selectTab8":
++        case "key_selectTabCtrl1":
++        case "key_selectTabCtrl2":
++        case "key_selectTabCtrl3":
++        case "key_selectTabCtrl4":
++        case "key_selectTabCtrl5":
++        case "key_selectTabCtrl6":
++        case "key_selectTabCtrl7":
++        case "key_selectTabCtrl8": {
+           let index = event.target.id.at(-1) - 1;
+           gBrowser.selectTabAtIndex(index, {
+             event,
+@@ -443,7 +451,8 @@
+           });
+           break;
+         }
+-        case "key_selectLastTab": {
++        case "key_selectLastTab":
++        case "key_selectLastTabCtrl": {
+           gBrowser.selectTabAtIndex(-1, {
+             event,
+             metricsContext: gBrowser.TabMetrics.userTriggeredContext(
+--- a/browser/components/tabbrowser/content/tab.mjs
++++ b/browser/components/tabbrowser/content/tab.mjs
+@@ -38,6 +38,7 @@
+           <image class="tab-sharing-icon-overlay" role="presentation"/>
+           <image class="tab-icon-overlay" role="presentation"/>
+           <image class="tab-note-icon-overlay" role="presentation"/>
++          <html:span class="tab-number-badge" role="presentation"/>
+         </stack>
+         <html:moz-button type="icon ghost" size="small" class="tab-audio-button" tabindex="-1"></html:moz-button>
+         <vbox class="tab-label-container"
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -2545,3 +2545,86 @@
+     pointer-events: auto !important;
+   }
+ }
++
++/* --- Direct top-bar extension icon drag-and-drop reordering --- */
++#nav-bar-customization-target[tb-dragging-extension="true"],
++#TabsToolbar-customization-target[tb-dragging-extension="true"] {
++  cursor: grabbing !important;
++}
++
++toolbaritem.unified-extensions-item[tb-extension-dragging="true"] {
++  position: relative;
++  z-index: 100;
++  cursor: grabbing !important;
++  transition: none !important;
++  filter: drop-shadow(0 3px 8px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6)));
++}
++
++[tb-extension-sibling="true"] {
++  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1) !important;
++}
++
++/* --- Modifier-hold (Ctrl / Alt) tab number badges --- */
++.tab-number-badge {
++  display: none;
++  align-items: center;
++  justify-content: center;
++  width: 17px;
++  height: 17px;
++  min-width: 17px;
++  border-radius: 5px;
++  corner-shape: squircle;
++  font-size: 10.5px;
++  font-weight: 650;
++  font-variant-numeric: tabular-nums;
++  line-height: 1;
++  letter-spacing: -0.02em;
++  background-color: light-dark(#1a1a1a, #f0f0f0);
++  color: light-dark(#ffffff, #0a0a0a);
++  box-shadow: 0 1px 3px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.55));
++  pointer-events: none;
++  user-select: none;
++  z-index: 3;
++  place-self: center;
++}
++
++#tabbrowser-tabs[tb-show-tab-numbers="true"] .tabbrowser-tab[data-tb-tab-number] {
++  .tab-icon-stack {
++    display: grid !important;
++    align-items: center;
++    justify-items: center;
++    min-width: 17px;
++    min-height: 17px;
++  }
++
++  .tab-icon-image,
++  .tab-throbber,
++  .tab-icon-pending {
++    opacity: 0.14 !important;
++    transform: scale(0.76);
++    transition: opacity 90ms ease, transform 90ms ease;
++  }
++
++  .tab-number-badge {
++    display: inline-flex;
++    animation: tb-tab-badge-in 100ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
++  }
++}
++
++#tabbrowser-tabs[tb-show-tab-numbers="true"]
++  .tabbrowser-tab[selected][data-tb-tab-number]
++  .tab-number-badge {
++  background-color: light-dark(#000000, #ffffff);
++  color: light-dark(#ffffff, #000000);
++}
++
++@keyframes tb-tab-badge-in {
++  from {
++    opacity: 0;
++    transform: scale(0.72);
++  }
++  to {
++    opacity: 1;
++    transform: scale(1);
++  }
++}
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -252,11 +252,7 @@
+ // How long to show a Hearbeat survey (two hours, in seconds)
+ pref("browser.uitour.surveyDuration", 7200);
+ 
+-#ifdef UNIX_BUT_NOT_MAC
+-  pref("general.autoScroll", false);
+-#else
+-  pref("general.autoScroll", true);
+-#endif
++pref("general.autoScroll", true);
+ 
+ // UI density of the browser chrome. This mostly affects toolbarbutton
+ // and urlbar spacing. The possible values are 0=normal, 1=compact, 2=touch.

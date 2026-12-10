@@ -1,0 +1,233 @@
+--- a/browser/actors/AboutNewTabParent.sys.mjs
++++ b/browser/actors/AboutNewTabParent.sys.mjs
+@@ -7,7 +7,9 @@
+ ChromeUtils.defineESModuleGetters(lazy, {
+   AboutNewTab: "resource:///modules/AboutNewTab.sys.mjs",
+   ASRouter: "resource:///modules/asrouter/ASRouter.sys.mjs",
++  ExtensionStorage: "resource://gre/modules/ExtensionStorage.sys.mjs",
+   ExtensionStorageIDB: "resource://gre/modules/ExtensionStorageIDB.sys.mjs",
++  extensionStorageSync: "resource://gre/modules/ExtensionStorageSync.sys.mjs",
+   XPCOMUtils: "resource://gre/modules/XPCOMUtils.sys.mjs",
+ });
+ 
+@@ -68,10 +70,35 @@
+   } catch {}
+ }
+ 
++async function readExtensionLocalStorage(extension, keys) {
++  let idbConn = null;
++  try {
++    const principal = lazy.ExtensionStorageIDB.getStoragePrincipal(extension);
++    idbConn = await lazy.ExtensionStorageIDB.open(principal);
++    const result = await idbConn.get(keys);
++    if (result && Object.keys(result).length) {
++      return result;
++    }
++  } catch {} finally {
++    try {
++      idbConn?.close();
++    } catch {}
++  }
++  try {
++    return (await lazy.ExtensionStorage.get(extension.id, keys)) || {};
++  } catch {
++    return {};
++  }
++}
++
+ async function getTastefulBlockerStats() {
+   ensureTastefulStatsObserver();
+   let etpBlocked = 0;
+   let uboBlocked = 0;
++  let uboEnabled = false;
++  let sponsorBlockEnabled = false;
++  let sponsorBlockMinutesSaved = 0;
++  let sponsorBlockSkipCount = 0;
+ 
+   try {
+     const trackingDB = Cc[
+@@ -85,12 +112,11 @@
+ 
+   try {
+     const policy = WebExtensionPolicy.getByID("uBlock0@raymondhill.net");
+-    if (policy?.extension) {
+-      const principal = lazy.ExtensionStorageIDB.getStoragePrincipal(
+-        policy.extension
+-      );
+-      const idbConn = await lazy.ExtensionStorageIDB.open(principal);
+-      const result = await idbConn.get(["blockedRequestCount"]);
++    if (policy?.active && policy.extension) {
++      uboEnabled = true;
++      const result = await readExtensionLocalStorage(policy.extension, [
++        "blockedRequestCount",
++      ]);
+       if (
+         typeof result?.blockedRequestCount === "number" &&
+         Number.isFinite(result.blockedRequestCount)
+@@ -100,6 +126,64 @@
+     }
+   } catch {}
+ 
++  try {
++    const sbPolicy = WebExtensionPolicy.getByID("sponsorBlocker@ajay.app");
++    if (sbPolicy?.active && sbPolicy.extension) {
++      sponsorBlockEnabled = true;
++      // SponsorBlock stores minutesSaved & skipCount in storage.sync by default
++      // and may fall back to storage.local when sync is disabled.
++      try {
++        const syncRes = await lazy.extensionStorageSync.get(
++          sbPolicy.extension,
++          ["minutesSaved", "skipCount"]
++        );
++        if (
++          typeof syncRes?.minutesSaved === "number" &&
++          Number.isFinite(syncRes.minutesSaved)
++        ) {
++          sponsorBlockMinutesSaved = Math.max(
++            sponsorBlockMinutesSaved,
++            syncRes.minutesSaved
++          );
++        }
++        if (
++          typeof syncRes?.skipCount === "number" &&
++          Number.isFinite(syncRes.skipCount)
++        ) {
++          sponsorBlockSkipCount = Math.max(
++            sponsorBlockSkipCount,
++            syncRes.skipCount
++          );
++        }
++      } catch {}
++
++      try {
++        const localRes = await readExtensionLocalStorage(sbPolicy.extension, [
++          "minutesSaved",
++          "skipCount",
++        ]);
++        if (
++          typeof localRes?.minutesSaved === "number" &&
++          Number.isFinite(localRes.minutesSaved)
++        ) {
++          sponsorBlockMinutesSaved = Math.max(
++            sponsorBlockMinutesSaved,
++            localRes.minutesSaved
++          );
++        }
++        if (
++          typeof localRes?.skipCount === "number" &&
++          Number.isFinite(localRes.skipCount)
++        ) {
++          sponsorBlockSkipCount = Math.max(
++            sponsorBlockSkipCount,
++            localRes.skipCount
++          );
++        }
++      } catch {}
++    }
++  } catch {}
++
+   const netBlocked = Math.max(uboBlocked, gTastefulNetBlocked);
+   if (uboBlocked > gTastefulNetBlocked) {
+     gTastefulNetBlocked = uboBlocked;
+@@ -112,6 +196,10 @@
+   // Average ~14.2 KB payload & ~52 ms saved per blocked tracker/ad request
+   const bandwidthBytes = totalBlocked * 14540;
+   const timeSavedSeconds = Math.round(totalBlocked * 0.052);
++  const sponsorBlockTimeSavedSeconds = Math.max(
++    0,
++    Math.round(sponsorBlockMinutesSaved * 60)
++  );
+ 
+   const clock24h = Services.prefs.getBoolPref("tasteful.newtab.clock24h", false);
+ 
+@@ -119,8 +207,12 @@
+     totalBlocked,
+     etpBlocked,
+     uboBlocked: netBlocked,
++    uboEnabled,
+     bandwidthBytes,
+     timeSavedSeconds,
++    sponsorBlockEnabled,
++    sponsorBlockTimeSavedSeconds,
++    sponsorBlockSkipCount,
+     clock24h,
+   };
+ }
+--- a/browser/extensions/newtab/data/content/newtab-render.js
++++ b/browser/extensions/newtab/data/content/newtab-render.js
+@@ -126,6 +126,12 @@
+     #tb-newtab-stats .tb-stat-time .tb-stat-value {
+       color: light-dark(#141418, #ededed);
+     }
++    #tb-newtab-stats .tb-stat-sponsorblock .tb-stat-value {
++      color: light-dark(#15803d, #4ade80);
++    }
++    #tb-newtab-stats .tb-stat-item[hidden] {
++      display: none;
++    }
+ 
+     @media (max-width: 680px) {
+       #tb-newtab-clock {
+@@ -220,8 +226,18 @@
+   const blockedStat = makeStat("tb-stat-blocked", "Trackers & ads blocked");
+   const bwStat = makeStat("tb-stat-bandwidth", "Bandwidth saved");
+   const timeStat = makeStat("tb-stat-time", "Time saved");
+-
+-  row.append(blockedStat.item, bwStat.item, timeStat.item);
++  const sponsorBlockStat = makeStat(
++    "tb-stat-sponsorblock",
++    "SponsorBlock saved"
++  );
++  sponsorBlockStat.item.hidden = true;
++
++  row.append(
++    blockedStat.item,
++    bwStat.item,
++    timeStat.item,
++    sponsorBlockStat.item
++  );
+   statsEl.append(row);
+   document.body.appendChild(statsEl);
+ 
+@@ -236,6 +252,10 @@
+   }
+ 
+   function formatDuration(seconds) {
++    if (seconds >= 86400) {
++      const days = (seconds / 86400).toFixed(1);
++      return [days, days === "1.0" ? "Day" : "Days"];
++    }
+     if (seconds >= 3600) {
+       const hrs = (seconds / 3600).toFixed(1);
+       return [hrs, hrs === "1.0" ? "Hour" : "Hours"];
+@@ -263,6 +283,17 @@
+     timeStat.num.textContent = tNum;
+     timeStat.unit.textContent = tUnit;
+ 
++    if (stats.sponsorBlockEnabled) {
++      const [sbNum, sbUnit] = formatDuration(
++        Number(stats.sponsorBlockTimeSavedSeconds) || 0
++      );
++      sponsorBlockStat.num.textContent = sbNum;
++      sponsorBlockStat.unit.textContent = sbUnit;
++      sponsorBlockStat.item.hidden = false;
++    } else {
++      sponsorBlockStat.item.hidden = true;
++    }
++
+     if (typeof stats.clock24h === "boolean" && stats.clock24h !== use24h) {
+       use24h = stats.clock24h;
+       try {
+@@ -271,7 +302,11 @@
+       renderClock();
+     }
+ 
+-    statsEl.title = `uBlock Origin & network blocks: ${(stats.uboBlocked || 0).toLocaleString()} · Enhanced Tracking Protection: ${(stats.etpBlocked || 0).toLocaleString()}`;
++    let tip = `uBlock Origin & network blocks: ${(stats.uboBlocked || 0).toLocaleString()} · Enhanced Tracking Protection: ${(stats.etpBlocked || 0).toLocaleString()}`;
++    if (stats.sponsorBlockEnabled) {
++      tip += ` · SponsorBlock: ${(stats.sponsorBlockSkipCount || 0).toLocaleString()} segments skipped`;
++    }
++    statsEl.title = tip;
+   }
+ 
+   window.addEventListener("TastefulNewTab:Stats", ev => {
