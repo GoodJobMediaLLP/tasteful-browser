@@ -1,0 +1,50 @@
+Reset microtask level across nsSyncStreamListener::WaitForData nested event loops
+
+When synchronous channel opens (such as mozJSSubScriptLoader loading unpacked
+moz-extension:// experiment API scripts via SimpleChannel) fall back to
+NS_ImplementChannelOpen -> nsSyncStreamListener::WaitForData ->
+SpinEventLoopUntil while JS is on the stack (mMicroTaskLevel > 0), tasks
+dispatched inside the nested event loop (e.g. IndexedDB request callbacks in
+the WebExtensions child process) fail to run their microtask checkpoints in
+~nsAutoMicroTask because mMicroTaskLevel never reaches 0. This causes
+IDBTransaction::OnRequestFinished to auto-commit transactions before awaited
+Promise continuations (such as ExtensionStorageIDB.set / .get) can issue their
+next request, throwing TransactionInactiveError / InvalidStateError and breaking
+extensions like KeePassXC-Browser on startup.
+---
+diff --git a/netwerk/base/nsSyncStreamListener.cpp b/netwerk/base/nsSyncStreamListener.cpp
+--- a/netwerk/base/nsSyncStreamListener.cpp
++++ b/netwerk/base/nsSyncStreamListener.cpp
+@@ -6,6 +6,8 @@
+ 
+ #include <algorithm>
+ 
++#include "mozilla/CycleCollectedJSContext.h"
++#include "mozilla/ScopeExit.h"
+ #include "mozilla/SpinEventLoopUntil.h"
+ #include "nsIOService.h"
+ #include "nsIPipe.h"
+@@ -24,6 +26,23 @@
+ nsresult nsSyncStreamListener::WaitForData() {
+   mKeepWaiting = true;
+ 
++  // Reset the microtask level while spinning a nested event loop so that tasks
++  // dispatched during the nested loop (such as IndexedDB request callbacks in
++  // WebExtensions) still execute their microtask checkpoints before
++  // transactions auto-commit.
++  mozilla::CycleCollectedJSContext* ccjs =
++      mozilla::CycleCollectedJSContext::Get();
++  uint32_t savedMicroTaskLevel = 0;
++  if (ccjs) {
++    savedMicroTaskLevel = ccjs->MicroTaskLevel();
++    ccjs->SetMicroTaskLevel(0);
++  }
++  auto restoreMicroTaskLevel = mozilla::MakeScopeExit([&]() {
++    if (ccjs) {
++      ccjs->SetMicroTaskLevel(savedMicroTaskLevel);
++    }
++  });
++
+   if (!mozilla::SpinEventLoopUntil("nsSyncStreamListener::Create"_ns,
+                                    [&]() { return !mKeepWaiting; })) {
+     return NS_ERROR_FAILURE;

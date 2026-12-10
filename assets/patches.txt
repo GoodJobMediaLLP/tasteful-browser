@@ -117,3 +117,4 @@ patches/ui-patches/smooth-unclipped-popup-shadows.patch
 patches/ui-patches/tasteful-extension-drag-and-tab-badges.patch
 patches/tasteful-instant-icon-loading.patch
 patches/ui-patches/newtab-sponsorblock-stats.patch
+patches/tasteful-sync-stream-microtask-level.patch
