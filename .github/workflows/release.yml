@@ -193,7 +193,7 @@ jobs:
           - arch: aarch64
             rust_target: aarch64-pc-windows-msvc
             moz_target: aarch64-pc-windows-msvc
-            vs_yaml: build/vs/vs2026-aarch64.yaml
+            vs_yaml: build/vs/vs2026.yaml
     steps:
       - uses: actions/checkout@v4
 
