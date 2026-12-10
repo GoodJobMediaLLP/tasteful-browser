@@ -259,14 +259,14 @@ jobs:
           ./mach build
           ./mach package
           mkdir -p ../release-artifacts
-          INSTALLER="$(find obj-* -maxdepth 4 -path '*/dist/install/sea/*.exe' | head -n 1)"
-          PORTABLE="$(find obj-* -maxdepth 3 -path '*/dist/tasteful-browser-*.zip' | head -n 1)"
-          if [ -n "$INSTALLER" ]; then
-            cp -f "$INSTALLER" "../release-artifacts/tasteful-browser-windows-${{ matrix.arch }}-setup.exe"
-          fi
-          if [ -n "$PORTABLE" ]; then
-            cp -f "$PORTABLE" "../release-artifacts/tasteful-browser-windows-${{ matrix.arch }}-portable.zip"
-          fi
+          INSTALLER="$(find obj-* -maxdepth 4 \( -path '*/dist/*.installer.exe' -o -path '*/dist/install/sea/*.exe' \) | head -n 1)"
+          PORTABLE="$(find obj-* -maxdepth 3 -path '*/dist/tasteful-browser-*.zip' ! -name '*xpt_artifacts*' ! -name '*crashreporter*' ! -name '*symbols*' | head -n 1)"
+          echo "Matched Windows artifacts: INSTALLER=${INSTALLER} PORTABLE=${PORTABLE}"
+          test -s "$INSTALLER"
+          test -s "$PORTABLE"
+          cp -f "$INSTALLER" "../release-artifacts/tasteful-browser-windows-${{ matrix.arch }}-setup.exe"
+          cp -f "$PORTABLE" "../release-artifacts/tasteful-browser-windows-${{ matrix.arch }}-portable.zip"
+          ls -lh ../release-artifacts/
 
       - name: Upload Windows (${{ matrix.arch }}) packages
         uses: actions/upload-artifact@v4
