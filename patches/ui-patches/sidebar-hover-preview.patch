@@ -1,13 +1,13 @@
-Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefox View, and about: pages
+Tasteful Browser: Instant zero-lag sidebar hover preview with pane pre-warming and content-visibility frame caching
 ---
 --- a/toolkit/content/widgets/moz-page-nav/moz-page-nav.mjs
 +++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav.mjs
-@@ -67,6 +67,65 @@
+@@ -67,6 +67,73 @@
      this.pageNavButtons = [];
      /** @type {MozPageNavButton[]} */
      this.secondaryNavButtons = [];
-+    this._hoverPreviewTimer = null;
-+    this._hoverPreviewButton = null;
++    this._hoverRafId = null;
++    this._pendingHoverButton = null;
 +  }
 +
 +  disconnectedCallback() {
@@ -16,11 +16,24 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
 +  }
 +
 +  _clearHoverPreview() {
-+    if (this._hoverPreviewTimer) {
-+      clearTimeout(this._hoverPreviewTimer);
-+      this._hoverPreviewTimer = null;
++    if (this._hoverRafId !== null) {
++      cancelAnimationFrame(this._hoverRafId);
++      this._hoverRafId = null;
 +    }
-+    this._hoverPreviewButton = null;
++    this._pendingHoverButton = null;
++  }
++
++  _applyHoverPreview(button) {
++    if (
++      !button ||
++      !button.isConnected ||
++      button.hidden ||
++      button.selected ||
++      button.view === this.currentView
++    ) {
++      return;
++    }
++    button.activate({ focus: false, preview: true });
 +  }
 +
 +  onPointerOver(e) {
@@ -30,53 +43,59 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
 +    let button = e.target?.closest?.("moz-page-nav-button");
 +    if (
 +      !button ||
++      button.hidden ||
 +      button.href ||
 +      button.supportPage ||
 +      !button.view ||
-+      !this.pageNavButtons.includes(button) ||
-+      !this.checkElementVisibility(button)
++      !this.pageNavButtons.includes(button)
 +    ) {
-+      this._clearHoverPreview();
++      this._pendingHoverButton = null;
 +      return;
 +    }
 +    if (button.selected || button.view === this.currentView) {
-+      this._clearHoverPreview();
++      this._pendingHoverButton = null;
 +      return;
 +    }
-+    if (this._hoverPreviewButton === button) {
-+      return;
++    if (this._hoverRafId === null) {
++      this._applyHoverPreview(button);
++      this._hoverRafId = requestAnimationFrame(() => {
++        this._hoverRafId = null;
++        let next = this._pendingHoverButton;
++        this._pendingHoverButton = null;
++        if (next) {
++          this._applyHoverPreview(next);
++        }
++      });
++    } else {
++      this._pendingHoverButton = button;
 +    }
-+    this._clearHoverPreview();
-+    this._hoverPreviewButton = button;
-+    this._hoverPreviewTimer = setTimeout(() => {
-+      this._hoverPreviewTimer = null;
-+      if (
-+        this._hoverPreviewButton === button &&
-+        button.isConnected &&
-+        !button.selected &&
-+        button.view !== this.currentView &&
-+        this.checkElementVisibility(button)
-+      ) {
-+        this._hoverPreviewButton = null;
-+        button.activate({ focus: false, preview: true });
-+      }
-+    }, 60);
 +  }
 +
 +  onPointerLeave() {
-+    this._clearHoverPreview();
++    this._pendingHoverButton = null;
    }
  
    get visiblePageNavButtons() {
-@@ -97,6 +156,7 @@
+@@ -97,7 +164,18 @@
    }
  
    onChangeView(e) {
-+    this._clearHoverPreview();
++    if (!e.detail?.preview) {
++      this._clearHoverPreview();
++    }
      this.currentView = e.target.view;
++    // Update button selection synchronously so the highlight tracks the cursor
++    // in the same frame without waiting for an extra Lit microtask.
++    for (let button of this.pageNavButtons) {
++      let shouldSelect = button.view == this.currentView;
++      if (button.selected !== shouldSelect) {
++        button.selected = shouldSelect;
++      }
++    }
    }
  
-@@ -109,9 +169,11 @@
+   handleFocus(e) {
+@@ -109,9 +187,11 @@
      let previousKey = isRTL ? "ArrowRight" : "ArrowLeft";
      if (e.key == "ArrowDown" || e.key == nextKey) {
        e.preventDefault();
@@ -88,7 +107,38 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
        this.focusPreviousView();
      }
    }
-@@ -199,6 +261,8 @@
+@@ -158,18 +238,19 @@
+   updateNavButtonsState() {
+     let isViewSelected = false;
+     for (let button of this.pageNavButtons) {
+-      button.selected = button.view == this.currentView;
++      let shouldSelect = button.view == this.currentView;
++      if (button.selected !== shouldSelect) {
++        button.selected = shouldSelect;
++      }
++      if (shouldSelect && !button.hidden) {
++        isViewSelected = true;
++      }
+     }
+-    let visibleButtons = this.visiblePageNavButtons;
+-    for (let button of visibleButtons) {
+-      isViewSelected = isViewSelected || button.selected;
+-    }
+-    if (
+-      !isViewSelected &&
+-      visibleButtons.length &&
+-      (!this.currentView || !this.allowNoSelection)
+-    ) {
+-      visibleButtons[0].activate();
++    if (!isViewSelected && (!this.currentView || !this.allowNoSelection)) {
++      let visibleButtons = this.visiblePageNavButtons;
++      if (visibleButtons.length) {
++        visibleButtons[0].activate();
++      }
+     }
+   }
+ 
+@@ -199,6 +280,8 @@
            role="tablist"
            aria-orientation="vertical"
            aria-labelledby="page-nav-heading"
@@ -97,7 +147,7 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
          >
            <slot
              @change-view=${this.onChangeView}
-@@ -262,14 +326,19 @@
+@@ -262,14 +345,19 @@
  
    activate(options = {}) {
      let focusVisible = options.focusVisible ?? false;
@@ -118,9 +168,44 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
    }
  
    itemTemplate() {
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav-button.css
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav-button.css
+@@ -23,9 +23,9 @@
+ button {
+   background-color: var(--page-nav-button-background-color);
+   transition:
+-    background-color 160ms cubic-bezier(0.2, 0, 0, 1),
+-    color 160ms cubic-bezier(0.2, 0, 0, 1),
+-    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
++    background-color 75ms cubic-bezier(0.2, 0, 0, 1),
++    color 75ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 75ms cubic-bezier(0.2, 0, 0, 1);
+   border: none;
+   -moz-context-properties: fill, fill-opacity;
+   fill: currentColor;
+@@ -114,8 +114,8 @@
+   fill: currentColor;
+   opacity: 0.72;
+   transition:
+-    opacity 160ms cubic-bezier(0.2, 0, 0, 1),
+-    color 160ms cubic-bezier(0.2, 0, 0, 1);
++    opacity 75ms cubic-bezier(0.2, 0, 0, 1),
++    color 75ms cubic-bezier(0.2, 0, 0, 1);
+ }
+ 
+ a[href]:hover > .page-nav-icon,
 --- a/browser/components/preferences/preferences.js
 +++ b/browser/components/preferences/preferences.js
-@@ -643,8 +643,24 @@
+@@ -539,6 +539,8 @@
+ });
+ 
+ var gLastCategory = { category: undefined, subcategory: undefined };
++var gNeedsSearchCleanup = false;
++var gHasSpotlight = false;
+ const gXULDOMParser = new DOMParser();
+ var gCategoryModules = new Map();
+ var gCategoryInits = new Map();
+@@ -643,8 +645,24 @@
    gSearchResultsPane.init();
  
    let categories = document.getElementById("categories");
@@ -146,7 +231,160 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
    });
  
    maybeDisplayTLSKeyLoggingNotice();
-@@ -954,7 +970,9 @@
+@@ -673,10 +691,69 @@
+         cancelable: true,
+       })
+     );
++
++    prewarmPreferencePanes();
+   });
+ }
+ 
+ /**
++ * Initialize inactive top-level sidebar panes one per idle slice after initial
++ * load so hovering any category switches instantly without lazy-init or Fluent
++ * localization stalls.
++ */
++function prewarmPreferencePanes() {
++  let categories = document.getElementById("categories");
++  let mainPrefPane = document.getElementById("mainPrefPane");
++  if (!categories || !mainPrefPane) {
++    return;
++  }
++  let queue = [];
++  for (let button of categories.querySelectorAll("moz-page-nav-button[view]")) {
++    let view = button.getAttribute("view");
++    if (!button.hidden && view && view !== gLastCategory.category) {
++      let info = gCategoryInits.get(view);
++      if (info && !info._initted) {
++        queue.push(view);
++      }
++    }
++  }
++  let step = () => {
++    while (queue.length) {
++      let view = queue.shift();
++      let info = gCategoryInits.get(view);
++      if (info && !info._initted) {
++        try {
++          info.init();
++          // Keep pre-warmed top-level setting-panes frame-warm and inert while hidden.
++          if (view !== gLastCategory.category) {
++            for (let el of mainPrefPane.children) {
++              if (
++                el.getAttribute("data-category") === view &&
++                el.getAttribute("data-hidden-from-search") !== "true" &&
++                el.getAttribute("data-subpanel") !== "true"
++              ) {
++                el.hidden = true;
++                el.dataset.tbWarm = "true";
++                el.inert = true;
++              }
++            }
++          }
++        } catch (ex) {
++          console.error(`Failed to prewarm preferences pane ${view}:`, ex);
++        }
++        break;
++      }
++    }
++    if (queue.length) {
++      window.requestIdleCallback(step, { timeout: 1500 });
++    }
++  };
++  if (queue.length) {
++    window.requestIdleCallback(step, { timeout: 1500 });
++  }
++}
++
++/**
+  * Fires when navigating back/forward from or to
+  * a hashed URL or if the hash is changed in the URL bar.
+  */
+@@ -763,15 +840,25 @@
+ 
+   category = friendlyPrefCategoryNameToInternalName(category);
+   if (category != "paneSearchResults") {
+-    gSearchResultsPane.query = null;
+-    gSearchResultsPane.searchInput.value = "";
+-    gSearchResultsPane.removeAllSearchIndicators(window, true);
++    if (
++      gNeedsSearchCleanup ||
++      gSearchResultsPane.query ||
++      gSearchResultsPane.searchInput.value ||
++      gSearchResultsPane.searchResultsHighlighted ||
++      gSearchResultsPane.subItems?.size
++    ) {
++      gSearchResultsPane.query = null;
++      gSearchResultsPane.searchInput.value = "";
++      gSearchResultsPane.removeAllSearchIndicators(window, true);
++    }
+   } else if (!gSearchResultsPane.searchInput.value) {
+     // Something tried to send us to the search results pane without
+     // a query string. Default to the General pane instead.
+     category = kDefaultCategoryInternalName;
+     document.location.hash = kDefaultCategory;
+     gSearchResultsPane.query = null;
++  } else {
++    gNeedsSearchCleanup = true;
+   }
+ 
+   // Updating the hash (below) or changing the selected category
+@@ -795,9 +882,11 @@
+   let item;
+   let unknownCategory = false;
+   if (category != "paneSearchResults") {
+-    // Hide second level headers in normal view
+-    for (let element of document.querySelectorAll(".search-header")) {
+-      element.hidden = true;
++    if (gNeedsSearchCleanup) {
++      // Hide second level headers in normal view
++      for (let element of document.querySelectorAll(".search-header")) {
++        element.hidden = true;
++      }
+     }
+ 
+     item = /** @type {HTMLElement} */ (
+@@ -871,10 +960,14 @@
+ 
+   // Save the previous entry's scroll offset and focused element before
+   // switching, so that returning to it later restores the user's place.
+-  scrollOffsets.save();
+-  scrollOffsets.setView(historyEntryId);
+-  if (gCurrentHistoryEntryId != null) {
+-    focusHistory.save(gCurrentHistoryEntryId);
++  if (aShowReason != "Preview") {
++    scrollOffsets.save();
++    scrollOffsets.setView(historyEntryId);
++    if (gCurrentHistoryEntryId != null) {
++      focusHistory.save(gCurrentHistoryEntryId);
++    }
++  } else {
++    scrollOffsets.setView(historyEntryId);
+   }
+   gCurrentHistoryEntryId = historyEntryId;
+ 
+@@ -934,9 +1027,18 @@
+     console.error(err);
+     throw err;
+   }
++  let wasInitted = categoryInfo._initted;
+   categoryInfo.init();
+ 
+-  if (document.hasPendingL10nMutations) {
++  if (
++    document.hasPendingL10nMutations &&
++    !(aShowReason == "Preview" && wasInitted)
++  ) {
++    if (aShowReason == "Preview") {
++      // Show the pane immediately on hover without waiting for an async l10n
++      // round-trip; Fluent will populate any remaining strings live.
++      search(category, "data-category");
++    }
+     await new Promise(r =>
+       document.addEventListener("L10nMutationsFinished", r, { once: true })
+     );
+@@ -954,7 +1056,9 @@
  
    if (aShowReason != "Initial") {
      scrollOffsets.restore();
@@ -157,7 +395,7 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
    }
  
    // Check to see if the category module wants to do any special
-@@ -970,7 +988,7 @@
+@@ -970,7 +1074,7 @@
    let gleanId = /** @type {"showClick" | "showHash" | "showInitial"} */ (
      "show" + aShowReason
    );
@@ -166,6 +404,143 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
      value: category,
      session: TAB_SESSION_ID,
    });
+@@ -995,51 +1099,69 @@
+  */
+ function search(aQuery, aAttribute) {
+   let mainPrefPane = document.getElementById("mainPrefPane");
+-  let elements = /** @type {HTMLElement[]} */ (
+-    Array.from(mainPrefPane.children)
+-  );
+-  for (let element of elements) {
++  let isSearchPane = aQuery === "paneSearchResults";
++  let cleanupSearch = gNeedsSearchCleanup && !isSearchPane;
++  for (let element = mainPrefPane.firstElementChild; element; element = element.nextElementSibling) {
++    let hiddenFromSearch =
++      element.getAttribute("data-hidden-from-search") == "true";
++    let isSubpanel = element.getAttribute("data-subpanel") == "true";
+     // If the "data-hidden-from-search" is "true", the
+     // element will not get considered during search.
+-    if (
+-      element.getAttribute("data-hidden-from-search") != "true" ||
+-      element.getAttribute("data-subpanel") == "true"
+-    ) {
++    if (!hiddenFromSearch || isSubpanel) {
+       let attributeValue = element.getAttribute(aAttribute);
+-      if (attributeValue == aQuery) {
+-        element.hidden = false;
+-      } else {
+-        element.hidden = true;
++      let shouldHide = attributeValue != aQuery;
++      if (!shouldHide && !isSearchPane && !hiddenFromSearch && !isSubpanel) {
++        if (!element.dataset.tbWarm) {
++          element.dataset.tbWarm = "true";
++        }
+       }
+-    } else if (
+-      element.getAttribute("data-hidden-from-search") == "true" &&
+-      !element.hidden
+-    ) {
++      if (element.hidden !== shouldHide) {
++        element.hidden = shouldHide;
++      }
++      let shouldBeInert =
++        shouldHide && !isSearchPane && element.dataset.tbWarm === "true";
++      if (element.inert !== shouldBeInert) {
++        element.inert = shouldBeInert;
++      }
++    } else if (hiddenFromSearch && !element.hidden) {
+       element.hidden = true;
+     }
+-    element.classList.remove("visually-hidden");
++    if (isSearchPane && element.inert) {
++      element.inert = false;
++    }
++    if (cleanupSearch) {
++      element.classList.remove("visually-hidden");
+ 
+-    // Also clean up visually-hidden from setting-group children inside
+-    // setting-panes, which may have been hidden individually during search,
+-    // and reset onSearchPane on the pane so its heading goes back to <h2>
+-    // when we leave the search-results pane.
+-    if (element.localName === "setting-pane") {
+-      /** @type {SettingPane} */ (element).onSearchPane = false;
+-      for (let group of element.querySelectorAll("setting-group")) {
+-        group.classList.remove("visually-hidden");
++      // Also clean up visually-hidden from setting-group children inside
++      // setting-panes, which may have been hidden individually during search,
++      // and reset onSearchPane on the pane so its heading goes back to <h2>
++      // when we leave the search-results pane.
++      if (element.localName === "setting-pane") {
++        /** @type {SettingPane} */ (element).onSearchPane = false;
++        for (let group of element.querySelectorAll("setting-group")) {
++          group.classList.remove("visually-hidden");
++        }
+       }
+     }
+   }
++  if (cleanupSearch) {
++    gNeedsSearchCleanup = false;
++  }
+ }
+ 
+ function spotlight(subcategory, category) {
++  if (!subcategory && !gHasSpotlight) {
++    return;
++  }
+   let highlightedElements = document.querySelectorAll(".spotlight");
+   if (highlightedElements.length) {
+     for (let element of highlightedElements) {
+       element.classList.remove("spotlight");
+     }
+   }
++  gHasSpotlight = false;
+   if (subcategory) {
++    gHasSpotlight = true;
+     scrollAndHighlight(subcategory, category);
+   }
+ }
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -124,6 +124,39 @@
+   width: 100%;
+ }
+ 
++/* Keep initialized preference panes frame-warm via content-visibility: hidden
++ * instead of display: none, eliminating full Shadow DOM frame-tree teardown
++ * and reconstruction on rapid sidebar hover previews. */
++#mainPrefPane > :is(setting-pane, setting-group, html|div)[data-category][data-tb-warm][hidden] {
++  display: block !important;
++  content-visibility: hidden !important;
++  contain-intrinsic-size: 0 0 !important;
++  height: 0 !important;
++  min-height: 0 !important;
++  max-height: 0 !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  border: 0 !important;
++  overflow: hidden !important;
++  visibility: hidden !important;
++  pointer-events: none !important;
++}
++
++#mainPrefPane > :is(groupbox, vbox, hbox)[data-category][data-tb-warm][hidden] {
++  display: flex !important;
++  content-visibility: hidden !important;
++  contain-intrinsic-size: 0 0 !important;
++  height: 0 !important;
++  min-height: 0 !important;
++  max-height: 0 !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  border: 0 !important;
++  overflow: hidden !important;
++  visibility: hidden !important;
++  pointer-events: none !important;
++}
++
+ html|div[data-category],
+ groupbox[data-category],
+ setting-group[data-category] {
 --- a/toolkit/mozapps/extensions/content/components/categories-box.mjs
 +++ b/toolkit/mozapps/extensions/content/components/categories-box.mjs
 @@ -372,7 +372,7 @@
@@ -177,6 +552,142 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
      }
    }
  
+--- a/toolkit/mozapps/extensions/content/view-controller.mjs
++++ b/toolkit/mozapps/extensions/content/view-controller.mjs
+@@ -25,6 +25,32 @@
+   isLoading: true,
+   views: {},
+   scrollOffsets: new ScrollOffsets(),
++  _renderGen: 0,
++  _cachedListViews: new Map(),
++
++  _hideCachedViews(exceptViewId = null) {
++    for (let [viewId, nodes] of this._cachedListViews) {
++      if (viewId === exceptViewId) {
++        continue;
++      }
++      for (let node of nodes) {
++        if (node.dataset.tbViewHidden !== "true") {
++          node.dataset.tbViewHidden = "true";
++          node.inert = true;
++        }
++      }
++    }
++  },
++
++  _removeTransientNodes() {
++    for (let child = this.container.firstElementChild; child; ) {
++      let next = child.nextElementSibling;
++      if (!child.dataset.tbCachedView) {
++        child.remove();
++      }
++      child = next;
++    }
++  },
+ 
+   initialize(container) {
+     this.container = container;
+@@ -110,6 +136,8 @@
+       return;
+     }
+ 
++    const gen = ++this._renderGen;
++
+     this.scrollOffsets.save();
+     this.scrollOffsets.setView(state.historyEntryId);
+ 
+@@ -125,11 +153,44 @@
+ 
+     // Render the fragment
+     this.container.setAttribute("current-view", type);
++
++    // Fast path: reuse an already-connected list view kept frame-warm via
++    // content-visibility: hidden so hover previews switch synchronously.
++    if (type === "list" && this._cachedListViews.has(state.view)) {
++      let cachedNodes = this._cachedListViews.get(state.view);
++      if (cachedNodes.every(n => n.isConnected)) {
++        this._removeTransientNodes();
++        this._hideCachedViews(state.view);
++        for (let node of cachedNodes) {
++          delete node.dataset.tbViewHidden;
++          node.inert = false;
++        }
++        this.scrollOffsets.restore();
++        this.isLoading = false;
++        document.dispatchEvent(new CustomEvent("view-loaded"));
++        return;
++      }
++      this._cachedListViews.delete(state.view);
++    }
++
+     let fragment = await this.views[type](param);
++    if (gen !== this._renderGen) {
++      return;
++    }
+ 
+-    // Clear and append the fragment
++    // Clear transient nodes and append the fragment
+     if (fragment) {
+-      this.container.textContent = "";
++      this._removeTransientNodes();
++      if (type === "list") {
++        let nodes = Array.from(fragment.children);
++        for (let node of nodes) {
++          node.dataset.tbCachedView = state.view;
++        }
++        this._cachedListViews.set(state.view, nodes);
++        this._hideCachedViews(state.view);
++      } else {
++        this._hideCachedViews(null);
++      }
+       this.container.append(fragment);
+ 
+       // Most content has been rendered at this point. The only exception are
+@@ -147,7 +208,9 @@
+                 });
+               });
+             }
+-            this.scrollOffsets.restore();
++            if (gen === this._renderGen) {
++              this.scrollOffsets.restore();
++            }
+             resolve();
+           });
+         });
+@@ -158,6 +221,10 @@
+       return;
+     }
+ 
++    if (gen !== this._renderGen) {
++      return;
++    }
++
+     this.isLoading = false;
+ 
+     document.dispatchEvent(new CustomEvent("view-loaded"));
+--- a/toolkit/mozapps/extensions/content/aboutaddons.css
++++ b/toolkit/mozapps/extensions/content/aboutaddons.css
+@@ -202,6 +202,20 @@
+   flex-direction: column;
+ }
+ 
++#main > [data-tb-view-hidden="true"] {
++  content-visibility: hidden !important;
++  contain-intrinsic-size: 0 0 !important;
++  height: 0 !important;
++  min-height: 0 !important;
++  max-height: 0 !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  border: 0 !important;
++  overflow: hidden !important;
++  visibility: hidden !important;
++  pointer-events: none !important;
++}
++
+ #main > addon-list > section,
+ #main > recommended-extensions-section {
+   display: flex;
 --- a/browser/components/firefoxview/firefoxview.mjs
 +++ b/browser/components/firefoxview/firefoxview.mjs
 @@ -121,7 +121,13 @@
@@ -196,16 +707,14 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
    });
 --- a/toolkit/content/aboutNetworking.js
 +++ b/toolkit/content/aboutNetworking.js
-@@ -884,11 +884,45 @@
+@@ -884,11 +884,40 @@
  
    // Event delegation on #categories element
    let menu = document.getElementById("categories");
-+  let hoverPreviewTimer = null;
-+  let hoverPreviewTarget = null;
++  let hoverRafId = null;
++  let pendingHoverTarget = null;
    menu.addEventListener("click", function click(e) {
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTimer = null;
-+    hoverPreviewTarget = null;
++    pendingHoverTarget = null;
      if (e.target && e.target.parentNode == menu) {
        show(e.target);
      }
@@ -216,44 +725,39 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
 +    }
 +    let item = e.target?.closest?.(".category");
 +    if (!item || item.parentNode !== menu || item.hasAttribute("selected")) {
-+      clearTimeout(hoverPreviewTimer);
-+      hoverPreviewTimer = null;
-+      hoverPreviewTarget = null;
++      pendingHoverTarget = null;
 +      return;
 +    }
-+    if (hoverPreviewTarget === item) {
-+      return;
++    if (hoverRafId === null) {
++      show(item);
++      hoverRafId = requestAnimationFrame(() => {
++        hoverRafId = null;
++        let next = pendingHoverTarget;
++        pendingHoverTarget = null;
++        if (next && !next.hasAttribute("selected")) {
++          show(next);
++        }
++      });
++    } else {
++      pendingHoverTarget = item;
 +    }
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTarget = item;
-+    hoverPreviewTimer = setTimeout(() => {
-+      hoverPreviewTimer = null;
-+      if (hoverPreviewTarget === item && !item.hasAttribute("selected")) {
-+        hoverPreviewTarget = null;
-+        show(item);
-+      }
-+    }, 60);
 +  });
 +  menu.addEventListener("pointerleave", function () {
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTimer = null;
-+    hoverPreviewTarget = null;
++    pendingHoverTarget = null;
 +  });
  
    let clearHTTPCache = document.getElementById("clearHTTPCache");
    clearHTTPCache.addEventListener("click", async function () {
 --- a/toolkit/content/aboutTelemetry.js
 +++ b/toolkit/content/aboutTelemetry.js
-@@ -1902,11 +1902,45 @@
+@@ -1902,11 +1902,40 @@
    RawPayloadData.attachObservers();
  
    let menu = document.getElementById("categories");
-+  let hoverPreviewTimer = null;
-+  let hoverPreviewTarget = null;
++  let hoverRafId = null;
++  let pendingHoverTarget = null;
    menu.addEventListener("click", e => {
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTimer = null;
-+    hoverPreviewTarget = null;
++    pendingHoverTarget = null;
      if (e.target && e.target.parentNode == menu) {
        show(e.target);
      }
@@ -264,48 +768,43 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
 +    }
 +    let item = e.target?.closest?.(".category");
 +    if (!item || item.parentNode !== menu || item.hasAttribute("selected")) {
-+      clearTimeout(hoverPreviewTimer);
-+      hoverPreviewTimer = null;
-+      hoverPreviewTarget = null;
++      pendingHoverTarget = null;
 +      return;
 +    }
-+    if (hoverPreviewTarget === item) {
-+      return;
++    if (hoverRafId === null) {
++      show(item);
++      hoverRafId = requestAnimationFrame(() => {
++        hoverRafId = null;
++        let next = pendingHoverTarget;
++        pendingHoverTarget = null;
++        if (next && !next.hasAttribute("selected")) {
++          show(next);
++        }
++      });
++    } else {
++      pendingHoverTarget = item;
 +    }
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTarget = item;
-+    hoverPreviewTimer = setTimeout(() => {
-+      hoverPreviewTimer = null;
-+      if (hoverPreviewTarget === item && !item.hasAttribute("selected")) {
-+        hoverPreviewTarget = null;
-+        show(item);
-+      }
-+    }, 60);
 +  });
 +  menu.addEventListener("pointerleave", () => {
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTimer = null;
-+    hoverPreviewTarget = null;
++    pendingHoverTarget = null;
 +  });
  
    let search = document.getElementById("search");
    search.addEventListener("input", Search.searchHandler);
 --- a/toolkit/components/aboutinference/content/aboutInference.js
 +++ b/toolkit/components/aboutinference/content/aboutInference.js
-@@ -1648,7 +1648,12 @@
+@@ -1648,7 +1648,10 @@
   */
  window.onload = async function () {
    let menu = document.getElementById("categories");
-+  let hoverPreviewTimer = null;
-+  let hoverPreviewTarget = null;
++  let hoverRafId = null;
++  let pendingHoverTarget = null;
    menu.addEventListener("click", function click(e) {
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTimer = null;
-+    hoverPreviewTarget = null;
++    pendingHoverTarget = null;
      if (
        e.target?.parentNode == menu &&
        e.target.classList.contains("category")
-@@ -1656,6 +1661,35 @@
+@@ -1656,6 +1659,32 @@
        showTab(e.target);
      }
    });
@@ -315,28 +814,25 @@ Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefo
 +    }
 +    let item = e.target?.closest?.(".category");
 +    if (!item || item.parentNode !== menu || item.hasAttribute("selected")) {
-+      clearTimeout(hoverPreviewTimer);
-+      hoverPreviewTimer = null;
-+      hoverPreviewTarget = null;
++      pendingHoverTarget = null;
 +      return;
 +    }
-+    if (hoverPreviewTarget === item) {
-+      return;
++    if (hoverRafId === null) {
++      showTab(item);
++      hoverRafId = requestAnimationFrame(() => {
++        hoverRafId = null;
++        let next = pendingHoverTarget;
++        pendingHoverTarget = null;
++        if (next && !next.hasAttribute("selected")) {
++          showTab(next);
++        }
++      });
++    } else {
++      pendingHoverTarget = item;
 +    }
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTarget = item;
-+    hoverPreviewTimer = setTimeout(() => {
-+      hoverPreviewTimer = null;
-+      if (hoverPreviewTarget === item && !item.hasAttribute("selected")) {
-+        hoverPreviewTarget = null;
-+        showTab(item);
-+      }
-+    }, 60);
 +  });
 +  menu.addEventListener("pointerleave", function () {
-+    clearTimeout(hoverPreviewTimer);
-+    hoverPreviewTimer = null;
-+    hoverPreviewTarget = null;
++    pendingHoverTarget = null;
 +  });
  
    showTab(document.getElementById("category-local-inference"));
