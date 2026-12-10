@@ -20,8 +20,8 @@ source=(
   "tasteful-browser.desktop::https://raw.githubusercontent.com/GoodJobMediaLLP/tasteful-browser/v162.0-1/assets/tasteful-browser.desktop"
   "tasteful-browser.svg::https://raw.githubusercontent.com/GoodJobMediaLLP/tasteful-browser/v162.0-1/assets/branding/app-icon.svg"
 )
-sha256sums_x86_64=('22e3b3e0e4ebdfdf6d162ca70b326347462170a834f96cd51367ca093a8c6a39')
-sha256sums_aarch64=('SKIP')
+sha256sums_x86_64=('37b9adb63ae440ea560f2e1463135edbc0a481c4c464bb8454540829484da0fe')
+sha256sums_aarch64=('98dc3cc63c2ac5f085d4a060354c0e2d590008429a54641afcc2027fa0b8d386')
 sha256sums=('SKIP' 'SKIP')
 
 package() {

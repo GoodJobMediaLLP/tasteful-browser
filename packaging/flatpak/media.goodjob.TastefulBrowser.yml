@@ -28,7 +28,7 @@ modules:
       - type: archive
         only-arches: [x86_64]
         url: https://github.com/GoodJobMediaLLP/tasteful-browser/releases/download/v162.0-1/tasteful-browser-linux-x86_64.tar.xz
-        sha256: 22e3b3e0e4ebdfdf6d162ca70b326347462170a834f96cd51367ca093a8c6a39
+        sha256: 37b9adb63ae440ea560f2e1463135edbc0a481c4c464bb8454540829484da0fe
       - type: file
         path: ../../assets/tasteful-browser.desktop
       - type: file

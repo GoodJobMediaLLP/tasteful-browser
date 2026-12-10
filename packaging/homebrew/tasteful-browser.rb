@@ -2,8 +2,8 @@ cask "tasteful-browser" do
   arch arm: "arm64", intel: "x86_64"
 
   version "162.0-1"
-  sha256 arm:   :no_check,
-         intel: :no_check
+  sha256 arm:   "a456b5bae786329dd23965aa4b234eee54d646a5f4f95919b9194de13876c1d3",
+         intel: "7a7a11e98b62d8016a610833646425e3fe43caa77c417f6c6a023341df24a384"
 
   url "https://github.com/GoodJobMediaLLP/tasteful-browser/releases/download/v162.0-1/tasteful-browser-macos-#{arch}.dmg"
   name "Tasteful Browser"
