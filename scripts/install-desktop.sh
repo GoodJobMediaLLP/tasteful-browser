@@ -27,7 +27,7 @@ done
 if [ -z "$EXEC_PATH" ]; then
     # Prefer local compiled build if present, otherwise fall back to PATH
     for candidate in \
-        "$REPO_ROOT"/librewolf-*/obj-*/dist/bin/tasteful-browser \
+        "$REPO_ROOT"/tasteful-browser-*/obj-*/dist/bin/tasteful-browser \
         "$(command -v tasteful-browser 2>/dev/null || true)"; do
         if [ -n "$candidate" ] && [ -x "$candidate" ]; then
             EXEC_PATH="$candidate"

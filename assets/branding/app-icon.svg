@@ -135,7 +135,7 @@
       <stop offset="100%" stop-color="#7eb8ff" stop-opacity="0.45"/>
     </linearGradient>
 
-    <!-- High-voltage Valorant Neon electric yellow fill for V3 emblem -->
+    <!-- High-voltage electric neon yellow fill for emblem -->
     <linearGradient id="logoYellowFill" x1="12%" y1="88%" x2="88%" y2="12%">
       <stop offset="0%" stop-color="#ffd200"/>
       <stop offset="28%" stop-color="#ffe50a"/>

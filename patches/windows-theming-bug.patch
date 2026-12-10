@@ -1,4 +1,4 @@
-If we use --with-app-name=librewolf, Firefox will think it is running on a super old windows version. This will cause it to make some changes which break the titlebar styling (and probably also some other things). See: https://codeberg.org/librewolf/issues/issues/908 https://bugzilla.mozilla.org/show_bug.cgi?id=1801640
+If we use --with-app-name=tasteful-browser, Windows needs a matching tasteful-browser.exe.manifest or Firefox will think it is running on an older Windows version and break titlebar styling. See: https://bugzilla.mozilla.org/show_bug.cgi?id=1801640
 ---
 diff --git a/browser/app/firefox.exe.manifest b/browser/app/firefox.exe.manifest
 deleted file mode 100644
@@ -53,11 +53,11 @@ index 995b2fc869..0000000000
 -    </application>
 -  </compatibility>
 -</assembly>
-diff --git a/browser/app/librewolf.exe.manifest b/browser/app/librewolf.exe.manifest
+diff --git a/browser/app/tasteful-browser.exe.manifest b/browser/app/tasteful-browser.exe.manifest
 new file mode 100644
 index 0000000000..cad0ac6b6a
 --- /dev/null
-+++ b/browser/app/librewolf.exe.manifest
++++ b/browser/app/tasteful-browser.exe.manifest
 @@ -0,0 +1,47 @@
 +<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 +<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">

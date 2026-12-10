@@ -14,11 +14,11 @@ FF_BETA_SUFFIX =
 ff_source_dir = firefox-$(VERSION)
 ff_source_tarball = firefox-$(VERSION)$(FF_BETA_SUFFIX).source.tar.xz
 
-lw_source_dir = librewolf-$(VERSION)-$(RELEASE)
-lw_source_tarball = librewolf-$(VERSION)-$(RELEASE).source.tar.gz
+tb_source_dir = tasteful-browser-$(VERSION)-$(RELEASE)
+tb_source_tarball = tasteful-browser-$(VERSION)-$(RELEASE).source.tar.gz
 
 help:
-	@echo "idk :)"
+	@echo "Targets: bootstrap, build, run, package, tarball, install-desktop, clean, version, release"
 
 version:
 	@printf '%s\n' '$(VERSION)'
@@ -42,39 +42,39 @@ $(ff_source_tarball):
 $(ff_source_dir): $(ff_source_tarball)
 	tar -xf $(ff_source_tarball)
 
-$(lw_source_dir): $(ff_source_dir) scripts/patch.sh
-	cp -R $(ff_source_dir) $(lw_source_dir)
-	(cd $(lw_source_dir) && ../scripts/patch.sh $(VERSION) $(RELEASE))
+$(tb_source_dir): $(ff_source_dir) scripts/patch.sh
+	cp -R $(ff_source_dir) $(tb_source_dir)
+	(cd $(tb_source_dir) && ../scripts/patch.sh $(VERSION) $(RELEASE))
 
-$(lw_source_tarball): $(lw_source_dir)
-	tar cf librewolf-$(VERSION)-$(RELEASE).source.tar $(lw_source_dir)
-	pigz -f -9 librewolf-$(VERSION)-$(RELEASE).source.tar
-	sha256sum $(lw_source_tarball) > $(lw_source_tarball).sha256sum
-	sha256sum -c $(lw_source_tarball).sha256sum
-	sha512sum $(lw_source_tarball) > $(lw_source_tarball).sha512sum
-	sha512sum -c $(lw_source_tarball).sha512sum
-	if [ -n "$${SIGNING_KEY}" ]; then printf '%s\n' "$${SIGNING_KEY}" | gpg --import && gpg --detach-sign $(lw_source_tarball); fi
+$(tb_source_tarball): $(tb_source_dir)
+	tar cf tasteful-browser-$(VERSION)-$(RELEASE).source.tar $(tb_source_dir)
+	pigz -f -9 tasteful-browser-$(VERSION)-$(RELEASE).source.tar
+	sha256sum $(tb_source_tarball) > $(tb_source_tarball).sha256sum
+	sha256sum -c $(tb_source_tarball).sha256sum
+	sha512sum $(tb_source_tarball) > $(tb_source_tarball).sha512sum
+	sha512sum -c $(tb_source_tarball).sha512sum
+	if [ -n "$${SIGNING_KEY}" ]; then printf '%s\n' "$${SIGNING_KEY}" | gpg --import && gpg --detach-sign $(tb_source_tarball); fi
 
-bootstrap: $(lw_source_dir)
-	(cd $(lw_source_dir) && ./mach --no-interactive bootstrap --application-choice=browser --no-agentic-tools)
+bootstrap: $(tb_source_dir)
+	(cd $(tb_source_dir) && ./mach --no-interactive bootstrap --application-choice=browser --no-agentic-tools)
 
-build: $(lw_source_dir)
+build: $(tb_source_dir)
 	if [ -n "$(TARGET)" ]; then \
-		echo "ac_add_options --target=$(TARGET)" >> $(lw_source_dir)/mozconfig; \
+		echo "ac_add_options --target=$(TARGET)" >> $(tb_source_dir)/mozconfig; \
 	fi
-	(cd $(lw_source_dir) && ./mach build)
+	(cd $(tb_source_dir) && ./mach build)
 
-run: $(lw_source_dir)
-	(cd $(lw_source_dir) && ./mach run --noprofile --default-appdata)
+run: $(tb_source_dir)
+	(cd $(tb_source_dir) && ./mach run --noprofile --default-appdata)
 
-package: $(lw_source_dir)
-	(cd $(lw_source_dir) && cat browser/locales/shipped-locales | xargs ./mach package-multi-locale --locales)
-	cp -v $(lw_source_dir)/obj-*/dist/tasteful-browser-$(VERSION)-$(RELEASE).en-US.*.tar.xz .
+package: $(tb_source_dir)
+	(cd $(tb_source_dir) && cat browser/locales/shipped-locales | xargs ./mach package-multi-locale --locales)
+	cp -v $(tb_source_dir)/obj-*/dist/tasteful-browser-$(VERSION)-$(RELEASE).en-US.*.tar.xz .
 
 install-desktop:
 	./scripts/install-desktop.sh
 
-tarball: $(lw_source_tarball)
+tarball: $(tb_source_tarball)
 
 clean:
-	rm -rf $(ff_source_tarball) $(ff_source_tarball).asc $(ff_source_dir) $(lw_source_dir) $(lw_source_tarball) $(lw_source_tarball).sha256sum $(lw_source_tarball).sha512sum $(lw_source_tarball).sig
+	rm -rf $(ff_source_tarball) $(ff_source_tarball).asc $(ff_source_dir) $(tb_source_dir) $(tb_source_tarball) $(tb_source_tarball).sha256sum $(tb_source_tarball).sha512sum $(tb_source_tarball).sig

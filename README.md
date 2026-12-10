@@ -1,21 +1,31 @@
 # Tasteful Browser
 
-An open-source web browser built on the [LibreWolf](https://librewolf.net/) (Firefox) base.
+An independent open-source web browser built on Mozilla Firefox and the [LibreWolf](https://librewolf.net/) privacy-focused patchset, with additional UX, performance, and design refinements.
 
-## License
+> **Disclaimer:** Tasteful Browser is an independent community project and is **not affiliated with, endorsed by, or sponsored by** the Mozilla Foundation, Mozilla Corporation, the LibreWolf team, or Zen Browser. Firefox and Mozilla are trademarks of the Mozilla Foundation.
 
-Licensed under the [Mozilla Public License 2.0](./LICENSE).
+## License & Attributions
+
+Tasteful Browser is licensed under the [Mozilla Public License 2.0](./LICENSE).
+
+This project builds on and adapts open-source work from:
+- **[Mozilla Firefox](https://www.mozilla.org/firefox/)** (MPL-2.0) — Browser engine and platform
+- **[LibreWolf](https://librewolf.net/)** (MPL-2.0) — Privacy/security patches, hardened defaults, and build pipeline
+- **[Zen Browser](https://github.com/zen-browser/desktop)** (MPL-2.0) — Selected UX, Gecko/Servo, and build optimization patches
+- **[Phosphor Icons](https://phosphoricons.com/)** (MIT License) — UI iconography
+
+See [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) for full license notices and attributions.
 
 ## Project Structure
 
-- `assets/` — Build configuration (`mozconfig.new`), icons, search configs, and patch list
+- `assets/` — Build configuration (`mozconfig.new`), branding SVGs, patch icons, search configs, desktop entry, and patch list
 - `patches/` — Source patches applied on top of Firefox
 - `settings/` — Browser configuration (`librewolf.cfg`, policies, default prefs)
 - `themes/` — Browser branding and theme assets
-- `scripts/` — Patching and build helper scripts
+- `scripts/` — Patching, desktop integration, and build helper scripts
 - `l10n/` — Localization overrides
-- `Makefile` — Top-level fetch, patch, bootstrap, build, and run targets
-- `UPSTREAM_README.md` — Original LibreWolf source repository documentation
+- `Makefile` — Top-level fetch, patch, bootstrap, build, package, and run targets
+- `UPSTREAM_README.md` — Archived upstream LibreWolf source repository documentation (for reference)
 
 ## Building from Source
 
@@ -30,11 +40,13 @@ make build
 make run
 ```
 
-## Git Remotes
+To install a Linux desktop entry and icons for a local build:
 
-- `upstream` points to `https://codeberg.org/librewolf/source.git` for pulling future LibreWolf updates.
-- Add your own `origin` remote when ready to publish:
-  ```bash
-  git remote add origin <your-repo-url>
-  git push -u origin main
-  ```
+```bash
+make install-desktop
+```
+
+## Upstream Tracking
+
+- `upstream` may be configured to track `https://codeberg.org/librewolf/source.git` for pulling future LibreWolf base updates.
+- Please report Tasteful Browser issues to **this** repository — do not report issues to LibreWolf or Mozilla.

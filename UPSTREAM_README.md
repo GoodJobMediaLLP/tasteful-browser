@@ -1,14 +1,11 @@
-<div align="center">
+> [!NOTE]
+> This file is an archived copy of the upstream [LibreWolf source repository](https://codeberg.org/librewolf/source) README retained for build/development reference. For Tasteful Browser documentation, see [README.md](./README.md).
 
-![Librewolf Logo](./patches/pref-pane/category-librewolf.svg)
-
-# LibreWolf
+# LibreWolf (Upstream Reference)
 
 This repository contains all the patches and theming that make up LibreWolf,
 as well as the LibreWolf preferences (in [settings/](./settings)) and the
 scripts and Makefile to build LibreWolf.
-
-</div>
 
 ## Infra
 

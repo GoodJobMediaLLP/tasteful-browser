@@ -15,11 +15,9 @@ find . -type f -name '*.yaml' -exec sed -i 's/follows_collection_enabled: false/
 rm -vf toolkit/components/ml/content/backends/OpenAIPipeline.mjs
 rm -vrf toolkit/components/ml/vendor/openai/
 
-# Add our display versioning for MOZ_PKG_VERSION
-sed -i "s/^export MOZ_PKG_VERSION=.*/export MOZ_PKG_VERSION=${version}-${release}/" ../assets/mozconfig.new
-
-# Create the right mozconfig file..
+# Create the right mozconfig file and set MOZ_PKG_VERSION on the copy (do not mutate tracked assets/mozconfig.new)
 cp -v ../assets/mozconfig.new mozconfig
+sed -i "s/^export MOZ_PKG_VERSION=.*/export MOZ_PKG_VERSION=${version}-${release}/" mozconfig
 
 # Copy branding files..
 cp -vr ../themes/browser/ .
@@ -35,9 +33,8 @@ cp -v ../assets/search-config-icons.json services/settings/dumps/main/search-con
 cp -v ../assets/2c4b8834-030c-4097-a887-c7506689095c services/settings/dumps/main/search-config-icons
 cp -v ../assets/2c4b8834-030c-4097-a887-c7506689095c.meta.json services/settings/dumps/main/search-config-icons
 
-# Copy our public signing keys
-cp -v ../assets/marsigner.der toolkit/mozapps/update/updater/release_primary.der
-cp -v ../assets/marsigner2.der toolkit/mozapps/update/updater/release_secondary.der
+# Note: If enabling the built-in MAR updater in the future, generate and copy Tasteful Browser's own
+# public signing keys to toolkit/mozapps/update/updater/release_{primary,secondary}.der.
 
 # Copy `about:librewolf` pages
 cp -v ../assets/librewolf.html toolkit/content/librewolf.html
@@ -69,10 +66,10 @@ printf '%s' "$version" > browser/config/version.txt
 printf '%s-%s' "$version" "$release" > browser/config/version_display.txt
 
 if [ "${SKIP_FETCHING_LOCALES+x}" != x ]; then
-    echo "-> Downloading locales from https://librewolf.dev/mirror/firefox-l10n"
+    echo "-> Downloading locales from https://github.com/mozilla-l10n/firefox-l10n"
     tmpdir=$(mktemp -d)
     trap 'rm -rf "$tmpdir"' EXIT
-    git clone --depth=1 https://librewolf.dev/mirror/firefox-l10n "$tmpdir/l10n"
+    git clone --depth=1 https://github.com/mozilla-l10n/firefox-l10n "$tmpdir/l10n"
     rm -rf "$tmpdir/l10n/.git" "$tmpdir/l10n/.github" "$tmpdir/l10n/LICENSE" "$tmpdir/l10n/README"
     mv "$tmpdir/l10n" "lw/l10n"
 else
@@ -83,7 +80,7 @@ fi
 echo "-> Patching appstrings.properties"
 find . -path '*/appstrings.properties' -exec sed -i 's/Firefox/Tasteful Browser/g' {} \;
 
-echo "-> Applying LibreWolf locales"
+echo "-> Applying Tasteful Browser locales"
 find ../l10n -type f ! -name '*.md' -print |
 while read -r src; do
     rel=${src#../l10n/}
