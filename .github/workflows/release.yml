@@ -168,9 +168,11 @@ jobs:
           - arch: x86_64
             rust_target: x86_64-pc-windows-msvc
             moz_target: x86_64-pc-windows-msvc
+            vs_yaml: build/vs/vs2026.yaml
           - arch: aarch64
             rust_target: aarch64-pc-windows-msvc
             moz_target: aarch64-pc-windows-msvc
+            vs_yaml: build/vs/vs2026-aarch64.yaml
     steps:
       - uses: actions/checkout@v4
 
@@ -211,7 +213,7 @@ jobs:
             onnxruntime-x86_64-linux-gnu linux64-wine linux64-mingw-fxc2-x86 nsis fetch-windows-rs linux64-7zz
           mkdir -p "$HOME/.mozbuild"
           ./mach --no-interactive python --virtualenv build \
-            taskcluster/scripts/misc/get_vs.py build/vs/vs2026.yaml "$HOME/.mozbuild/vs"
+            taskcluster/scripts/misc/get_vs.py ${{ matrix.vs_yaml }} "$HOME/.mozbuild/vs"
           mv clang sysroot-x86_64-linux-gnu pkgconf cbindgen node nasm sysroot-wasm32-wasi \
             onnxruntime-x86_64-linux-gnu winchecksec wine fxc2 nsis \
             dxc-${{ matrix.moz_target }} winappsdk-${{ matrix.moz_target }} windows-rs 7zz "$HOME/.mozbuild/"
@@ -296,12 +298,18 @@ jobs:
             linux64-cctools-port linux64-binutils linux64-nasm sysroot-x86_64-linux-gnu \
             linux64-hfsplus linux64-node-24
           mkdir -p "$HOME/.mozbuild"
+          readarray -t SDK_ARGS < <(python3 -c '
+import re
+txt = open("taskcluster/kinds/toolchain/macos-sdk.yml").read()
+m = re.search(r"macosx64-sdk-[^:]+:.*?arguments:\s*\n\s*-\s*(\S+)\s*\n\s*-\s*(\S+)\s*\n\s*-\s*(\S+)", txt, re.S)
+assert m, "macosx64-sdk entry not found"
+for g in m.groups():
+    print(g)
+')
           ./mach --no-interactive python --virtualenv build \
             taskcluster/scripts/misc/unpack-sdk.py \
-            https://swcdn.apple.com/content/downloads/33/19/140-17812-A_21ZLMMLY4E/zu3xwktttpoe71qiawhzgzvqss6rovawsa/CLTools_macOSNMOS_SDK.pkg \
-            864172616f1e625d6a7669a515965f34908f2b4c733beb4b29dcf008dbe1b8fe93470ab7d54c99bae9092928bb531ffba26da62d079f67e6f1150d3de13eb26c \
-            Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
-            "$HOME/.mozbuild/MacOSX26.5.sdk"
+            "${SDK_ARGS[0]}" "${SDK_ARGS[1]}" "${SDK_ARGS[2]}" \
+            "$HOME/.mozbuild/MacOSX.sdk"
           mv clang sysroot-wasm32-wasi cbindgen dmg hfsplus cctools binutils nasm \
             sysroot-x86_64-linux-gnu node "$HOME/.mozbuild/"
 
@@ -311,7 +319,7 @@ jobs:
           cd "tasteful-browser-${VER}"
           {
             echo "ac_add_options --target=${{ matrix.moz_target }}"
-            echo "ac_add_options --with-macos-sdk=$HOME/.mozbuild/MacOSX26.5.sdk"
+            echo "ac_add_options --with-macos-sdk=$HOME/.mozbuild/MacOSX.sdk"
             echo "export PATH=$HOME/.mozbuild/clang/bin:$HOME/.mozbuild/cctools/bin:$HOME/.mozbuild/cbindgen:$HOME/.mozbuild/node/bin:$HOME/.mozbuild/nasm:$HOME/.mozbuild/dmg:$HOME/.mozbuild/hfsplus:$HOME/.cargo/bin:\$PATH"
           } >> mozconfig
           ./mach build
