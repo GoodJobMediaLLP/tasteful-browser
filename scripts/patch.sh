@@ -26,8 +26,12 @@ cp -vr ../themes/browser/ .
 cp -v ../assets/icons/* browser/themes/shared/icons/
 
 # Copy Material Design file icons for Download Manager and download popups
+if [ "${UPDATE_MATERIAL_ICONS:-0}" = "1" ]; then
+    python3 ../scripts/update-material-icons.py
+fi
 mkdir -p browser/components/downloads/file-icons
-cp -r ../assets/material-file-icons/. browser/components/downloads/file-icons/
+cp -f ../assets/material-file-icons/*.svg browser/components/downloads/file-icons/
+cp -f ../assets/material-file-icons/MaterialFileIcons.sys.mjs browser/components/downloads/MaterialFileIcons.sys.mjs
 
 # Copy the right search-config.json-v2 file and search-config-icons file
 cp -v ../assets/search-config-v2.json services/settings/dumps/main/search-config-v2.json

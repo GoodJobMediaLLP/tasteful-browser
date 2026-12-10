@@ -1,5 +1,5 @@
 .POSIX:
-.PHONY: help version release bootstrap build run package tarball install-desktop clean
+.PHONY: help version release bootstrap build run package tarball install-desktop update-material-icons clean
 
 VERSION = 162.0
 RELEASE = 1
@@ -18,7 +18,7 @@ tb_source_dir = tasteful-browser-$(VERSION)-$(RELEASE)
 tb_source_tarball = tasteful-browser-$(VERSION)-$(RELEASE).source.tar.gz
 
 help:
-	@echo "Targets: bootstrap, build, run, package, tarball, install-desktop, clean, version, release"
+	@echo "Targets: bootstrap, build, run, package, tarball, install-desktop, update-material-icons, clean, version, release"
 
 version:
 	@printf '%s\n' '$(VERSION)'
@@ -73,6 +73,9 @@ package: $(tb_source_dir)
 
 install-desktop:
 	./scripts/install-desktop.sh
+
+update-material-icons:
+	./scripts/update-material-icons.py --sync-tree
 
 tarball: $(tb_source_tarball)
 
