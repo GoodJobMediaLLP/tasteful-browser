@@ -1,0 +1,221 @@
+Tasteful Browser: Flush settings gear icon with tooltip for New Tab Customize button
+---
+--- a/browser/extensions/newtab/content-src/components/CustomizeMenu/CustomizeMenu.jsx
++++ b/browser/extensions/newtab/content-src/components/CustomizeMenu/CustomizeMenu.jsx
+@@ -168,13 +168,12 @@
+               <moz-button
+                 ref={this.personalizeButtonRef}
+                 className={`open-customization-button${activationWindowClass ? ` ${activationWindowClass}` : ""}`}
+-                data-l10n-id="newtab-customize-panel-label"
++                data-l10n-id="newtab-customize-panel-icon-button"
+                 aria-haspopup="dialog"
+                 aria-expanded={this.props.showing ? "true" : "false"}
+                 onClick={() => this.props.onOpen()}
+-                iconsrc="chrome://global/skin/icons/edit-outline.svg"
+-                iconposition="end"
+-                type="primary"
++                iconsrc="chrome://global/skin/icons/settings.svg"
++                type="icon ghost"
+               ></moz-button>
+             ) : (
+               <button
+@@ -185,11 +184,10 @@
+                 aria-expanded={this.props.showing}
+                 onClick={() => this.props.onOpen()}
+               >
+-                <label data-l10n-id="newtab-customize-panel-icon-button-label" />
+                 <div>
+                   <img
+                     alt=""
+-                    src="chrome://global/skin/icons/edit-outline.svg"
++                    src="chrome://global/skin/icons/settings.svg"
+                   />
+                 </div>
+               </button>
+--- a/browser/extensions/newtab/content-src/components/CustomizeMenu/_CustomizeMenu.scss
++++ b/browser/extensions/newtab/content-src/components/CustomizeMenu/_CustomizeMenu.scss
+@@ -10,40 +10,35 @@
+ 
+ .personalize-button {
+   border: 0;
+-  border-radius: var(--border-radius-small);
+-  background-color: var(--button-background-color, rgba(21, 20, 26, 7%));
+-  color: var(--button-text-color);
+-  box-shadow: 0 0.8px 1.6px 0 rgba(58, 57, 68, 20%);
+-  padding: calc(5 * var(--space-xxsmall));
++  border-radius: 10px;
++  corner-shape: squircle;
++  background-color: transparent;
++  color: var(--newtab-text-primary-color);
++  box-shadow: none;
++  padding: var(--space-small);
+   position: relative;
+-  background-size: var(--icon-size-medium);
+-  background-position: center;
+   display: flex;
+   align-items: center;
+-  overflow: hidden;
+-  transition: background-color 0.3s ease;
++  justify-content: center;
++  cursor: pointer;
++  opacity: 0.48;
++  transition:
++    opacity 180ms cubic-bezier(0.2, 0, 0, 1),
++    background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+ 
+-  .lightWallpaper &,
+-  .darkWallpaper & {
+-    background-color: var(--newtab-weather-background-color);
+-
+-    @media (prefers-contrast) {
+-      background-color: var(--background-color-box);
+-    }
+-  }
+-
+-  &:hover {
+-    background-color: var(--newtab-button-static-hover-background);
++  &:hover,
++  &:focus-visible {
++    opacity: 0.92;
++    background-color: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.075));
+   }
+ 
+   &:active {
+-    background-color: var(--newtab-button-static-active-background);
++    opacity: 1;
++    background-color: light-dark(rgba(0, 0, 0, 0.095), rgba(255, 255, 255, 0.12));
+   }
+ 
+   &:focus-visible {
+     @include ds-focus;
+-
+-    background-color: var(--newtab-button-static-active-background);
+   }
+ 
+   &.personalize-animate-exit-done {
+@@ -61,7 +56,7 @@
+     > img {
+       -moz-context-properties: fill;
+       display: inline-block;
+-      color: var(--icon-color);
++      color: currentColor;
+       fill: currentColor;
+       height: 100%;
+       object-fit: contain;
+@@ -69,86 +64,57 @@
+       width: 100%;
+     }
+   }
+-
+-  > label {
+-    margin-inline-end: 0;
+-    opacity: 0;
+-    white-space: nowrap;
+-    overflow: hidden;
+-    max-width: 0;
+-    transition:
+-      opacity 0.3s ease,
+-      margin 0.3s ease,
+-      max-width 0.3s ease;
+-  }
+-
+ }
+ 
+ // @nova-cleanup(remove-conditional): replace .open-customization-button with the default .personalize-button styles
+ .open-customization-button {
++  --button-background-color-ghost: transparent;
++  --button-background-color-ghost-hover: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.075));
++  --button-background-color-ghost-active: light-dark(rgba(0, 0, 0, 0.095), rgba(255, 255, 255, 0.12));
++  --button-border-color-ghost: transparent;
++  --button-border-color-ghost-hover: transparent;
++  --button-border-color-ghost-active: transparent;
++  --button-text-color-ghost: var(--newtab-text-primary-color);
++  --button-text-color-ghost-hover: var(--newtab-text-primary-color);
++  --button-text-color-ghost-active: var(--newtab-text-primary-color);
++  --icon-color: currentColor;
++
+   &.personalize-animate-exit-done {
+     visibility: hidden;
+   }
+ 
+-  &::part(moz-button-label) {
+-    opacity: 0;
+-    max-width: 0;
+-    overflow: hidden;
+-    white-space: nowrap;
+-
+-    @media (prefers-reduced-motion: no-preference) {
+-      transition: opacity 0.3s ease, max-width 0.3s ease;
+-    }
+-
+-    @include wallpaper-contrast-fix;
+-  }
+-
+   &::part(button) {
+     min-width: var(--button-size-icon);
+-    max-width: var(--button-size-icon);
++    width: var(--button-size-icon);
+     height: var(--button-size-icon);
+-    // centers the icon within the circular button when the label is hidden
+-    padding-inline: 0 calc((var(--button-size-icon) - var(--icon-size-medium)) / 2);
+-    overflow: hidden;
+-    justify-content: flex-end;
+-    gap: 0;
++    padding: 0;
++    border: none;
++    box-shadow: none;
++    border-radius: 10px;
++    corner-shape: squircle;
++    background-color: transparent;
++    opacity: 0.48;
++    justify-content: center;
++    align-items: center;
+ 
+     @media (prefers-reduced-motion: no-preference) {
+-      transition: max-width 0.3s ease, padding 0.3s ease, gap 0.3s ease;
++      transition:
++        opacity 180ms cubic-bezier(0.2, 0, 0, 1),
++        background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+     }
+ 
+     @include wallpaper-contrast-fix;
+   }
+ 
+-  &:hover,
+-  &:focus-within,
+-  &.activation-window-variant-a,
+-  &.activation-window-variant-b {
+-    &::part(moz-button-label) {
+-      opacity: 1;
+-      max-width: 30ch;
+-    }
+-
+-    &::part(button) {
+-      // wider than the label to account for icon + gap + padding
+-      max-width: calc(30ch + var(--icon-size-medium) + var(--space-small) + var(--space-large) * 2);
+-      padding: var(--space-small) var(--space-large);
+-      gap: var(--space-small);
+-    }
++  &:hover::part(button),
++  &:focus-within::part(button) {
++    opacity: 0.92;
++    background-color: var(--button-background-color-ghost-hover);
+   }
+-}
+ 
+-.personalize-button:hover,
+-.personalize-button:focus-visible,
+-.personalize-button:focus-within,
+-.personalize-button.activation-window-variant-a,
+-.personalize-button.activation-window-variant-b {
+-  > label {
++  &:active::part(button) {
+     opacity: 1;
+-    margin-inline-end: var(--space-medium);
+-    // CSS animations can only transition between fixed values;
+-    // 30ch is enough to accommodate longest localized string (Bulgarian: 15ch)
+-    max-width: 30ch;
++    background-color: var(--button-background-color-ghost-active);
+   }
+ }
+ 

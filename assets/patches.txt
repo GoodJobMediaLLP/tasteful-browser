@@ -109,3 +109,6 @@ patches/ui-patches/flush-window-chrome-edges.patch
 patches/ui-patches/contained-urlbar-and-flush-viewport.patch
 patches/ui-patches/unified-radios-and-monotone-accents.patch
 patches/tasteful-webrender-supersampled-aa.patch
+patches/ui-patches/sidebar-hover-preview.patch
+patches/ui-patches/newtab-subtle-customize-gear.patch
+patches/ui-patches/fix-menu-and-native-checkboxes.patch

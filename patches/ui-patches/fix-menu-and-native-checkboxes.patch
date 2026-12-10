@@ -1,0 +1,302 @@
+Tasteful Browser: Fix broken-image border and boolean [checked]/[selected] matching on menuitem and XUL checkboxes/radios
+---
+--- a/toolkit/themes/shared/menu.css
++++ b/toolkit/themes/shared/menu.css
+@@ -419,11 +419,20 @@
+     corner-shape: squircle;
+     background-color: light-dark(#d2d5df, #26262a);
+     box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+-    content: "";
++    /* Provide a valid transparent SVG so <html:img class="menu-icon"> never
++     * enters nsImageFrame broken-image fallback (1px recessed inset border). */
++    content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E");
++    transition:
++      background-color 160ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
+   }
+ 
+-  menuitem[type="checkbox"][checked="true"] > .menu-icon,
+-  menuitem[checked="true"]:not([type="radio"]) > .menu-icon {
++  menuitem:is([type="checkbox"], [checked]):not([type="radio"])[_moz-menuactive]:not([disabled]) > .menu-icon {
++    background-color: light-dark(#c7cbd7, #34343a);
++  }
++
++  menuitem[type="checkbox"][checked]:not([checked="false"]) > .menu-icon,
++  menuitem[checked]:not([checked="false"], [type="radio"]) > .menu-icon {
+     background-color: #4a94fb;
+     background-image: url("chrome://global/skin/icons/check.svg");
+     -moz-context-properties: fill;
+@@ -436,6 +445,11 @@
+       inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ 
++  menuitem[type="checkbox"][checked]:not([checked="false"])[_moz-menuactive]:not([disabled]) > .menu-icon,
++  menuitem[checked]:not([checked="false"], [type="radio"])[_moz-menuactive]:not([disabled]) > .menu-icon {
++    background-color: #589eff;
++  }
++
+   menuitem[type="radio"] > .menu-icon {
+     visibility: inherit;
+     appearance: none;
+@@ -446,10 +460,17 @@
+     border-radius: 50%;
+     background-color: light-dark(#d2d5df, #26262a);
+     box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+-    content: "";
++    content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E");
++    transition:
++      background-color 160ms cubic-bezier(0.2, 0, 0, 1),
++      box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
++  }
++
++  menuitem[type="radio"][_moz-menuactive]:not([disabled]) > .menu-icon {
++    background-color: light-dark(#c7cbd7, #34343a);
+   }
+ 
+-  menuitem[type="radio"][checked="true"] > .menu-icon {
++  menuitem[type="radio"][checked]:not([checked="false"]) > .menu-icon {
+     background-color: #4a94fb;
+     background-image: radial-gradient(
+       circle,
+@@ -465,6 +486,14 @@
+       inset 0 1px 0 rgba(255, 255, 255, 0.16),
+       inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
++
++  menuitem[type="radio"][checked]:not([checked="false"])[_moz-menuactive]:not([disabled]) > .menu-icon {
++    background-color: #589eff;
++  }
++
++  menuitem:is([type="checkbox"], [type="radio"])[disabled] > .menu-icon {
++    opacity: 0.45;
++  }
+ }
+ 
+ /* On windows we use a checkmark */
+--- a/toolkit/themes/shared/checkbox.css
++++ b/toolkit/themes/shared/checkbox.css
+@@ -37,12 +37,14 @@
+   -moz-default-appearance: checkbox;
+   margin-inline-end: var(--checkbox-margin-inline);
+ 
+-  &:not([native]) {
++  @media not ((prefers-contrast) or (forced-colors)) {
+     -moz-theme: non-native;
+     appearance: none;
+     -moz-default-appearance: none;
+     width: 18px;
+     height: 18px;
++    min-width: 18px;
++    min-height: 18px;
+     border: none;
+     border-radius: 5px;
+     corner-shape: squircle;
+@@ -52,19 +54,31 @@
+       background-color 200ms cubic-bezier(0.2, 0, 0, 1),
+       box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
+       transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+-  }
+ 
+-  &:not([native])[checked="true"] {
+-    background-color: #4a94fb;
+-    background-image: url("chrome://global/skin/icons/check.svg");
+-    -moz-context-properties: fill;
+-    fill: #ffffff;
+-    background-position: center;
+-    background-repeat: no-repeat;
+-    background-size: 12px 12px;
+-    box-shadow:
+-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+-      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++    checkbox:not([disabled]):hover > & {
++      background-color: light-dark(#c7cbd7, #303036);
++    }
++
++    &[checked]:not([checked="false"]) {
++      background-color: #4a94fb;
++      background-image: url("chrome://global/skin/icons/check.svg");
++      -moz-context-properties: fill;
++      fill: #ffffff;
++      background-position: center;
++      background-repeat: no-repeat;
++      background-size: 12px 12px;
++      box-shadow:
++        inset 0 1px 0 rgba(255, 255, 255, 0.16),
++        inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++    }
++
++    checkbox:not([disabled]):hover > &[checked]:not([checked="false"]) {
++      background-color: #589eff;
++    }
++
++    checkbox[disabled] > & {
++      opacity: 0.45;
++    }
+   }
+ 
+   checkbox:focus-visible > & {
+@@ -79,27 +93,34 @@
+ .checkbox-check[native] {
+   align-items: center;
+ 
+-  @media (-moz-platform: windows) {
+-    width: 13px;
+-    height: 13px;
+-    margin-inline-end: 5px;
+-  }
+-
+-  @media (-moz-platform: linux) {
+-    width: 1.3em;
+-    height: 1.3em;
+-    margin: 2px;
+-    margin-inline-end: 4px;
+-  }
+-
+-  @media (-moz-platform: macos) {
+-    width: 1.3em;
+-    height: 1.3em;
+-    margin-block: 1px 0;
+-    margin-inline: 1px 3px;
+-    /* vertical-align tells native theming where to snap to. However, this doesn't
+-     * always work reliably because of bug 503833. */
+-    vertical-align: top;
++  @media (prefers-contrast) or (forced-colors) {
++    @media (-moz-platform: windows) {
++      width: 13px;
++      height: 13px;
++      margin-inline-end: 5px;
++    }
++
++    @media (-moz-platform: linux) {
++      width: 1.3em;
++      height: 1.3em;
++      margin: 2px;
++      margin-inline-end: 4px;
++    }
++
++    @media (-moz-platform: macos) {
++      width: 1.3em;
++      height: 1.3em;
++      margin-block: 1px 0;
++      margin-inline: 1px 3px;
++      /* vertical-align tells native theming where to snap to. However, this doesn't
++       * always work reliably because of bug 503833. */
++      vertical-align: top;
++    }
++  }
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    margin: 0;
++    margin-inline-end: 8px;
+   }
+ }
+ 
+--- a/browser/themes/shared/places/editBookmark.css
++++ b/browser/themes/shared/places/editBookmark.css
+@@ -37,19 +37,35 @@
+ }
+ 
+ #editBMPanel_tagsSelector > richlistitem > image {
+-  appearance: auto;
+-  -moz-default-appearance: checkbox;
++  appearance: none;
++  -moz-default-appearance: none;
+   align-items: center;
+-  margin: 0 2px;
+-  min-width: 13px;
+-  min-height: 13px;
++  margin: 0 6px 0 2px;
++  width: 16px;
++  height: 16px;
++  min-width: 16px;
++  min-height: 16px;
++  border: none;
++  border-radius: 5px;
++  corner-shape: squircle;
++  background-color: light-dark(#d2d5df, #26262a);
++  box-shadow: inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
++  transition:
++    background-color 160ms cubic-bezier(0.2, 0, 0, 1),
++    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
+ }
+ 
+-@media (-moz-platform: windows) {
+-  #editBMPanel_tagsSelector > richlistitem > image {
+-    border: 1px solid -moz-DialogText;
+-    background: Field no-repeat 50% 50%;
+-  }
++#editBMPanel_tagsSelector > richlistitem[checked]:not([checked="false"]) > image {
++  background-color: #4a94fb;
++  background-image: url("chrome://global/skin/icons/check.svg");
++  -moz-context-properties: fill;
++  fill: #ffffff;
++  background-position: center;
++  background-repeat: no-repeat;
++  background-size: 11px 11px;
++  box-shadow:
++    inset 0 1px 0 rgba(255, 255, 255, 0.16),
++    inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+ }
+ 
+ #bookmarkpropertiesdialog #editBMPanel_tagsSelector {
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -1383,7 +1383,7 @@
+     corner-shape: squircle;
+   }
+ 
+-  xul|*.checkbox-check[checked="true"]:not([native]),
++  xul|*.checkbox-check[checked]:not([checked="false"], [native]),
+   html|input[type="checkbox"]:checked {
+     background-color: #4a94fb !important;
+     background-image: url("chrome://global/skin/icons/check.svg") !important;
+@@ -1413,7 +1413,7 @@
+     border-radius: 50% !important;
+   }
+ 
+-  xul|*.radio-check[selected="true"]:not([native]),
++  xul|*.radio-check[selected]:not([selected="false"], [native]),
+   html|input[type="radio"]:checked {
+     background-color: #4a94fb !important;
+     background-image: radial-gradient(circle, #ffffff 0%, #ffffff 37%, rgba(8, 35, 92, 0.28) 44%, transparent 56%) !important;
+@@ -1426,13 +1426,13 @@
+   }
+ 
+   @media (prefers-reduced-motion: no-preference) {
+-    xul|*.checkbox-check[checked="true"]:not([native]),
++    xul|*.checkbox-check[checked]:not([checked="false"], [native]),
+     html|input[type="checkbox"]:checked,
+     html|input[type="checkbox"]:indeterminate {
+       animation: tb-check-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
+     }
+ 
+-    xul|*.radio-check[selected="true"]:not([native]),
++    xul|*.radio-check[selected]:not([selected="false"], [native]),
+     html|input[type="radio"]:checked {
+       animation: tb-radio-spring 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
+     }
+--- a/toolkit/themes/shared/radio.css
++++ b/toolkit/themes/shared/radio.css
+@@ -43,7 +43,7 @@
+     box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
+     transform 180ms cubic-bezier(0.34, 1.35, 0.64, 1);
+ 
+-  &[selected="true"] {
++  &[selected]:not([selected="false"]) {
+     background-color: #4a94fb;
+     background-image: radial-gradient(circle, #ffffff 0%, #ffffff 37%, rgba(8, 35, 92, 0.28) 44%, transparent 56%);
+     background-position: center;
+@@ -54,11 +54,11 @@
+       inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
+   }
+ 
+-  radio:not([disabled="true"]):hover > & {
++  radio:not([disabled]):hover > & {
+     background-color: light-dark(#c7cbd7, #303036);
+   }
+ 
+-  radio:not([disabled="true"]):hover > &[selected="true"] {
++  radio:not([disabled]):hover > &[selected]:not([selected="false"]) {
+     background-color: #589eff;
+   }
+ 

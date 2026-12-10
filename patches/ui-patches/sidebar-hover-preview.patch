@@ -1,0 +1,343 @@
+Tasteful Browser: Preview sidebar pages on hover in Preferences, Add-ons, Firefox View, and about: pages
+---
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav.mjs
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav.mjs
+@@ -67,6 +67,65 @@
+     this.pageNavButtons = [];
+     /** @type {MozPageNavButton[]} */
+     this.secondaryNavButtons = [];
++    this._hoverPreviewTimer = null;
++    this._hoverPreviewButton = null;
++  }
++
++  disconnectedCallback() {
++    super.disconnectedCallback();
++    this._clearHoverPreview();
++  }
++
++  _clearHoverPreview() {
++    if (this._hoverPreviewTimer) {
++      clearTimeout(this._hoverPreviewTimer);
++      this._hoverPreviewTimer = null;
++    }
++    this._hoverPreviewButton = null;
++  }
++
++  onPointerOver(e) {
++    if ((e.pointerType && e.pointerType !== "mouse") || e.buttons) {
++      return;
++    }
++    let button = e.target?.closest?.("moz-page-nav-button");
++    if (
++      !button ||
++      button.href ||
++      button.supportPage ||
++      !button.view ||
++      !this.pageNavButtons.includes(button) ||
++      !this.checkElementVisibility(button)
++    ) {
++      this._clearHoverPreview();
++      return;
++    }
++    if (button.selected || button.view === this.currentView) {
++      this._clearHoverPreview();
++      return;
++    }
++    if (this._hoverPreviewButton === button) {
++      return;
++    }
++    this._clearHoverPreview();
++    this._hoverPreviewButton = button;
++    this._hoverPreviewTimer = setTimeout(() => {
++      this._hoverPreviewTimer = null;
++      if (
++        this._hoverPreviewButton === button &&
++        button.isConnected &&
++        !button.selected &&
++        button.view !== this.currentView &&
++        this.checkElementVisibility(button)
++      ) {
++        this._hoverPreviewButton = null;
++        button.activate({ focus: false, preview: true });
++      }
++    }, 60);
++  }
++
++  onPointerLeave() {
++    this._clearHoverPreview();
+   }
+ 
+   get visiblePageNavButtons() {
+@@ -97,6 +156,7 @@
+   }
+ 
+   onChangeView(e) {
++    this._clearHoverPreview();
+     this.currentView = e.target.view;
+   }
+ 
+@@ -109,9 +169,11 @@
+     let previousKey = isRTL ? "ArrowRight" : "ArrowLeft";
+     if (e.key == "ArrowDown" || e.key == nextKey) {
+       e.preventDefault();
++      this._clearHoverPreview();
+       this.focusNextView();
+     } else if (e.key == "ArrowUp" || e.key == previousKey) {
+       e.preventDefault();
++      this._clearHoverPreview();
+       this.focusPreviousView();
+     }
+   }
+@@ -199,6 +261,8 @@
+           role="tablist"
+           aria-orientation="vertical"
+           aria-labelledby="page-nav-heading"
++          @pointerover=${this.onPointerOver}
++          @pointerleave=${this.onPointerLeave}
+         >
+           <slot
+             @change-view=${this.onChangeView}
+@@ -262,14 +326,19 @@
+ 
+   activate(options = {}) {
+     let focusVisible = options.focusVisible ?? false;
++    let shouldFocus = options.focus ?? true;
++    let preview = Boolean(options.preview);
+ 
+     this.dispatchEvent(
+       new CustomEvent("change-view", {
+         bubbles: true,
+         composed: true,
++        detail: { preview },
+       })
+     );
+-    this.buttonEl?.focus({ focusVisible });
++    if (shouldFocus) {
++      this.buttonEl?.focus({ focusVisible });
++    }
+   }
+ 
+   itemTemplate() {
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -643,8 +643,24 @@
+   gSearchResultsPane.init();
+ 
+   let categories = document.getElementById("categories");
++  categories.addEventListener(
++    "change-view",
++    event => {
++      if (
++        event.detail?.preview &&
++        (gSubDialog?.hasDialogs || gSearchResultsPane?.query)
++      ) {
++        event.stopImmediatePropagation();
++      }
++    },
++    { capture: true }
++  );
+   categories.addEventListener("change-view", event => {
+-    gotoPref(event.target.view);
++    if (event.detail?.preview) {
++      gotoPref(event.target.view, "Preview");
++    } else {
++      gotoPref(event.target.view);
++    }
+   });
+ 
+   maybeDisplayTLSKeyLoggingNotice();
+@@ -954,7 +970,9 @@
+ 
+   if (aShowReason != "Initial") {
+     scrollOffsets.restore();
+-    focusHistory.restore(historyEntryId);
++    if (aShowReason != "Preview") {
++      focusHistory.restore(historyEntryId);
++    }
+   }
+ 
+   // Check to see if the category module wants to do any special
+@@ -970,7 +988,7 @@
+   let gleanId = /** @type {"showClick" | "showHash" | "showInitial"} */ (
+     "show" + aShowReason
+   );
+-  Glean.aboutpreferences[gleanId].record({
++  Glean.aboutpreferences[gleanId]?.record({
+     value: category,
+     session: TAB_SESSION_ID,
+   });
+--- a/toolkit/mozapps/extensions/content/components/categories-box.mjs
++++ b/toolkit/mozapps/extensions/content/components/categories-box.mjs
+@@ -372,7 +372,7 @@
+   #handleChangeView(e) {
+     const viewId = NAME_TO_VIEW_ID.get(e.target.view);
+     if (viewId) {
+-      gViewController.loadView(viewId);
++      gViewController.loadView(viewId, Boolean(e.detail?.preview));
+     }
+   }
+ 
+--- a/browser/components/firefoxview/firefoxview.mjs
++++ b/browser/components/firefoxview/firefoxview.mjs
+@@ -121,7 +121,13 @@
+   }
+   window.addEventListener("hashchange", onHashChange);
+   window.addEventListener("change-view", function (event) {
+-    location.hash = event.target.getAttribute("view");
++    const view = event.target.getAttribute("view");
++    if (event.detail?.preview) {
++      history.replaceState(null, "", `#${view}`);
++      onHashChange();
++    } else {
++      location.hash = view;
++    }
+     window.scrollTo(0, 0);
+     recordNavigationTelemetry("category-navigation", event.target);
+   });
+--- a/toolkit/content/aboutNetworking.js
++++ b/toolkit/content/aboutNetworking.js
+@@ -884,11 +884,45 @@
+ 
+   // Event delegation on #categories element
+   let menu = document.getElementById("categories");
++  let hoverPreviewTimer = null;
++  let hoverPreviewTarget = null;
+   menu.addEventListener("click", function click(e) {
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTimer = null;
++    hoverPreviewTarget = null;
+     if (e.target && e.target.parentNode == menu) {
+       show(e.target);
+     }
+   });
++  menu.addEventListener("pointerover", function (e) {
++    if ((e.pointerType && e.pointerType !== "mouse") || e.buttons) {
++      return;
++    }
++    let item = e.target?.closest?.(".category");
++    if (!item || item.parentNode !== menu || item.hasAttribute("selected")) {
++      clearTimeout(hoverPreviewTimer);
++      hoverPreviewTimer = null;
++      hoverPreviewTarget = null;
++      return;
++    }
++    if (hoverPreviewTarget === item) {
++      return;
++    }
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTarget = item;
++    hoverPreviewTimer = setTimeout(() => {
++      hoverPreviewTimer = null;
++      if (hoverPreviewTarget === item && !item.hasAttribute("selected")) {
++        hoverPreviewTarget = null;
++        show(item);
++      }
++    }, 60);
++  });
++  menu.addEventListener("pointerleave", function () {
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTimer = null;
++    hoverPreviewTarget = null;
++  });
+ 
+   let clearHTTPCache = document.getElementById("clearHTTPCache");
+   clearHTTPCache.addEventListener("click", async function () {
+--- a/toolkit/content/aboutTelemetry.js
++++ b/toolkit/content/aboutTelemetry.js
+@@ -1902,11 +1902,45 @@
+   RawPayloadData.attachObservers();
+ 
+   let menu = document.getElementById("categories");
++  let hoverPreviewTimer = null;
++  let hoverPreviewTarget = null;
+   menu.addEventListener("click", e => {
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTimer = null;
++    hoverPreviewTarget = null;
+     if (e.target && e.target.parentNode == menu) {
+       show(e.target);
+     }
+   });
++  menu.addEventListener("pointerover", e => {
++    if ((e.pointerType && e.pointerType !== "mouse") || e.buttons) {
++      return;
++    }
++    let item = e.target?.closest?.(".category");
++    if (!item || item.parentNode !== menu || item.hasAttribute("selected")) {
++      clearTimeout(hoverPreviewTimer);
++      hoverPreviewTimer = null;
++      hoverPreviewTarget = null;
++      return;
++    }
++    if (hoverPreviewTarget === item) {
++      return;
++    }
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTarget = item;
++    hoverPreviewTimer = setTimeout(() => {
++      hoverPreviewTimer = null;
++      if (hoverPreviewTarget === item && !item.hasAttribute("selected")) {
++        hoverPreviewTarget = null;
++        show(item);
++      }
++    }, 60);
++  });
++  menu.addEventListener("pointerleave", () => {
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTimer = null;
++    hoverPreviewTarget = null;
++  });
+ 
+   let search = document.getElementById("search");
+   search.addEventListener("input", Search.searchHandler);
+--- a/toolkit/components/aboutinference/content/aboutInference.js
++++ b/toolkit/components/aboutinference/content/aboutInference.js
+@@ -1648,7 +1648,12 @@
+  */
+ window.onload = async function () {
+   let menu = document.getElementById("categories");
++  let hoverPreviewTimer = null;
++  let hoverPreviewTarget = null;
+   menu.addEventListener("click", function click(e) {
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTimer = null;
++    hoverPreviewTarget = null;
+     if (
+       e.target?.parentNode == menu &&
+       e.target.classList.contains("category")
+@@ -1656,6 +1661,35 @@
+       showTab(e.target);
+     }
+   });
++  menu.addEventListener("pointerover", function (e) {
++    if ((e.pointerType && e.pointerType !== "mouse") || e.buttons) {
++      return;
++    }
++    let item = e.target?.closest?.(".category");
++    if (!item || item.parentNode !== menu || item.hasAttribute("selected")) {
++      clearTimeout(hoverPreviewTimer);
++      hoverPreviewTimer = null;
++      hoverPreviewTarget = null;
++      return;
++    }
++    if (hoverPreviewTarget === item) {
++      return;
++    }
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTarget = item;
++    hoverPreviewTimer = setTimeout(() => {
++      hoverPreviewTimer = null;
++      if (hoverPreviewTarget === item && !item.hasAttribute("selected")) {
++        hoverPreviewTarget = null;
++        showTab(item);
++      }
++    }, 60);
++  });
++  menu.addEventListener("pointerleave", function () {
++    clearTimeout(hoverPreviewTimer);
++    hoverPreviewTimer = null;
++    hoverPreviewTarget = null;
++  });
+ 
+   showTab(document.getElementById("category-local-inference"));
+   for (const tab of document.querySelectorAll(".subtabs [role='tab']")) {
