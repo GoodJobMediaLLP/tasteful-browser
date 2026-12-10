@@ -393,6 +393,9 @@ jobs:
               MERGE_ARGS=(--merge-checksums /tmp/prev-sums/SHA256SUMS.txt)
             fi
           fi
+          if [ "${{ inputs.platforms || 'all' }}" != "all" ]; then
+            rm -f ./all-artifacts/tasteful-browser-*.source.tar.gz ./all-artifacts/tasteful-browser-*.source.tar.gz.sha256sum
+          fi
           python3 ./scripts/packaging/render-manifests.py \
             --version "${{ needs.prepare-source.outputs.version }}" \
             --tag "${TAG}" \
@@ -401,7 +404,6 @@ jobs:
           if [ "${{ inputs.platforms || 'all' }}" != "all" ]; then
             [ "${{ inputs.platforms }}" = "linux" ] || rm -f ./all-artifacts/PKGBUILD
             [ "${{ inputs.platforms }}" = "macos" ] || rm -f ./all-artifacts/tasteful-browser.rb
-            rm -f ./all-artifacts/tasteful-browser-*.source.tar.gz ./all-artifacts/tasteful-browser-*.source.tar.gz.sha256sum
           fi
           ls -lh ./all-artifacts
 
