@@ -41,25 +41,25 @@
          Z"/>
     </clipPath>
 
-    <!-- Soft diffused macOS ambient + contact tile shadow -->
+    <!-- Soft diffused electric-blue ambient + contact tile shadow -->
     <filter id="tileShadow" x="-25%" y="-18%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#1a245c" flood-opacity="0.16"/>
-      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#121942" flood-opacity="0.10"/>
+      <feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#082a7a" flood-opacity="0.22"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#051c54" flood-opacity="0.14"/>
     </filter>
 
-    <!-- Rich, soft colored drop shadow under frosted V3 emblem -->
+    <!-- Crisp deep-cobalt drop shadow under electric neon-yellow V3 emblem -->
     <filter id="logoShadow" x="-30%" y="-30%" width="160%" height="160%">
-      <!-- Wide soft plum shadow -->
+      <!-- Wide rich electric-cobalt shadow -->
       <feGaussianBlur in="SourceAlpha" stdDeviation="9" result="b1"/>
       <feOffset in="b1" dx="-3.5" dy="7" result="o1"/>
-      <feFlood flood-color="#231b6e" flood-opacity="0.38" result="c1"/>
+      <feFlood flood-color="#041b8a" flood-opacity="0.50" result="c1"/>
       <feComposite in="c1" in2="o1" operator="in" result="s1"/>
       <!-- Tight crisp contact shadow -->
       <feGaussianBlur in="SourceAlpha" stdDeviation="2.6" result="b2"/>
       <feOffset in="b2" dx="-1.2" dy="2.6" result="o2"/>
-      <feFlood flood-color="#191254" flood-opacity="0.28" result="c2"/>
+      <feFlood flood-color="#021263" flood-opacity="0.38" result="c2"/>
       <feComposite in="c2" in2="o2" operator="in" result="s2"/>
-      <!-- Combine shadows and cut out interior so frosted translucency stays crystal pure! -->
+      <!-- Combine shadows and cut out interior so yellow fill stays 100% pure -->
       <feMerge result="both">
         <feMergeNode in="s1"/>
         <feMergeNode in="s2"/>
@@ -72,115 +72,92 @@
       <feGaussianBlur stdDeviation="3.2"/>
     </filter>
 
-    <!-- Soft blur for velvety frosted inner logo bevel -->
+    <!-- Soft blur for luminous inner logo bevel -->
     <filter id="logoSoftEdge" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur stdDeviation="4.5"/>
     </filter>
 
-    <!-- Subtle inner pillow shadow for 3D soft-touch frosted feel -->
+    <!-- Subtle inner pillow highlight for sculpted electric-neon feel -->
     <filter id="logoInnerGlow" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur stdDeviation="2.0"/>
     </filter>
 
-    <!-- Silky zero-mud Botanical Prism mesh: Mint-Emerald -> Lemon-Gold -> Tangerine -> Hot Pink -> Orchid -> Violet -> Cobalt -> Aqua -->
-    <linearGradient id="meshBase" x1="8%" y1="88%" x2="92%" y2="12%">
-      <stop offset="0%" stop-color="#7c56ff"/>
-      <stop offset="24%" stop-color="#3898ff"/>
-      <stop offset="50%" stop-color="#2ae6b8"/>
-      <stop offset="76%" stop-color="#b8fa48"/>
-      <stop offset="100%" stop-color="#ffe83b"/>
+    <!-- Pure Neon Blue gradient anchored on Tasteful Browser toggle blue (#4a94fb) -->
+    <linearGradient id="meshBase" x1="8%" y1="90%" x2="92%" y2="10%">
+      <stop offset="0%" stop-color="#0c46ff"/>
+      <stop offset="28%" stop-color="#2c74ff"/>
+      <stop offset="54%" stop-color="#4a94fb"/>
+      <stop offset="80%" stop-color="#22b8ff"/>
+      <stop offset="100%" stop-color="#00dbff"/>
     </linearGradient>
 
-    <!-- Bottom-left electric iris-violet -->
-    <radialGradient id="bloomIrisBL" cx="12%" cy="88%" r="56%">
-      <stop offset="0%" stop-color="#7d4eff" stop-opacity="1"/>
-      <stop offset="48%" stop-color="#6a62ff" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#4886ff" stop-opacity="0"/>
+    <!-- Bottom-left deep electric cobalt-royal blue anchor -->
+    <radialGradient id="bloomCobaltBL" cx="12%" cy="88%" r="58%">
+      <stop offset="0%" stop-color="#0a3af5" stop-opacity="1"/>
+      <stop offset="48%" stop-color="#1d60ff" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#4a94fb" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Mid-left bright cobalt-azure -->
-    <radialGradient id="bloomCobaltLeft" cx="8%" cy="48%" r="48%">
-      <stop offset="0%" stop-color="#348bff" stop-opacity="0.96"/>
-      <stop offset="55%" stop-color="#32b2ff" stop-opacity="0.55"/>
-      <stop offset="100%" stop-color="#2ed8ff" stop-opacity="0"/>
+    <!-- Center-mid signature Tasteful Browser toggle blue (#4a94fb) bloom -->
+    <radialGradient id="bloomToggleCenter" cx="46%" cy="52%" r="58%">
+      <stop offset="0%" stop-color="#4a94fb" stop-opacity="0.92"/>
+      <stop offset="56%" stop-color="#4a94fb" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#4a94fb" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Top-left luminous aqua-cyan -->
-    <radialGradient id="bloomAquaTL" cx="14%" cy="12%" r="52%">
-      <stop offset="0%" stop-color="#29deff" stop-opacity="1"/>
-      <stop offset="50%" stop-color="#24e5d8" stop-opacity="0.75"/>
-      <stop offset="100%" stop-color="#22e8a4" stop-opacity="0"/>
+    <!-- Top-left bright electric azure-sky bloom -->
+    <radialGradient id="bloomAzureTL" cx="14%" cy="14%" r="52%">
+      <stop offset="0%" stop-color="#3fa8ff" stop-opacity="0.95"/>
+      <stop offset="52%" stop-color="#4a94fb" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#2575ff" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Top-center lush emerald-mint -->
-    <radialGradient id="bloomEmeraldTop" cx="44%" cy="8%" r="46%">
-      <stop offset="0%" stop-color="#20e69a" stop-opacity="0.98"/>
-      <stop offset="52%" stop-color="#5ef07a" stop-opacity="0.68"/>
-      <stop offset="100%" stop-color="#a8fa46" stop-opacity="0"/>
+    <!-- Top-right high-voltage neon electric cyan-blue highlight -->
+    <radialGradient id="bloomNeonCyanTR" cx="89%" cy="11%" r="52%">
+      <stop offset="0%" stop-color="#00e0ff" stop-opacity="1"/>
+      <stop offset="44%" stop-color="#1ec4ff" stop-opacity="0.82"/>
+      <stop offset="78%" stop-color="#4a94fb" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#4a94fb" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Bottom-center radiant orchid-magenta bridging Violet BL to Hot Pink BR -->
-    <radialGradient id="bloomOrchidBot" cx="48%" cy="94%" r="50%">
-      <stop offset="0%" stop-color="#cc4ef7" stop-opacity="0.95"/>
-      <stop offset="52%" stop-color="#e84dc8" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#ff529c" stop-opacity="0"/>
+    <!-- Bottom-right intense electric sapphire blue (pure blue, zero purple) -->
+    <radialGradient id="bloomRoyalBR" cx="88%" cy="88%" r="52%">
+      <stop offset="0%" stop-color="#1c62ff" stop-opacity="0.96"/>
+      <stop offset="50%" stop-color="#3883ff" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#4a94fb" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Bottom-right juicy hot pink-berry -->
-    <radialGradient id="bloomPinkBR" cx="88%" cy="88%" r="54%">
-      <stop offset="0%" stop-color="#ff4a98" stop-opacity="1"/>
-      <stop offset="46%" stop-color="#ff5784" stop-opacity="0.86"/>
-      <stop offset="80%" stop-color="#ff7568" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="#ff9447" stop-opacity="0"/>
-    </radialGradient>
-
-    <!-- Mid-right luminous tangerine-coral bridge (painted OVER green & pink so transition is pure golden-peach, ZERO olive mud!) -->
-    <radialGradient id="bloomPeachRight" cx="94%" cy="50%" r="48%">
-      <stop offset="0%" stop-color="#ff8a3d" stop-opacity="0.98"/>
-      <stop offset="42%" stop-color="#ffa33b" stop-opacity="0.82"/>
-      <stop offset="74%" stop-color="#ffc83d" stop-opacity="0.42"/>
-      <stop offset="100%" stop-color="#ffe63d" stop-opacity="0"/>
-    </radialGradient>
-
-    <!-- Top-right sunny lemon-gold bloom (bridges Emerald-Lime Top cleanly into Tangerine-Peach Right!) -->
-    <radialGradient id="bloomLemonTR" cx="88%" cy="14%" r="46%">
-      <stop offset="0%" stop-color="#ffea3b" stop-opacity="1"/>
-      <stop offset="45%" stop-color="#ffe038" stop-opacity="0.88"/>
-      <stop offset="78%" stop-color="#ffbe38" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#ff9e38" stop-opacity="0"/>
-    </radialGradient>
-
-    <!-- Soft glass rim highlight gradient around tile perimeter -->
-    <linearGradient id="tileRimGrad" x1="50%" y1="0%" x2="50%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.44"/>
-      <stop offset="14%" stop-color="#ffffff" stop-opacity="0.13"/>
-      <stop offset="86%" stop-color="#ffffff" stop-opacity="0.09"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.40"/>
+    <!-- Soft neon-ice glass rim highlight gradient around tile perimeter -->
+    <linearGradient id="tileRimGrad" x1="82%" y1="6%" x2="18%" y2="94%">
+      <stop offset="0%" stop-color="#d8faff" stop-opacity="0.68"/>
+      <stop offset="20%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="82%" stop-color="#a8d8ff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#7eb8ff" stop-opacity="0.45"/>
     </linearGradient>
 
-    <!-- Solid satin ceramic fill for V3 emblem with subtle cool-to-warm depth -->
-    <linearGradient id="logoFrostFill" x1="14%" y1="88%" x2="86%" y2="12%">
-      <stop offset="0%" stop-color="#f2ecff" stop-opacity="0.92"/>
-      <stop offset="28%" stop-color="#f5f9ff" stop-opacity="0.95"/>
-      <stop offset="56%" stop-color="#f9fffb" stop-opacity="0.97"/>
-      <stop offset="80%" stop-color="#fefff8" stop-opacity="0.99"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="1"/>
+    <!-- High-voltage Valorant Neon electric yellow fill for V3 emblem -->
+    <linearGradient id="logoYellowFill" x1="12%" y1="88%" x2="88%" y2="12%">
+      <stop offset="0%" stop-color="#ffd200"/>
+      <stop offset="28%" stop-color="#ffe50a"/>
+      <stop offset="58%" stop-color="#fff01c"/>
+      <stop offset="84%" stop-color="#fff73d"/>
+      <stop offset="100%" stop-color="#ffff5e"/>
     </linearGradient>
 
-    <!-- Soft sunlit satin sheen blooming from top-right across V3 -->
-    <radialGradient id="logoSunSheen" cx="82%" cy="18%" r="72%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
-      <stop offset="38%" stop-color="#fdfff8" stop-opacity="0.76"/>
-      <stop offset="75%" stop-color="#f7feff" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#f7feff" stop-opacity="0.14"/>
+    <!-- Broad luminous electric-lemon sheen across V3 (stays vividly neon yellow, no pale hotspot) -->
+    <radialGradient id="logoSunSheen" cx="82%" cy="18%" r="82%">
+      <stop offset="0%" stop-color="#ffffa3" stop-opacity="0.54"/>
+      <stop offset="38%" stop-color="#fff852" stop-opacity="0.36"/>
+      <stop offset="74%" stop-color="#ffee1f" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#ffe600" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Crisp satin rim highlight on V3 emblem -->
+    <!-- Crisp luminous neon-lemon specular rim highlight on V3 emblem -->
     <linearGradient id="logoRimGrad" x1="82%" y1="8%" x2="18%" y2="92%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
-      <stop offset="45%" stop-color="#fcfffa" stop-opacity="0.88"/>
-      <stop offset="78%" stop-color="#f2eeff" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="0%" stop-color="#ffffcf" stop-opacity="0.98"/>
+      <stop offset="45%" stop-color="#fffa75" stop-opacity="0.86"/>
+      <stop offset="78%" stop-color="#ffe82e" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#fff663" stop-opacity="0.90"/>
     </linearGradient>
   </defs>
 
@@ -189,27 +166,24 @@
     <path d="M 256.00 40.00 C 363.18 40.00, 407.62 40.78, 437.42 70.58 C 467.22 100.38, 468.00 144.82, 468.00 252.00 C 468.00 359.18, 467.22 403.62, 437.42 433.42 C 407.62 463.22, 363.18 464.00, 256.00 464.00 C 148.82 464.00, 104.38 463.22, 74.58 433.42 C 44.78 403.62, 44.00 359.18, 44.00 252.00 C 44.00 144.82, 44.78 100.38, 74.58 70.58 C 104.38 40.78, 148.82 40.00, 256.00 40.00 Z" fill="url(#meshBase)"/>
   </g>
 
-  <!-- Vibrant sunset-prism mesh + soft molded glass inner bevel -->
+  <!-- Neon electric-blue gradient mesh + soft molded glass inner bevel -->
   <g clip-path="url(#tileClip)">
     <rect x="44" y="40" width="424" height="424" fill="url(#meshBase)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomIrisBL)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomCobaltLeft)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomAquaTL)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomEmeraldTop)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomOrchidBot)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomPinkBR)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomPeachRight)"/>
-    <rect x="44" y="40" width="424" height="424" fill="url(#bloomLemonTR)"/>
+    <rect x="44" y="40" width="424" height="424" fill="url(#bloomCobaltBL)"/>
+    <rect x="44" y="40" width="424" height="424" fill="url(#bloomRoyalBR)"/>
+    <rect x="44" y="40" width="424" height="424" fill="url(#bloomToggleCenter)"/>
+    <rect x="44" y="40" width="424" height="424" fill="url(#bloomAzureTL)"/>
+    <rect x="44" y="40" width="424" height="424" fill="url(#bloomNeonCyanTR)"/>
 
     <!-- Soft feathered molded-glass inner edge glow -->
     <path d="M 256.00 40.00 C 363.18 40.00, 407.62 40.78, 437.42 70.58 C 467.22 100.38, 468.00 144.82, 468.00 252.00 C 468.00 359.18, 467.22 403.62, 437.42 433.42 C 407.62 463.22, 363.18 464.00, 256.00 464.00 C 148.82 464.00, 104.38 463.22, 74.58 433.42 C 44.78 403.62, 44.00 359.18, 44.00 252.00 C 44.00 144.82, 44.78 100.38, 74.58 70.58 C 104.38 40.78, 148.82 40.00, 256.00 40.00 Z" fill="none" stroke="url(#tileRimGrad)" stroke-width="8" opacity="0.72" filter="url(#softGlow)"/>
     <!-- Delicate crisp outer lip catchlight -->
-    <path d="M 256.00 40.00 C 363.18 40.00, 407.62 40.78, 437.42 70.58 C 467.22 100.38, 468.00 144.82, 468.00 252.00 C 468.00 359.18, 467.22 403.62, 437.42 433.42 C 407.62 463.22, 363.18 464.00, 256.00 464.00 C 148.82 464.00, 104.38 463.22, 74.58 433.42 C 44.78 403.62, 44.00 359.18, 44.00 252.00 C 44.00 144.82, 44.78 100.38, 74.58 70.58 C 104.38 40.78, 148.82 40.00, 256.00 40.00 Z" fill="none" stroke="url(#tileRimGrad)" stroke-width="1.8" opacity="0.40"/>
+    <path d="M 256.00 40.00 C 363.18 40.00, 407.62 40.78, 437.42 70.58 C 467.22 100.38, 468.00 144.82, 468.00 252.00 C 468.00 359.18, 467.22 403.62, 437.42 433.42 C 407.62 463.22, 363.18 464.00, 256.00 464.00 C 148.82 464.00, 104.38 463.22, 74.58 433.42 C 44.78 403.62, 44.00 359.18, 44.00 252.00 C 44.00 144.82, 44.78 100.38, 74.58 70.58 C 104.38 40.78, 148.82 40.00, 256.00 40.00 Z" fill="none" stroke="url(#tileRimGrad)" stroke-width="1.8" opacity="0.45"/>
   </g>
 
   <!-- V3 Emblem (centered 296x296 inside 424x424 tile -> ~70% Apple HIG visual proportion) -->
   <g transform="translate(108, 104) scale(1.48)">
-    <!-- Soft rich plum-violet cast shadow -->
+    <!-- Deep electric-cobalt cast shadow -->
     <path d="M 84.06 100.00
          C 55.74 100.00, 36.32 89.13, 24.70 79.17
          C 13.08 69.21, 0.40 52.56, 0.40 28.29
@@ -245,7 +219,7 @@
          L 84.06 100.00
          Z" fill="#000" filter="url(#logoShadow)"/>
 
-    <!-- Frosted translucent pearlescent body (lets real mesh colors glow softly through bottom-left!) -->
+    <!-- Vibrant electric neon-yellow body with sculpted luminous highlight -->
     <g clip-path="url(#logoClip)">
       <path d="M 84.06 100.00
          C 55.74 100.00, 36.32 89.13, 24.70 79.17
@@ -280,10 +254,10 @@
          C 0.40 105.30, 0.43 103.14, 1.98 101.58
          C 3.54 100.03, 5.70 100.00, 10.36 100.00
          L 84.06 100.00
-         Z" fill="url(#logoFrostFill)"/>
+         Z" fill="url(#logoYellowFill)"/>
       <rect x="0" y="0" width="200" height="200" fill="url(#logoSunSheen)"/>
 
-      <!-- Soft inner frosted pillow glow along perimeter -->
+      <!-- Soft inner neon-yellow pillow glow along perimeter -->
       <path d="M 84.06 100.00
          C 55.74 100.00, 36.32 89.13, 24.70 79.17
          C 13.08 69.21, 0.40 52.56, 0.40 28.29
@@ -317,8 +291,8 @@
          C 0.40 105.30, 0.43 103.14, 1.98 101.58
          C 3.54 100.03, 5.70 100.00, 10.36 100.00
          L 84.06 100.00
-         Z" fill="none" stroke="#ffffff" stroke-opacity="0.52" stroke-width="7" filter="url(#logoSoftEdge)"/>
-      <!-- Crisp luminous frosted-edge specular catchlight -->
+         Z" fill="none" stroke="#ffffad" stroke-opacity="0.54" stroke-width="7" filter="url(#logoSoftEdge)"/>
+      <!-- Crisp luminous specular catchlight rim -->
       <path d="M 84.06 100.00
          C 55.74 100.00, 36.32 89.13, 24.70 79.17
          C 13.08 69.21, 0.40 52.56, 0.40 28.29
