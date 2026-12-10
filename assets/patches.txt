@@ -118,3 +118,6 @@ patches/ui-patches/tasteful-extension-drag-and-tab-badges.patch
 patches/tasteful-instant-icon-loading.patch
 patches/ui-patches/newtab-sponsorblock-stats.patch
 patches/tasteful-sync-stream-microtask-level.patch
+patches/ui-patches/tasteful-downloads-manager-redesign.patch
+patches/ui-patches/tasteful-history-sidebar-redesign.patch
+patches/ui-patches/tasteful-legacy-pages-retheme.patch

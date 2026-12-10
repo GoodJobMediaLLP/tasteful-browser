@@ -1,0 +1,1510 @@
+Tasteful Browser: Redesign Download Manager (about:downloads) and open Show All Downloads in-tab
+---
+diff --git a/browser/base/content/browser-commands.js b/browser/base/content/browser-commands.js
+--- a/browser/base/content/browser-commands.js
++++ b/browser/base/content/browser-commands.js
+@@ -601,11 +601,7 @@
+   },
+ 
+   downloadsUI() {
+-    if (PrivateBrowsingUtils.isWindowPrivate(window)) {
+-      openTrustedLinkIn("about:downloads", "tab");
+-    } else {
+-      PlacesCommandHook.showPlacesOrganizer("Downloads");
+-    }
++    switchToTabHavingURI("about:downloads", true);
+   },
+ 
+   forceEncodingDetection() {
+diff --git a/browser/components/downloads/content/contentAreaDownloadsView.xhtml b/browser/components/downloads/content/contentAreaDownloadsView.xhtml
+--- a/browser/components/downloads/content/contentAreaDownloadsView.xhtml
++++ b/browser/components/downloads/content/contentAreaDownloadsView.xhtml
+@@ -4,7 +4,7 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+-<?csp default-src chrome:; img-src chrome: moz-icon:; object-src 'none'; ?>
++<?csp default-src chrome:; img-src chrome: resource: moz-icon:; style-src chrome: 'unsafe-inline'; object-src 'none'; ?>
+ 
+ <!DOCTYPE window>
+ 
+@@ -14,6 +14,7 @@
+         xmlns:html="http://www.w3.org/1999/xhtml">
+ 
+   <linkset>
++    <html:link rel="icon" href="chrome://browser/skin/downloads/downloads.svg" />
+     <html:link rel="stylesheet" href="chrome://global/skin/global.css" />
+     <html:link
+       rel="stylesheet"
+@@ -49,13 +50,136 @@
+   </keyset>
+ #endif
+ 
+-  <richlistbox flex="1"
+-               seltype="multiple"
+-               id="downloadsListBox"
+-               class="allDownloadsListBox"
+-               context="downloadsContextMenu"/>
+-  <description id="downloadsListEmptyDescription"
+-               data-l10n-id="downloads-list-empty"/>
++  <html:header id="downloadsHeader">
++    <html:div id="downloadsHeaderInner">
++      <html:div id="downloadsTitleRow">
++        <html:div id="downloadsTitleGroup">
++          <html:div id="downloadsHeroIcon" aria-hidden="true"/>
++          <html:div id="downloadsTitleText">
++            <html:h1 id="downloadsPageTitle">Downloads</html:h1>
++            <html:p id="downloadsStatsSummary"/>
++          </html:div>
++        </html:div>
++        <html:div id="downloadsHeaderActions">
++          <html:button id="openDownloadsFolderButton"
++                       type="button"
++                       class="tbDownloadsActionBtn"
++                       title="Open downloads folder">
++            <html:span class="tbBtnIcon tbIconFolder" aria-hidden="true"/>
++            <html:span class="tbBtnLabel">Open folder</html:span>
++          </html:button>
++          <html:button id="clearDownloadsButton"
++                       type="button"
++                       class="tbDownloadsActionBtn"
++                       title="Clears completed, canceled and failed downloads"
++                       disabled="disabled">
++            <html:span class="tbBtnIcon tbIconTrash" aria-hidden="true"/>
++            <html:span class="tbBtnLabel">Clear downloads</html:span>
++          </html:button>
++          <html:button id="downloadsSettingsButton"
++                       type="button"
++                       class="tbDownloadsActionBtn tbIconOnlyBtn"
++                       aria-label="Download settings"
++                       title="Download settings">
++            <html:span class="tbBtnIcon tbIconSettings" aria-hidden="true"/>
++          </html:button>
++        </html:div>
++      </html:div>
++
++      <html:div id="downloadsControlsRow">
++        <html:div id="downloadsSearchWrap">
++          <html:span class="tbSearchIcon" aria-hidden="true"/>
++          <html:input id="downloadsSearchInput"
++                      type="search"
++                      placeholder="Search downloads…"
++                      autocomplete="off"
++                      spellcheck="false"
++                      aria-label="Search downloads"/>
++          <html:button id="downloadsSearchClear"
++                       type="button"
++                       aria-label="Clear search"
++                       title="Clear search"
++                       hidden="hidden"/>
++        </html:div>
++
++        <html:div id="downloadsFilterPills" role="tablist" aria-label="Filter downloads">
++          <html:button type="button"
++                       class="tbFilterPill"
++                       role="tab"
++                       aria-selected="true"
++                       data-filter="all">
++            <html:span class="tbFilterLabel">All</html:span>
++            <html:span class="tbFilterCount" data-count-for="all">0</html:span>
++          </html:button>
++          <html:button type="button"
++                       class="tbFilterPill"
++                       role="tab"
++                       aria-selected="false"
++                       data-filter="active">
++            <html:span class="tbFilterLabel">Active</html:span>
++            <html:span class="tbFilterCount" data-count-for="active">0</html:span>
++          </html:button>
++          <html:button type="button"
++                       class="tbFilterPill"
++                       role="tab"
++                       aria-selected="false"
++                       data-filter="attention">
++            <html:span class="tbFilterLabel">Paused &amp; Failed</html:span>
++            <html:span class="tbFilterCount" data-count-for="attention">0</html:span>
++          </html:button>
++          <html:button type="button"
++                       class="tbFilterPill"
++                       role="tab"
++                       aria-selected="false"
++                       data-filter="completed">
++            <html:span class="tbFilterLabel">Completed</html:span>
++            <html:span class="tbFilterCount" data-count-for="completed">0</html:span>
++          </html:button>
++        </html:div>
++      </html:div>
++    </html:div>
++  </html:header>
++
++  <vbox id="downloadsMain" flex="1">
++    <richlistbox flex="1"
++                 seltype="multiple"
++                 id="downloadsListBox"
++                 class="allDownloadsListBox"
++                 context="downloadsContextMenu"/>
++
++    <html:div id="downloadsEmptyState" class="tbDownloadsStateCard">
++      <html:div class="tbStateIconWell" aria-hidden="true">
++        <html:span class="tbStateIcon tbIconDownloads"/>
++      </html:div>
++      <description id="downloadsListEmptyDescription"
++                   data-l10n-id="downloads-list-empty"/>
++      <html:p class="tbStateHint">
++        Files you download appear here. Drop or paste any download link anywhere on this page to start downloading.
++      </html:p>
++      <html:button id="emptyOpenFolderButton"
++                   type="button"
++                   class="tbDownloadsActionBtn">
++        <html:span class="tbBtnIcon tbIconFolder" aria-hidden="true"/>
++        <html:span class="tbBtnLabel">Open downloads folder</html:span>
++      </html:button>
++    </html:div>
++
++    <html:div id="downloadsNoMatchesState" class="tbDownloadsStateCard" hidden="hidden">
++      <html:div class="tbStateIconWell" aria-hidden="true">
++        <html:span class="tbStateIcon tbIconSearch"/>
++      </html:div>
++      <html:p class="tbStateTitle">No matching downloads</html:p>
++      <html:p class="tbStateHint">
++        Try a different search term or switch back to all downloads.
++      </html:p>
++      <html:button id="resetFiltersButton"
++                   type="button"
++                   class="tbDownloadsActionBtn">
++        <html:span class="tbBtnLabel">Show all downloads</html:span>
++      </html:button>
++    </html:div>
++  </vbox>
++
+ #include downloadsCommands.inc.xhtml
+ #include downloadsContextMenu.inc.xhtml
+ </window>
+diff --git a/browser/components/downloads/content/contentAreaDownloadsView.js b/browser/components/downloads/content/contentAreaDownloadsView.js
+--- a/browser/components/downloads/content/contentAreaDownloadsView.js
++++ b/browser/components/downloads/content/contentAreaDownloadsView.js
+@@ -7,28 +7,49 @@
+ const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
+   "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
+ );
++const { DownloadUtils } = ChromeUtils.importESModule(
++  "resource://gre/modules/DownloadUtils.sys.mjs"
++);
++
++const HTML_NS = "http://www.w3.org/1999/xhtml";
+ 
+ var ContentAreaDownloadsView = {
++  _view: null,
++  _listBox: null,
++  _activeFilter: "all",
++  _searchTerm: "",
++  _refreshQueued: false,
++  _dragDepth: 0,
++
+   init() {
+-    let box = document.getElementById("downloadsListBox");
++    let box = (this._listBox = document.getElementById("downloadsListBox"));
+     let suppressionFlag = DownloadsCommon.SUPPRESS_CONTENT_AREA_DOWNLOADS_OPEN;
+     box.addEventListener(
+       "InitialDownloadsLoaded",
+       () => {
+         // Set focus to Downloads list once it is created
+         // And prevent it from showing the focus ring around the richlistbox (Bug 1702694)
+-        document
+-          .getElementById("downloadsListBox")
+-          .focus({ focusVisible: false });
++        box.focus({ focusVisible: false });
+         // Pause the indicator if the browser is active.
+         if (document.visibilityState === "visible") {
+           DownloadsCommon.getIndicatorData(window).attentionSuppressed |=
+             suppressionFlag;
+         }
++        this._enhanceVisibleCards();
++        this._scheduleSummaryRefresh();
+       },
+       { once: true }
+     );
+-    let view = new DownloadsPlacesView(box, true, suppressionFlag);
++
++    let view = (this._view = new DownloadsPlacesView(
++      box,
++      true,
++      suppressionFlag
++    ));
++
++    this._hookViewLifecycle(view);
++    this._bindControls();
++
+     document.addEventListener("visibilitychange", () => {
+       let indicator = DownloadsCommon.getIndicatorData(window);
+       if (document.visibilityState === "visible") {
+@@ -37,10 +58,465 @@
+         indicator.attentionSuppressed &= ~suppressionFlag;
+       }
+     });
++
+     // Do not display the Places downloads in private windows
+     if (!PrivateBrowsingUtils.isContentWindowPrivate(window)) {
+       view.place = "place:transition=7&sort=4";
+     }
++
++    this._scheduleSummaryRefresh();
++  },
++
++  _hookViewLifecycle(view) {
++    let self = this;
++
++    let origAdded = view.onDownloadAdded.bind(view);
++    view.onDownloadAdded = function (download, options) {
++      origAdded(download, options);
++      let shell = view._viewItemsForDownloads.get(download);
++      if (shell?.element) {
++        shell.element.hidden = !self._matchesCurrentFilters(shell);
++        if (shell.active) {
++          self._decorateCard(shell.element);
++        }
++      }
++      if (!view.batchFragment) {
++        self._scheduleSummaryRefresh();
++      }
++    };
++
++    let origChanged = view.onDownloadChanged.bind(view);
++    view.onDownloadChanged = function (download) {
++      origChanged(download);
++      let shell = view._viewItemsForDownloads.get(download);
++      if (shell?.element) {
++        if (shell.active) {
++          self._decorateCard(shell.element);
++        }
++        let shouldShow = self._matchesCurrentFilters(shell);
++        if (shell.element.hidden === shouldShow) {
++          shell.element.hidden = !shouldShow;
++        }
++      }
++      self._scheduleSummaryRefresh();
++    };
++
++    let origRemoved = view.onDownloadRemoved.bind(view);
++    view.onDownloadRemoved = function (download) {
++      origRemoved(download);
++      if (!view.batchFragment) {
++        self._scheduleSummaryRefresh();
++      }
++    };
++
++    let origBatchEnded = view.onDownloadBatchEnded.bind(view);
++    view.onDownloadBatchEnded = function () {
++      origBatchEnded();
++      self._applyFilters();
++      self._enhanceVisibleCards();
++      self._scheduleSummaryRefresh();
++    };
++
++    let origEnsureActive = view._internalEnsureVisibleElementsAreActive.bind(
++      view
++    );
++    view._internalEnsureVisibleElementsAreActive = function () {
++      origEnsureActive();
++      self._enhanceVisibleCards();
++    };
++  },
++
++  _bindControls() {
++    let searchInput = document.getElementById("downloadsSearchInput");
++    let searchClear = document.getElementById("downloadsSearchClear");
++    let filterPills = document.querySelectorAll(".tbFilterPill");
++    let openFolderBtn = document.getElementById("openDownloadsFolderButton");
++    let emptyOpenFolderBtn = document.getElementById("emptyOpenFolderButton");
++    let clearBtn = document.getElementById("clearDownloadsButton");
++    let settingsBtn = document.getElementById("downloadsSettingsButton");
++    let resetFiltersBtn = document.getElementById("resetFiltersButton");
++
++    if (searchInput) {
++      searchInput.addEventListener("input", () => {
++        this._searchTerm = searchInput.value.trim();
++        if (searchClear) {
++          searchClear.hidden = !this._searchTerm;
++        }
++        this._applyFilters();
++      });
++
++      searchInput.addEventListener("keydown", event => {
++        if (event.key === "Escape") {
++          if (searchInput.value) {
++            searchInput.value = "";
++            this._searchTerm = "";
++            if (searchClear) {
++              searchClear.hidden = true;
++            }
++            this._applyFilters();
++          }
++          this._listBox.focus({ focusVisible: false });
++          event.preventDefault();
++        } else if (event.key === "ArrowDown") {
++          this._listBox.focus({ focusVisible: false });
++          event.preventDefault();
++        }
++      });
++    }
++
++    if (searchClear) {
++      searchClear.addEventListener("click", () => {
++        searchInput.value = "";
++        this._searchTerm = "";
++        searchClear.hidden = true;
++        this._applyFilters();
++        searchInput.focus();
++      });
++    }
++
++    for (let pill of filterPills) {
++      pill.addEventListener("click", () => {
++        let nextFilter = pill.dataset.filter || "all";
++        if (this._activeFilter === nextFilter) {
++          return;
++        }
++        this._activeFilter = nextFilter;
++        for (let other of filterPills) {
++          other.setAttribute(
++            "aria-selected",
++            other === pill ? "true" : "false"
++          );
++        }
++        this._applyFilters();
++      });
++    }
++
++    let openDownloadsDir = async () => {
++      try {
++        let dirPath = await Downloads.getPreferredDownloadsDirectory();
++        let dirFile = new FileUtils.File(dirPath);
++        if (!dirFile.exists()) {
++          dirFile.create(Ci.nsIFile.DIRECTORY_TYPE, FileUtils.PERMS_DIRECTORY);
++        }
++        try {
++          dirFile.launch();
++        } catch {
++          dirFile.reveal();
++        }
++      } catch (ex) {
++        console.error("Failed to open downloads folder:", ex);
++      }
++    };
++
++    openFolderBtn?.addEventListener("click", openDownloadsDir);
++    emptyOpenFolderBtn?.addEventListener("click", openDownloadsDir);
++
++    clearBtn?.addEventListener("click", () => {
++      if (this._view?.isCommandEnabled("downloadsCmd_clearDownloads")) {
++        this._view.doCommand("downloadsCmd_clearDownloads");
++        this._scheduleSummaryRefresh();
++      }
++    });
++
++    settingsBtn?.addEventListener("click", () => {
++      let browserWin = BrowserWindowTracker.getTopWindow();
++      if (browserWin?.openPreferences) {
++        browserWin.openPreferences("paneDownloads");
++      } else if (browserWin?.switchToTabHavingURI) {
++        browserWin.switchToTabHavingURI("about:preferences#downloads", true);
++      }
++    });
++
++    resetFiltersBtn?.addEventListener("click", () => {
++      this._searchTerm = "";
++      this._activeFilter = "all";
++      if (searchInput) {
++        searchInput.value = "";
++      }
++      if (searchClear) {
++        searchClear.hidden = true;
++      }
++      for (let pill of filterPills) {
++        pill.setAttribute(
++          "aria-selected",
++          pill.dataset.filter === "all" ? "true" : "false"
++        );
++      }
++      this._applyFilters();
++    });
++
++    // Global keyboard shortcuts for search focus (Ctrl/Cmd+F or /).
++    window.addEventListener("keydown", event => {
++      if (
++        (event.key === "f" || event.key === "F") &&
++        (event.ctrlKey || event.metaKey) &&
++        !event.altKey
++      ) {
++        event.preventDefault();
++        searchInput?.focus();
++        searchInput?.select();
++      } else if (
++        event.key === "/" &&
++        !event.ctrlKey &&
++        !event.metaKey &&
++        !event.altKey &&
++        document.activeElement !== searchInput
++      ) {
++        event.preventDefault();
++        searchInput?.focus();
++      }
++    });
++
++    // Subtle visual drop target highlight when dragging a link over the page.
++    let root = document.documentElement;
++    window.addEventListener("dragenter", event => {
++      let types = event.dataTransfer?.types;
++      if (
++        types &&
++        (types.includes("text/uri-list") ||
++          types.includes("text/x-moz-url") ||
++          types.includes("text/plain"))
++      ) {
++        this._dragDepth++;
++        root.setAttribute("data-dragover", "true");
++      }
++    });
++    window.addEventListener("dragleave", () => {
++      this._dragDepth = Math.max(0, this._dragDepth - 1);
++      if (this._dragDepth === 0) {
++        root.removeAttribute("data-dragover");
++      }
++    });
++    window.addEventListener("drop", () => {
++      this._dragDepth = 0;
++      root.removeAttribute("data-dragover");
++    });
++  },
++
++  _classifyState(download) {
++    let state = DownloadsCommon.stateOfDownload(download);
++    if (
++      state === DownloadsCommon.DOWNLOAD_DOWNLOADING ||
++      state === DownloadsCommon.DOWNLOAD_NOTSTARTED ||
++      state === DownloadsCommon.DOWNLOAD_SCANNING ||
++      state === 5 /* DOWNLOAD_QUEUED / STARTING */
++    ) {
++      return "active";
++    }
++    if (state === DownloadsCommon.DOWNLOAD_FINISHED) {
++      return "completed";
++    }
++    return "attention";
++  },
++
++  _matchesCurrentFilters(shell) {
++    if (!shell) {
++      return true;
++    }
++    if (this._searchTerm && !shell.matchesSearchTerm(this._searchTerm)) {
++      return false;
++    }
++    if (this._activeFilter !== "all") {
++      return this._classifyState(shell.download) === this._activeFilter;
++    }
++    return true;
++  },
++
++  _applyFilters() {
++    if (!this._listBox || !this._view) {
++      return;
++    }
++    this._view._searchTerm = this._searchTerm;
++    this._listBox.clearSelection();
++    for (let element of this._listBox.childNodes) {
++      element.hidden = !this._matchesCurrentFilters(element._shell);
++    }
++    this._view._ensureVisibleElementsAreActive();
++    this._enhanceVisibleCards();
++    this._scheduleSummaryRefresh();
++  },
++
++  _enhanceVisibleCards() {
++    if (!this._listBox) {
++      return;
++    }
++    for (let element of this._listBox.childNodes) {
++      if (!element.hidden && element._shell?.active) {
++        this._decorateCard(element);
++      }
++    }
++  },
++
++  _decorateCard(element) {
++    let shell = element._shell;
++    if (!shell) {
++      return;
++    }
++
++    // Inject secondary quick actions once per activated card.
++    if (!element.querySelector(".tbCardActions")) {
++      let actions = document.createElementNS(HTML_NS, "div");
++      actions.className = "tbCardActions";
++
++      let pauseResumeBtn = document.createElementNS(HTML_NS, "button");
++      pauseResumeBtn.type = "button";
++      pauseResumeBtn.tabIndex = -1;
++      pauseResumeBtn.className = "tbCardActionBtn tbCardPauseResumeBtn";
++      pauseResumeBtn.addEventListener("mousedown", ev => {
++        ev.preventDefault();
++        ev.stopPropagation();
++      });
++      pauseResumeBtn.addEventListener("click", ev => {
++        ev.stopPropagation();
++        if (shell.isCommandEnabled("downloadsCmd_pauseResume")) {
++          shell.doCommand("downloadsCmd_pauseResume");
++        } else if (shell.isCommandEnabled("downloadsCmd_retry")) {
++          shell.doCommand("downloadsCmd_retry");
++        }
++      });
++
++      let moreBtn = document.createElementNS(HTML_NS, "button");
++      moreBtn.type = "button";
++      moreBtn.tabIndex = -1;
++      moreBtn.className = "tbCardActionBtn tbCardMoreBtn";
++      moreBtn.setAttribute("aria-label", "More download actions");
++      moreBtn.title = "More actions";
++      moreBtn.addEventListener("mousedown", ev => {
++        ev.preventDefault();
++        ev.stopPropagation();
++      });
++      moreBtn.addEventListener("click", ev => {
++        ev.stopPropagation();
++        this._openContextMenuForCard(element, moreBtn);
++      });
++
++      actions.appendChild(pauseResumeBtn);
++      actions.appendChild(moreBtn);
++      element.appendChild(actions);
++    }
++
++    // Update Pause/Resume visibility and state label.
++    let pauseResumeBtn = element.querySelector(".tbCardPauseResumeBtn");
++    if (pauseResumeBtn) {
++      let state = DownloadsCommon.stateOfDownload(shell.download);
++      let isDownloading = state === DownloadsCommon.DOWNLOAD_DOWNLOADING;
++      let isPaused =
++        state === DownloadsCommon.DOWNLOAD_PAUSED ||
++        (state === DownloadsCommon.DOWNLOAD_CANCELED &&
++          shell.download.hasPartialData);
++      if (isDownloading) {
++        pauseResumeBtn.hidden = false;
++        pauseResumeBtn.dataset.mode = "pause";
++        pauseResumeBtn.title = "Pause download";
++        pauseResumeBtn.setAttribute("aria-label", "Pause download");
++      } else if (isPaused) {
++        pauseResumeBtn.hidden = false;
++        pauseResumeBtn.dataset.mode = "resume";
++        pauseResumeBtn.title = "Resume download";
++        pauseResumeBtn.setAttribute("aria-label", "Resume download");
++      } else {
++        pauseResumeBtn.hidden = true;
++      }
++    }
++  },
++
++  _openContextMenuForCard(element, anchor) {
++    this._listBox.selectItem(element);
++    this._listBox.currentItem = element;
++    this._listBox.focus({ focusVisible: false });
++    goUpdateDownloadCommands();
++    let popup = document.getElementById("downloadsContextMenu");
++    if (!popup) {
++      return;
++    }
++    if (this._view.onContextMenu()) {
++      popup.openPopup(anchor, "after_end", 0, 6, true, false);
++    }
++  },
++
++  _scheduleSummaryRefresh() {
++    if (this._refreshQueued) {
++      return;
++    }
++    this._refreshQueued = true;
++    requestAnimationFrame(() => {
++      this._refreshQueued = false;
++      this._refreshSummary();
++    });
++  },
++
++  _refreshSummary() {
++    if (!this._listBox || !this._view) {
++      return;
++    }
++
++    let counts = { all: 0, active: 0, attention: 0, completed: 0 };
++    let visibleCount = 0;
++    let totalSpeed = 0;
++    let maxWorkers = 0;
++
++    for (let element of this._listBox.childNodes) {
++      let shell = element._shell;
++      if (!shell) {
++        continue;
++      }
++      counts.all++;
++      let bucket = this._classifyState(shell.download);
++      counts[bucket]++;
++      if (!element.hidden) {
++        visibleCount++;
++      }
++      if (bucket === "active") {
++        if (shell.download.speed > 0) {
++          totalSpeed += shell.download.speed;
++        }
++        let workers = shell.download._tastefulParallelState?.activeWorkers || 0;
++        if (workers > maxWorkers) {
++          maxWorkers = workers;
++        }
++      }
++    }
++
++    for (let key of Object.keys(counts)) {
++      let badge = document.querySelector(`[data-count-for="${key}"]`);
++      if (badge) {
++        badge.textContent = String(counts[key]);
++        badge.hidden = key !== "all" && counts[key] === 0;
++      }
++    }
++
++    let summaryEl = document.getElementById("downloadsStatsSummary");
++    if (summaryEl) {
++      if (counts.all === 0) {
++        summaryEl.textContent = "No downloads yet";
++      } else {
++        let parts = [];
++        if (counts.active > 0) {
++          let activePart = `${counts.active} active`;
++          if (totalSpeed > 0) {
++            let [val, unit] = DownloadUtils.convertByteUnits(totalSpeed);
++            activePart += ` · ${val} ${unit}/s`;
++          }
++          if (maxWorkers > 1) {
++            activePart += ` · ${maxWorkers}× parallel`;
++          }
++          parts.push(activePart);
++        }
++        parts.push(
++          counts.all === 1 ? "1 item" : `${counts.all} items`
++        );
++        summaryEl.textContent = parts.join(" · ");
++      }
++    }
++
++    let clearBtn = document.getElementById("clearDownloadsButton");
++    if (clearBtn) {
++      clearBtn.disabled = !this._view.canClearDownloads(this._listBox);
++    }
++
++    let root = document.documentElement;
++    let hasNoMatches = counts.all > 0 && visibleCount === 0;
++    root.toggleAttribute("data-no-matches", hasNoMatches);
+   },
+ };
+ 
+diff --git a/browser/components/downloads/content/contentAreaDownloadsView.css b/browser/components/downloads/content/contentAreaDownloadsView.css
+--- a/browser/components/downloads/content/contentAreaDownloadsView.css
++++ b/browser/components/downloads/content/contentAreaDownloadsView.css
+@@ -2,7 +2,18 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+-#downloadsListBox:not(:empty) + #downloadsListEmptyDescription,
+ #downloadsListBox:empty {
+   display: none;
+ }
++
++#downloadsListBox:not(:empty) + #downloadsEmptyState {
++  display: none;
++}
++
++#contentAreaDownloadsView[data-no-matches="true"] #downloadsListBox {
++  display: none;
++}
++
++#contentAreaDownloadsView[data-no-matches="true"] #downloadsNoMatchesState {
++  display: flex !important;
++}
+diff --git a/browser/themes/shared/downloads/contentAreaDownloadsView.css b/browser/themes/shared/downloads/contentAreaDownloadsView.css
+--- a/browser/themes/shared/downloads/contentAreaDownloadsView.css
++++ b/browser/themes/shared/downloads/contentAreaDownloadsView.css
+@@ -4,23 +4,695 @@
+ 
+ @import url("chrome://global/skin/in-content/common.css");
+ 
+-#contentAreaDownloadsView {
+-  padding: var(--space-xlarge);
++/* ============================================================================
++ * Tasteful Browser: Redesigned Download Manager (about:downloads)
++ * OLED true-black dark / crisp monotone light, borderless tonal elevation,
++ * concentric squircle radii, inverse size-to-weight optical typography.
++ * ============================================================================ */
++
++:root#contentAreaDownloadsView {
++  --tb-dl-motion: 180ms cubic-bezier(0.2, 0, 0, 1);
++  --tb-dl-content-width: 820px;
++  --tb-dl-surface-1: light-dark(#f5f5f5, #0e0e0e);
++  --tb-dl-surface-2: light-dark(#ececec, #161616);
++  --tb-dl-surface-hover: light-dark(#e8e8e8, #171717);
++  --tb-dl-surface-selected: light-dark(#e3e3e3, #1e1e1e);
++  --tb-dl-surface-active: light-dark(#dadada, #262626);
++  --tb-dl-hairline: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06));
++  --tb-dl-accent: #4a94fb;
++  --download-progress-fill-color: var(--tb-dl-accent);
++  --download-progress-paused-color: light-dark(#8e8e93, #5a5a5e);
++
++  background-color: var(--background-color-canvas);
++  color: var(--text-color);
++  margin: 0;
++  padding: 0;
++  display: flex;
++  flex-direction: column;
++  height: 100vh;
++  overflow: hidden;
++  text-rendering: optimizeLegibility;
++}
++
++/* Subtle drop-zone frame when dragging download URLs onto the page */
++:root#contentAreaDownloadsView[data-dragover="true"]::after {
++  content: "";
++  position: fixed;
++  inset: 12px;
++  border-radius: 18px;
++  corner-shape: squircle;
++  border: 2px dashed light-dark(rgba(74, 148, 251, 0.65), rgba(74, 148, 251, 0.7));
++  background-color: light-dark(rgba(74, 148, 251, 0.05), rgba(74, 148, 251, 0.08));
++  pointer-events: none;
++  z-index: 100;
++}
++
++/* --- Sticky Header --- */
++
++#downloadsHeader {
++  flex: 0 0 auto;
++  background-color: var(--background-color-canvas);
++  border-bottom: 1px solid var(--tb-dl-hairline);
++  padding-inline: max(24px, calc((100% - var(--tb-dl-content-width)) / 2));
++  padding-block: 28px 18px;
++}
++
++#downloadsHeaderInner {
++  display: flex;
++  flex-direction: column;
++  gap: 18px;
++}
++
++#downloadsTitleRow {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  flex-wrap: wrap;
++}
++
++#downloadsTitleGroup {
++  display: flex;
++  align-items: center;
++  gap: 14px;
++  min-width: 0;
++}
++
++#downloadsHeroIcon {
++  flex: 0 0 auto;
++  width: 40px;
++  height: 40px;
++  border-radius: 12px;
++  corner-shape: squircle;
++  background-color: var(--tb-dl-surface-1);
++  background-image: url("chrome://browser/skin/downloads/downloads.svg");
++  background-repeat: no-repeat;
++  background-position: center;
++  background-size: 20px 20px;
++  -moz-context-properties: fill;
++  fill: var(--icon-color);
++}
++
++#downloadsTitleText {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++}
++
++#downloadsPageTitle {
++  margin: 0;
++  font-size: 26px;
++  line-height: 1.15;
++  font-weight: var(--font-weight-heading-xlarge, 300);
++  letter-spacing: -0.024em;
++  color: var(--text-color);
++}
++
++#downloadsStatsSummary {
++  margin: 0;
++  font-size: 13px;
++  line-height: 1.3;
++  font-weight: 450;
++  color: var(--text-color-deemphasized);
++  font-variant-numeric: tabular-nums;
++}
++
++/* --- Header Action Buttons --- */
++
++#downloadsHeaderActions {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  flex-wrap: wrap;
++}
++
++.tbDownloadsActionBtn {
++  appearance: none;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 7px;
++  height: 34px;
++  min-height: 34px;
++  min-width: 0;
++  margin: 0;
++  padding: 0 13px;
++  border: none !important;
++  border-radius: 9px;
++  corner-shape: squircle;
++  background-color: var(--button-background-color);
++  color: var(--button-text-color);
++  font: inherit;
++  font-size: 13px;
++  font-weight: 500;
++  cursor: pointer;
++  box-shadow: none !important;
++  transition:
++    background-color var(--tb-dl-motion),
++    color var(--tb-dl-motion),
++    opacity var(--tb-dl-motion),
++    transform var(--tb-dl-motion);
++}
++
++.tbDownloadsActionBtn:hover:not(:disabled) {
++  background-color: var(--button-background-color-hover);
++}
++
++.tbDownloadsActionBtn:active:not(:disabled) {
++  background-color: var(--button-background-color-active);
++  transform: scale(0.96);
++}
++
++.tbDownloadsActionBtn:disabled {
++  opacity: 0.4;
++  cursor: default;
++}
++
++.tbDownloadsActionBtn:focus-visible {
++  outline: var(--focus-outline);
++  outline-offset: 2px;
++}
++
++.tbIconOnlyBtn {
++  width: 34px;
++  padding: 0;
++}
++
++.tbBtnIcon {
++  display: inline-block;
++  width: 15px;
++  height: 15px;
++  flex: 0 0 auto;
++  background-repeat: no-repeat;
++  background-position: center;
++  background-size: 15px 15px;
++  -moz-context-properties: fill;
++  fill: currentColor;
+ }
+ 
+-#downloadsListBox:empty {
+-  border-color: transparent;
++.tbIconFolder {
++  background-image: url("chrome://global/skin/icons/folder.svg");
++}
++
++.tbIconTrash {
++  background-image: url("chrome://global/skin/icons/delete.svg");
++}
++
++.tbIconSettings {
++  background-image: url("chrome://global/skin/icons/settings.svg");
++}
++
++.tbIconDownloads {
++  background-image: url("chrome://browser/skin/downloads/downloads.svg");
++}
++
++.tbIconSearch {
++  background-image: url("chrome://global/skin/icons/search-glass.svg");
++}
++
++/* --- Search & Status Filter Pills --- */
++
++#downloadsControlsRow {
++  display: flex;
++  align-items: center;
++  gap: 12px;
++  flex-wrap: wrap;
++}
++
++#downloadsSearchWrap {
++  position: relative;
++  display: flex;
++  align-items: center;
++  flex: 1 1 240px;
++  min-width: 200px;
++}
++
++.tbSearchIcon {
++  position: absolute;
++  inset-inline-start: 12px;
++  width: 15px;
++  height: 15px;
++  pointer-events: none;
++  background-image: url("chrome://global/skin/icons/search-glass.svg");
++  background-repeat: no-repeat;
++  background-position: center;
++  background-size: 15px 15px;
++  -moz-context-properties: fill;
++  fill: var(--text-color-deemphasized);
++}
++
++#downloadsSearchInput {
++  appearance: none;
++  width: 100%;
++  height: 36px;
++  margin: 0;
++  padding-block: 0;
++  padding-inline: 36px 34px;
++  border: none !important;
++  border-radius: 11px;
++  corner-shape: squircle;
++  background-color: var(--input-background-color);
++  color: var(--text-color);
++  font-size: 13.5px;
++  font-weight: 450;
++  box-shadow: none !important;
++  transition:
++    background-color var(--tb-dl-motion),
++    box-shadow var(--tb-dl-motion);
++}
++
++#downloadsSearchInput::placeholder {
++  color: var(--text-color-deemphasized);
++}
++
++#downloadsSearchInput:hover {
++  background-color: light-dark(#e7e7e7, #1b1b1b);
++}
++
++#downloadsSearchInput:focus {
++  outline: none !important;
++  background-color: light-dark(#ffffff, #1b1b1b);
++  box-shadow:
++    0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.18)),
++    0 4px 14px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.45)) !important;
++}
++
++#downloadsSearchInput::-webkit-search-cancel-button {
++  display: none;
++}
++
++#downloadsSearchClear {
++  appearance: none;
++  position: absolute;
++  inset-inline-end: 6px;
++  width: 24px;
++  height: 24px;
++  min-width: 24px;
++  min-height: 24px;
++  margin: 0;
++  padding: 0;
++  border: none !important;
++  border-radius: 7px;
++  corner-shape: squircle;
+   background-color: transparent;
++  background-image: url("chrome://global/skin/icons/close.svg");
++  background-repeat: no-repeat;
++  background-position: center;
++  background-size: 12px 12px;
++  -moz-context-properties: fill;
++  fill: var(--text-color-deemphasized);
++  cursor: pointer;
++  box-shadow: none !important;
++  transition: background-color var(--tb-dl-motion), fill var(--tb-dl-motion);
++}
++
++#downloadsSearchClear:hover {
++  background-color: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.1));
++  fill: var(--text-color);
++}
++
++/* Segmented Filter Pills (concentric 11px outer - 3px padding = 8px inner) */
++
++#downloadsFilterPills {
++  display: inline-flex;
++  align-items: center;
++  gap: 2px;
++  padding: 3px;
++  border-radius: 11px;
++  corner-shape: squircle;
++  background-color: var(--tb-dl-surface-1);
++  flex: 0 0 auto;
++}
++
++.tbFilterPill {
++  appearance: none;
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  height: 30px;
++  min-height: 30px;
++  min-width: 0;
++  margin: 0;
++  padding: 0 11px;
++  border: none !important;
++  border-radius: 8px;
++  corner-shape: squircle;
++  background-color: transparent;
++  color: var(--text-color-deemphasized);
++  font: inherit;
++  font-size: 12.5px;
++  font-weight: 500;
++  cursor: pointer;
++  box-shadow: none !important;
++  transition:
++    background-color var(--tb-dl-motion),
++    color var(--tb-dl-motion),
++    transform var(--tb-dl-motion);
++}
++
++.tbFilterPill:hover {
++  color: var(--text-color);
++  background-color: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.06));
+ }
+ 
+-.downloadButton:not([disabled]):hover,
+-.downloadButton:not([disabled]):hover:active {
+-  background: transparent;
+-  border: none;
++.tbFilterPill:active {
++  transform: scale(0.96);
+ }
+ 
+-#downloadsListEmptyDescription {
+-  margin: 1em;
++.tbFilterPill[aria-selected="true"] {
++  background-color: var(--color-accent-primary);
++  color: var(--button-text-color-primary);
++}
++
++.tbFilterPill[aria-selected="true"]:hover {
++  background-color: var(--color-accent-primary-hover);
++  color: var(--button-text-color-primary);
++}
++
++.tbFilterCount {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  min-width: 18px;
++  height: 18px;
++  padding-inline: 5px;
++  border-radius: 999px;
++  font-size: 11px;
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++  background-color: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.09));
++  color: inherit;
++}
++
++.tbFilterPill[aria-selected="true"] .tbFilterCount {
++  background-color: light-dark(rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.16));
++}
++
++/* --- Main Scroll Area & Download Card List --- */
++
++#downloadsMain {
++  flex: 1 1 auto;
++  min-height: 0;
++  display: flex;
++  flex-direction: column;
++  overflow: hidden;
++  background-color: var(--background-color-canvas);
++}
++
++#contentAreaDownloadsView #downloadsListBox {
++  appearance: none !important;
++  -moz-default-appearance: none !important;
++  flex: 1 1 auto;
++  min-height: 0;
++  margin: 0;
++  padding-inline: max(24px, calc((100% - var(--tb-dl-content-width)) / 2));
++  padding-block: 16px 48px;
++  background-color: transparent !important;
++  border: none !important;
++  outline: none !important;
++  overflow-y: auto;
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++#contentAreaDownloadsView #downloadsListBox > richlistitem {
++  appearance: none !important;
++  min-height: 68px;
++  margin: 0;
++  padding: 12px 14px;
++  border: none !important;
++  border-radius: 14px;
++  corner-shape: squircle;
++  background-color: var(--tb-dl-surface-1) !important;
++  color: var(--text-color) !important;
++  align-items: center;
++  gap: 6px;
++  box-shadow: var(--card-box-shadow);
++  transition:
++    background-color var(--tb-dl-motion),
++    box-shadow var(--tb-dl-motion);
++}
++
++#contentAreaDownloadsView #downloadsListBox > richlistitem:hover {
++  background-color: var(--tb-dl-surface-hover) !important;
++  box-shadow: var(--card-box-shadow-hover);
++}
++
++#contentAreaDownloadsView #downloadsListBox > richlistitem[selected],
++#contentAreaDownloadsView #downloadsListBox:focus > richlistitem[selected] {
++  --button-text-color: var(--text-color);
++  --button-text-color-hover: var(--text-color);
++  --button-text-color-active: var(--text-color);
++  --focus-outline-color: light-dark(rgba(0, 0, 0, 0.35), rgba(255, 255, 255, 0.35));
++  background-color: var(--tb-dl-surface-selected) !important;
++  color: var(--text-color) !important;
++  box-shadow:
++    inset 0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.2)),
++    var(--card-box-shadow) !important;
++}
++
++#contentAreaDownloadsView #downloadsListBox:focus > richlistitem[current="true"],
++#contentAreaDownloadsView #downloadsListBox:focus > richlistitem[current="true"][selected] {
++  outline: none !important;
++}
++
++#contentAreaDownloadsView #downloadsListBox:focus-visible > richlistitem[current="true"] {
++  outline: var(--focus-outline) !important;
++  outline-offset: 2px;
++}
++
++/* File icon inside concentric squircle well */
++#contentAreaDownloadsView .downloadMainArea {
++  gap: 14px;
++  align-items: center;
++  min-width: 0;
++}
++
++#contentAreaDownloadsView .downloadTypeIcon {
++  width: 42px;
++  height: 42px;
++  padding: 9px;
++  margin: 0;
++  box-sizing: border-box;
++  border-radius: 10px;
++  corner-shape: squircle;
++  background-color: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.055));
++  flex-shrink: 0;
++}
++
++#contentAreaDownloadsView .downloadContainer {
++  min-width: 0;
++  gap: 2px;
++}
++
++#contentAreaDownloadsView .downloadTarget {
++  margin: 0;
++  font-size: 14.5px;
++  line-height: 1.3;
++  font-weight: 500;
++  letter-spacing: -0.008em;
++  color: var(--text-color);
++}
++
++#contentAreaDownloadsView richlistitem:not([exists])[state="1"] .downloadTarget {
++  opacity: 0.58;
++  text-decoration: line-through;
++  text-decoration-color: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3));
++}
++
++#contentAreaDownloadsView .downloadDetails {
++  margin: 2px 0 0;
++  opacity: 1;
++  font-size: 12.5px;
++  line-height: 1.35;
++  font-weight: 450;
++  font-variant-numeric: tabular-nums;
++  color: var(--text-color-deemphasized);
++}
++
++#contentAreaDownloadsView .downloadProgress,
++#contentAreaDownloadsView .tastefulSegmentBar {
++  margin-block: 7px 3px;
++  margin-inline-end: 8px;
++  height: 5px;
++  border-radius: 999px;
++}
++
++/* Primary item button (.downloadButton — Show in Folder / Retry / Cancel) */
++#contentAreaDownloadsView .downloadButton {
++  padding: 0;
++  margin: 0;
++  min-width: 34px;
++  min-height: 34px;
++  background: transparent !important;
++  border: none !important;
++  box-shadow: none !important;
++  cursor: pointer;
++}
++
++#contentAreaDownloadsView .downloadButton > .button-box {
++  width: 34px;
++  height: 34px;
++  padding: 0;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  border-radius: 9px;
++  corner-shape: squircle;
++  background-color: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.06));
++  transition:
++    background-color var(--tb-dl-motion),
++    transform var(--tb-dl-motion);
++}
++
++#contentAreaDownloadsView .downloadButton:hover > .button-box {
++  background-color: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.13));
++}
++
++#contentAreaDownloadsView .downloadButton:hover:active > .button-box {
++  background-color: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.19));
++  transform: scale(0.94);
++}
++
++#contentAreaDownloadsView .downloadButton > .button-box > .button-icon {
++  width: 15px;
++  height: 15px;
++}
++
++/* Secondary Quick Action Buttons (Pause/Resume + More Actions) */
++.tbCardActions {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  flex-shrink: 0;
++}
++
++.tbCardActionBtn {
++  appearance: none;
++  width: 34px;
++  height: 34px;
++  min-width: 34px;
++  min-height: 34px;
++  margin: 0;
++  padding: 0;
++  border: none !important;
++  border-radius: 9px;
++  corner-shape: squircle;
++  background-color: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.06));
++  background-repeat: no-repeat;
++  background-position: center;
++  background-size: 15px 15px;
++  -moz-context-properties: fill;
++  fill: var(--text-color);
++  cursor: pointer;
++  box-shadow: none !important;
++  -moz-user-focus: none;
++  transition:
++    background-color var(--tb-dl-motion),
++    transform var(--tb-dl-motion);
++}
++
++.tbCardActionBtn:hover {
++  background-color: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.13));
++}
++
++.tbCardActionBtn:active {
++  background-color: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.19));
++  transform: scale(0.94);
++}
++
++.tbCardPauseResumeBtn[data-mode="pause"] {
++  background-image: url("resource://content-accessible/media/pause-fill.svg");
++  background-size: 14px 14px;
++}
++
++.tbCardPauseResumeBtn[data-mode="resume"] {
++  background-image: url("resource://content-accessible/media/play-fill.svg");
++  background-size: 14px 14px;
++}
++
++.tbCardMoreBtn {
++  background-image: url("chrome://global/skin/icons/more.svg");
++  background-size: 15px 15px;
++}
++
++/* --- Empty & No-Matches States --- */
++
++.tbDownloadsStateCard {
++  margin: auto;
++  max-width: 380px;
++  padding: 36px 28px;
++  border-radius: 18px;
++  corner-shape: squircle;
++  background-color: var(--tb-dl-surface-1);
++  display: flex;
++  flex-direction: column;
++  align-items: center;
+   text-align: center;
++  gap: 12px;
++  box-shadow: var(--card-box-shadow);
++}
++
++.tbStateIconWell {
++  width: 56px;
++  height: 56px;
++  border-radius: 16px;
++  corner-shape: squircle;
++  background-color: var(--tb-dl-surface-2);
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  margin-bottom: 4px;
++}
++
++.tbStateIcon {
++  display: inline-block;
++  width: 24px;
++  height: 24px;
++  background-repeat: no-repeat;
++  background-position: center;
++  background-size: 24px 24px;
++  -moz-context-properties: fill;
++  fill: var(--text-color-deemphasized);
++}
++
++#downloadsListEmptyDescription,
++.tbStateTitle {
++  margin: 0;
++  font-size: 18px;
++  font-weight: var(--font-weight-heading-medium, 400);
++  letter-spacing: -0.012em;
++  color: var(--text-color);
++  text-align: center;
++}
++
++.tbStateHint {
++  margin: 0 0 6px;
++  font-size: 13px;
++  line-height: 1.5;
+   color: var(--text-color-deemphasized);
+ }
++
++/* Responsive tightening for narrow windows / split views */
++@media (max-width: 680px) {
++  #downloadsHeader {
++    padding-block: 20px 14px;
++    padding-inline: 16px;
++  }
++
++  #contentAreaDownloadsView #downloadsListBox {
++    padding-inline: 16px;
++  }
++
++  #downloadsFilterPills {
++    width: 100%;
++    overflow-x: auto;
++  }
++
++  .tbFilterPill {
++    flex: 1 0 auto;
++    justify-content: center;
++  }
++}
+diff --git a/browser/themes/shared/downloads/allDownloadsView.inc.css b/browser/themes/shared/downloads/allDownloadsView.inc.css
+--- a/browser/themes/shared/downloads/allDownloadsView.inc.css
++++ b/browser/themes/shared/downloads/allDownloadsView.inc.css
+@@ -25,11 +25,13 @@
+ 
+ .downloadTarget {
+   margin: 0;
++  font-weight: 500;
+ }
+ 
+ .downloadDetails {
+   opacity: var(--opacity-deemphasized-strong);
+   font-size: var(--font-size-small);
++  font-variant-numeric: tabular-nums;
+   margin: var(--space-xsmall) 0 0;
+ }
+ 
+@@ -53,6 +55,8 @@
+ .downloadButton > .button-box {
+   padding: var(--space-small);
+   border-radius: var(--border-radius-small);
++  corner-shape: squircle;
++  transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+ }
+ 
+ .downloadButton > .button-box > .button-icon {
+@@ -68,11 +72,11 @@
+ }
+ 
+ .downloadButton:hover > .button-box {
+-  background-color: color-mix(in srgb, currentColor 15%, transparent);
++  background-color: color-mix(in srgb, currentColor 12%, transparent);
+ }
+ 
+ .downloadButton:hover:active > .button-box {
+-  background-color: color-mix(in srgb, currentColor 30%, transparent);
++  background-color: color-mix(in srgb, currentColor 20%, transparent);
+ }
+ 
+ /*** Button icons ***/
+diff --git a/browser/themes/shared/downloads/progressmeter.css b/browser/themes/shared/downloads/progressmeter.css
+--- a/browser/themes/shared/downloads/progressmeter.css
++++ b/browser/themes/shared/downloads/progressmeter.css
+@@ -12,7 +12,7 @@
+ 
+ @media (prefers-color-scheme: dark) {
+   #contentAreaDownloadsView {
+-    --download-progress-fill-color: var(--color-accent-primary-selected);
++    --download-progress-fill-color: #4a94fb;
+   }
+ }
+ 
+@@ -49,8 +49,8 @@
+ 
+ /* Ensure we have contrast in selected download items */
+ #downloadsListBox.allDownloadsListBox richlistitem[selected] .downloadProgress::-moz-progress-bar {
+-  --download-progress-fill-color: currentColor;
+-  --download-progress-flare-color: AccentColor;
++  --download-progress-fill-color: #4a94fb;
++  --download-progress-flare-color: rgba(255, 255, 255, 0.75);
+ }
+ 
+ .downloadProgress::-moz-progress-bar {
+@@ -137,7 +137,7 @@
+ }
+ 
+ #downloadsListBox.allDownloadsListBox richlistitem[selected] .tastefulSegmentDone {
+-  background-color: currentColor;
++  background-color: var(--download-progress-fill-color);
+ }
+ 
+ @keyframes tastefulSegmentPulse {

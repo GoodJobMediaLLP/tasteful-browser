@@ -1,0 +1,1301 @@
+Tasteful Browser: Retheme Library window, Page Info, legacy XUL widgets, and hardcoded-color about:* pages
+---
+diff --git a/toolkit/themes/shared/global-shared.css b/toolkit/themes/shared/global-shared.css
+--- a/toolkit/themes/shared/global-shared.css
++++ b/toolkit/themes/shared/global-shared.css
+@@ -57,6 +57,11 @@
+   font: message-box;
+   -moz-box-collapse: legacy;
+ 
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: var(--background-color-canvas);
++    color: var(--text-color);
++  }
++
+   &[dialogroot] {
+     font: menu;
+   }
+diff --git a/toolkit/themes/shared/tree/tree.css b/toolkit/themes/shared/tree/tree.css
+--- a/toolkit/themes/shared/tree/tree.css
++++ b/toolkit/themes/shared/tree/tree.css
+@@ -16,6 +16,15 @@
+   background-color: Field;
+   color: FieldText;
+   border: 1px solid ThreeDShadow;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: var(--background-color-box);
++    color: var(--text-color);
++    border: 1px solid var(--border-color);
++    border-radius: var(--border-radius-medium, 11px);
++    corner-shape: squircle;
++    overflow: clip;
++  }
+ }
+ 
+ /********** splitter **********/
+@@ -41,35 +50,56 @@
+ treechildren::-moz-tree-row,
+ treecol:not([hideheader="true"]),
+ .tree-columnpicker-button {
+-  min-height: max(24px, 1.3em);
++  min-height: max(28px, 1.5em);
+ }
+ 
+ treechildren::-moz-tree-row(multicol, odd) {
+   background-color: -moz-oddtreerow;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: var(--table-row-background-color-alternate);
++  }
+ }
+ 
+ @media not (prefers-contrast) {
+   treechildren::-moz-tree-row(hover) {
+-    background-color: hsla(0, 0%, 50%, 0.15);
++    background-color: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
+   }
+ }
+ 
+ treechildren::-moz-tree-row(selected) {
+   background-color: -moz-cellhighlight;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: light-dark(#e6e6e6, #1b1b1b);
++  }
+ }
+ 
+ treechildren::-moz-tree-row(selected, focus) {
+   background-color: SelectedItem;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: light-dark(#dfdfdf, #242424);
++  }
+ }
+ 
+ treechildren::-moz-tree-row(current, focus) {
+   outline: var(--default-focusring);
+   outline-color: SelectedItem;
+   outline-offset: calc(-1 * var(--default-focusring-width));
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    outline: 1.5px solid var(--focus-outline-color);
++    outline-offset: -1.5px;
++  }
+ }
+ 
+ treechildren::-moz-tree-row(selected, current, focus) {
+   outline-color: #f3d982;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    outline-color: var(--focus-outline-color);
++  }
+ }
+ 
+ /* ::::: tree cells ::::: */
+@@ -86,12 +116,20 @@
+ treechildren::-moz-tree-twisty(selected),
+ treechildren::-moz-tree-cell-text(selected) {
+   color: -moz-cellhighlighttext;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    color: var(--text-color);
++  }
+ }
+ 
+ treechildren::-moz-tree-image(selected, focus),
+ treechildren::-moz-tree-twisty(selected, focus),
+ treechildren::-moz-tree-cell-text(selected, focus) {
+   color: SelectedItemText;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    color: var(--text-color);
++  }
+ }
+ 
+ /* ::::: lines connecting cells ::::: */
+@@ -136,19 +174,39 @@
+   color: -moz-ColHeaderText;
+   align-items: center;
+   justify-content: center;
+-  padding: 0 4px;
++  padding: 0 8px;
+   margin: 0;
+ 
+   border-inline-start: 1px solid ThreeDLightShadow;
+   box-shadow: inset 0 -1px ThreeDLightShadow;
+ 
++  @media not ((prefers-contrast) or (forced-colors)) {
++    appearance: none;
++    background-color: light-dark(#f0f0f0, #121212);
++    color: var(--text-color);
++    font-weight: 500;
++    font-size: var(--font-size-small);
++    border-inline-start: 1px solid var(--border-color);
++    box-shadow: inset 0 -1px var(--border-color);
++  }
++
+   &:where(:hover) {
+     background-color: -moz-ColHeaderHover;
+     color: -moz-ColHeaderHoverText;
++
++    @media not ((prefers-contrast) or (forced-colors)) {
++      background-color: light-dark(#e6e6e6, #1a1a1a);
++      color: var(--text-color);
++    }
+   }
+   &:where(:hover:active) {
+     background-color: -moz-ColHeaderActive;
+     color: -moz-ColHeaderActiveText;
++
++    @media not ((prefers-contrast) or (forced-colors)) {
++      background-color: light-dark(#dcdcdc, #222222);
++      color: var(--text-color);
++    }
+   }
+ }
+ 
+diff --git a/toolkit/themes/linux/global/richlistbox.css b/toolkit/themes/linux/global/richlistbox.css
+--- a/toolkit/themes/linux/global/richlistbox.css
++++ b/toolkit/themes/linux/global/richlistbox.css
+@@ -11,6 +11,16 @@
+   background-color: Field;
+   color: FieldText;
+   border: 1px solid ThreeDShadow;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    appearance: none;
++    -moz-default-appearance: none;
++    background-color: var(--background-color-box);
++    color: var(--text-color);
++    border: 1px solid var(--border-color);
++    border-radius: var(--border-radius-medium, 11px);
++    corner-shape: squircle;
++  }
+ }
+ 
+ richlistbox[disabled] {
+@@ -20,11 +30,21 @@
+ richlistitem[selected] {
+   background-color: -moz-cellhighlight;
+   color: -moz-cellhighlighttext;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: light-dark(#e6e6e6, #1b1b1b);
++    color: var(--text-color);
++  }
+ }
+ 
+ richlistbox:where(:focus) > richlistitem[selected] {
+   background-color: SelectedItem;
+   color: SelectedItemText;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: light-dark(#dfdfdf, #242424);
++    color: var(--text-color);
++  }
+ }
+ 
+ richlistbox[seltype="multiple"]:focus > richlistitem[current="true"],
+@@ -32,16 +52,30 @@
+   outline: var(--default-focusring);
+   outline-color: SelectedItem;
+   outline-offset: calc(-1 * var(--default-focusring-width));
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    outline: 1.5px solid var(--focus-outline-color);
++    outline-offset: -1.5px;
++  }
+ }
+ 
+ richlistbox[seltype="multiple"]:focus > richlistitem[current="true"][selected],
+ richlistbox.theme-listbox:focus > richlistitem[current="true"][selected] {
+   outline-color: #f3d982; /* TODO: find a suitable system color */
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    outline-color: var(--focus-outline-color);
++  }
+ }
+ 
+ richlistbox.theme-listbox:not(:focus) > richlistitem[selected] {
+   background-color: -moz-cellhighlight;
+   color: -moz-cellhighlighttext;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: light-dark(#e6e6e6, #1b1b1b);
++    color: var(--text-color);
++  }
+ }
+ 
+ richlistbox.theme-listbox > richlistitem > label {
+@@ -56,4 +90,10 @@
+ listheader {
+   background-color: -moz-Dialog;
+   color: -moz-DialogText;
++
++  @media not ((prefers-contrast) or (forced-colors)) {
++    background-color: light-dark(#f0f0f0, #121212);
++    color: var(--text-color);
++    border-bottom: 1px solid var(--border-color);
++  }
+ }
+diff --git a/toolkit/themes/shared/splitter.css b/toolkit/themes/shared/splitter.css
+--- a/toolkit/themes/shared/splitter.css
++++ b/toolkit/themes/shared/splitter.css
+@@ -25,6 +25,22 @@
+     border-inline-end-color: ThreeDShadow;
+     min-width: 6px;
+     background-color: ThreeDFace;
++
++    @media not ((prefers-contrast) or (forced-colors)) {
++      appearance: none;
++      border: none;
++      border-inline-start: 1px solid var(--border-color);
++      min-width: 5px;
++      margin-inline-end: -4px;
++      position: relative;
++      z-index: 2;
++      background-color: transparent;
++      transition: border-color 180ms cubic-bezier(0.2, 0, 0, 1);
++
++      &:hover {
++        border-inline-start-color: light-dark(rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.24));
++      }
++    }
+   }
+ }
+ 
+@@ -52,6 +68,20 @@
+     border-top-color: ThreeDHighlight;
+     border-bottom-color: ThreeDShadow;
+     min-height: 6px;
++
++    @media not ((prefers-contrast) or (forced-colors)) {
++      appearance: none;
++      border: none;
++      border-top: 1px solid var(--border-color);
++      min-height: 5px;
++      margin-bottom: -4px;
++      margin-inline-end: 0;
++      background-color: transparent;
++
++      &:hover {
++        border-top-color: light-dark(rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.24));
++      }
++    }
+   }
+ }
+ 
+diff --git a/browser/themes/shared/places/organizer-shared.css b/browser/themes/shared/places/organizer-shared.css
+--- a/browser/themes/shared/places/organizer-shared.css
++++ b/browser/themes/shared/places/organizer-shared.css
+@@ -2,8 +2,24 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++#places {
++  --tb-lib-motion: 180ms cubic-bezier(0.2, 0, 0, 1);
++  --tb-lib-surface-1: light-dark(#f5f5f5, #0b0b0b);
++  --tb-lib-surface-2: light-dark(#ececec, #141414);
++  --tb-lib-hairline: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.06));
++  background-color: var(--background-color-canvas);
++  color: var(--text-color);
++  text-rendering: optimizeLegibility;
++}
++
++#placesView {
++  background-color: var(--background-color-canvas);
++  color: var(--text-color);
++}
++
+ #contentView {
+   flex: 4 4;
++  background-color: var(--background-color-canvas);
+ }
+ 
+ #contentView,
+@@ -21,15 +37,80 @@
+ #placesViewsBox {
+   min-height: 5em;
+   overflow: clip;
++  background-color: var(--background-color-canvas);
++}
++
++/* Left navigation sidebar tree */
++#placesList {
++  margin: 0;
++  border: none;
++  border-radius: 0;
++  background-color: var(--tb-lib-surface-1);
++  padding-block: 6px;
++}
++
++#placesList > treechildren::-moz-tree-row {
++  min-height: 32px;
++}
++
++#placesList > treechildren::-moz-tree-cell {
++  padding-inline: 8px;
++}
++
++/* Right content tree (Bookmarks / History) */
++#placeContent {
++  margin: 0;
++  border: none;
++  border-radius: 0;
++  background-color: var(--background-color-canvas);
++}
++
++#placeContent > treechildren::-moz-tree-row {
++  min-height: 30px;
++}
++
++/* Downloads richlistbox inside Library */
++#places #downloadsListBox {
++  margin: 0;
++  padding: 12px 16px;
++  border: none;
++  border-radius: 0;
++  background-color: var(--background-color-canvas);
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++#places #downloadsListBox > richlistitem {
++  margin: 0;
++  padding: 10px 12px;
++  border: none;
++  border-radius: 12px;
++  corner-shape: squircle;
++  background-color: var(--tb-lib-surface-1);
++  color: var(--text-color);
++  transition: background-color var(--tb-lib-motion);
++}
++
++#places #downloadsListBox > richlistitem:hover {
++  background-color: var(--tb-lib-surface-2);
++}
++
++#places #downloadsListBox > richlistitem[selected],
++#places #downloadsListBox:focus > richlistitem[selected] {
++  background-color: light-dark(#e4e4e4, #1e1e1e);
++  color: var(--text-color);
++  box-shadow: inset 0 0 0 1.5px light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.18));
+ }
+ 
+-/* Info box */
++/* Info box / Details pane */
+ #infoBox {
+   display: block;
+ }
+ 
+ #editBookmarkPanelContent {
+   grid-template-columns: auto 1fr;
++  gap: 6px 10px;
+ 
+   .caption-label {
+     display: block;
+@@ -38,12 +119,25 @@
+ 
+   label {
+     align-self: center;
++    font-size: var(--font-size-small);
++    font-weight: 500;
++    color: light-dark(#555555, #9a9a9a);
+   }
+ 
+   input[type="text"],
+   .expander-up,
+   .expander-down {
+-    margin: 4px;
++    margin: 2px 4px;
++  }
++
++  input[type="text"] {
++    appearance: none;
++    border: none;
++    border-radius: 8px;
++    corner-shape: squircle;
++    padding: 6px 10px;
++    background-color: var(--input-background-color);
++    color: var(--text-color);
+   }
+ 
+   .expander-up,
+@@ -66,18 +160,87 @@
+ }
+ 
+ #detailsPane {
+-  min-height: 16em;
+-  padding: 5px;
++  min-height: 14em;
++  padding: 12px 16px;
++  background-color: var(--tb-lib-surface-1);
++  border-top: 1px solid var(--tb-lib-hairline);
++}
++
++#itemsCountText {
++  font-weight: 500;
++  color: var(--text-color);
++}
++
++#selectItemDescription {
++  color: light-dark(#555555, #9a9a9a);
+ }
+ 
+ /* Toolbar */
+ 
++#placesToolbox {
++  background-color: var(--tb-lib-surface-1);
++  border-bottom: 1px solid var(--tb-lib-hairline);
++}
++
+ #placesToolbar {
++  appearance: none;
++  background-color: transparent;
++  color: var(--text-color);
++  padding: 8px 12px;
++  gap: 6px;
++  min-height: 46px;
++
+   @media (-moz-menubar-drag) {
+     -moz-window-dragging: drag;
+   }
+ }
+ 
++#placesToolbar > toolbarbutton,
++#placesMenu > menu {
++  appearance: none;
++  -moz-default-appearance: none;
++  border: none;
++  border-radius: 9px;
++  corner-shape: squircle;
++  padding: 6px 10px;
++  min-height: 32px;
++  background-color: transparent;
++  color: var(--text-color);
++  font-weight: 500;
++  transition: background-color var(--tb-lib-motion);
++
++  &:hover:not([disabled="true"]) {
++    background-color: var(--toolbarbutton-background-color-hover);
++    color: var(--text-color);
++  }
++
++  &:hover:active:not([disabled="true"]),
++  &[open] {
++    background-color: var(--toolbarbutton-background-color-active);
++    color: var(--text-color);
++  }
++
++  &[disabled="true"] {
++    opacity: 0.38;
++  }
++}
++
++#placesMenu {
++  appearance: none;
++  background: transparent;
++  border: none;
++  gap: 4px;
++}
++
++#clearDownloadsButton {
++  background-color: var(--button-background-color);
++  padding-inline: 12px;
++}
++
++#clearDownloadsButton:hover:not([disabled="true"]) {
++  background-color: var(--button-background-color-hover);
++}
++
+ #placesToolbar > toolbarbutton > .toolbarbutton-icon,
+ #placesMenu > menu > .menu-icon {
+   -moz-context-properties: fill;
+@@ -88,12 +251,18 @@
+   display: flex;
+   width: 12px;
+   height: 12px;
+-  margin-inline-start: 2px;
++  margin-inline-start: 4px;
+   content: url("chrome://global/skin/icons/arrow-down-12.svg");
+   -moz-context-properties: fill;
+   fill: currentColor;
+ }
+ 
++#searchFilter {
++  min-width: 220px;
++  --input-border-color: transparent;
++  --input-background-color: light-dark(#eaeaea, #161616);
++}
++
+ /* Toolbar icons */
+ #back-button {
+   list-style-image: url("chrome://browser/skin/back.svg");
+diff --git a/browser/themes/linux/places/organizer.css b/browser/themes/linux/places/organizer.css
+--- a/browser/themes/linux/places/organizer.css
++++ b/browser/themes/linux/places/organizer.css
+@@ -7,34 +7,44 @@
+   max-width: var(--size-layout-large);
+ }
+ 
+-/* Menus */
++/* Menus — modern borderless squircle toolbar buttons matching Tasteful Browser */
+ #placesMenu > menu {
+-  appearance: auto;
+-  -moz-default-appearance: toolbarbutton;
+-  min-height: var(--button-min-height);
+-
+-  &:hover {
+-    color: -moz-buttonhovertext;
+-  }
+-
+-  &:hover:active,
+-  &[open] {
+-    color: -moz-buttonactivetext;
+-  }
++  appearance: none;
++  -moz-default-appearance: none;
++  min-height: 32px;
+ }
+ 
+ /* Root View */
+ #placesView {
+-  background-color: Window;
++  background-color: var(--background-color-canvas);
+ }
+ 
+ /* Expanders */
+-
+ .expander-up,
+ .expander-down {
++  appearance: none;
++  border: none;
++  border-radius: 8px;
++  corner-shape: squircle;
++  background-color: var(--button-background-color);
++  color: var(--button-text-color);
++  padding: 4px 6px;
++
++  &:hover {
++    background-color: var(--button-background-color-hover);
++  }
++
+   > .button-box {
+-    appearance: auto;
+-    -moz-default-appearance: -moz-menulist-arrow-button;
++    appearance: none;
++    -moz-default-appearance: none;
++    display: flex;
++    align-items: center;
++    justify-content: center;
++    width: 14px;
++    height: 14px;
++    background: url("chrome://global/skin/icons/arrow-down-12.svg") center / 12px no-repeat;
++    -moz-context-properties: fill;
++    fill: currentColor;
+   }
+ }
+ 
+diff --git a/browser/themes/shared/places/sidebar.css b/browser/themes/shared/places/sidebar.css
+--- a/browser/themes/shared/places/sidebar.css
++++ b/browser/themes/shared/places/sidebar.css
+@@ -53,16 +53,23 @@
+   background-color: transparent;
+   color: inherit;
+   border: 0;
++  border-radius: 0;
+   margin: 0;
+ }
+ 
++.sidebar-placesTreechildren::-moz-tree-row {
++  min-height: 28px;
++}
++
+ /* View button */
+ 
+ #viewButton {
+   appearance: none;
+-  border-radius: var(--border-radius-small);
+-  padding: 2px 4px;
++  border-radius: var(--border-radius-small, 8px);
++  corner-shape: squircle;
++  padding: 4px 8px;
+   color: inherit;
++  transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+ }
+ 
+ #viewButton:hover {
+@@ -172,7 +179,7 @@
+   }
+ 
+   .sidebar-placesTreechildren::-moz-tree-separator {
+-    border-top: 1px solid #505d6d;
++    border-top: 1px solid var(--border-color);
+     margin: 0 10px;
+   }
+ 
+diff --git a/browser/themes/shared/pageInfo.css b/browser/themes/shared/pageInfo.css
+--- a/browser/themes/shared/pageInfo.css
++++ b/browser/themes/shared/pageInfo.css
+@@ -5,115 +5,88 @@
+ @import url("chrome://global/skin/global.css");
+ @namespace html url("http://www.w3.org/1999/xhtml");
+ 
++/* ============================================================================
++ * Tasteful Browser: Rethemed Page Info Window (Ctrl+I)
++ * ============================================================================ */
++
++:root#main-window {
++  --tb-pi-motion: 180ms cubic-bezier(0.2, 0, 0, 1);
++  --tb-pi-surface-1: light-dark(#f5f5f5, #0e0e0e);
++  --tb-pi-surface-2: light-dark(#eaeaea, #161616);
++  --tb-pi-hairline: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.06));
++  background-color: var(--background-color-canvas);
++  color: var(--text-color);
++  text-rendering: optimizeLegibility;
++}
++
+ @media (-moz-platform: macos) {
+   #topBar {
+     position: relative;
+     -moz-window-dragging: drag;
+-    border-bottom: 1px solid ThreeDShadow;
+-
++    border-bottom: 1px solid var(--tb-pi-hairline);
++    background-color: var(--tb-pi-surface-1);
+     align-items: center;
+     justify-content: center;
+-
+-    @media not (-moz-mac-tahoe-theme) {
+-      &::after {
+-        content: "";
+-        position: absolute;
+-        inset: 0;
+-        appearance: auto;
+-        -moz-default-appearance: -moz-window-titlebar;
+-        z-index: -1;
+-      }
+-    }
+   }
+ }
+ 
+ @media not (-moz-platform: macos) {
+   #topBar {
+-    border-bottom: 1px solid ThreeDShadow;
+-    padding-inline-start: 10px;
+-    background-color: Field;
+-    color: FieldText;
++    border-bottom: 1px solid var(--tb-pi-hairline);
++    padding: 8px 12px;
++    background-color: var(--tb-pi-surface-1);
++    color: var(--text-color);
+   }
+ }
+ 
+-/* View buttons */
++/* View buttons (squircle pills replacing legacy GTK radio strip) */
++#viewGroup {
++  gap: 6px;
++}
++
+ @media not (-moz-platform: macos) {
+   #viewGroup > radio {
+     appearance: none;
+     list-style-image: none;
+-    min-width: 4.5em;
+-    margin: 0;
+-    padding: 3px;
+-  }
+-
+-  #viewGroup > radio > .radio-label-box {
++    min-width: 5.5em;
+     margin: 0;
+-    padding: 0 6px;
+-  }
+-
+-  #viewGroup:focus-visible > radio[focused="true"] > .radio-label-box {
+-    outline: var(--default-focusring);
+-  }
+-
+-  #viewGroup .radio-icon {
+-    background-image: url("chrome://browser/skin/pageInfo.png");
+-    width: 32px;
+-    height: 32px;
+-    /* Avoid anti-aliasing seams in HiDPI */
+-    image-rendering: crisp-edges;
+-  }
+-
+-  #generalTab .radio-icon {
+-    background-position-x: 0;
+-  }
+-
+-  #mediaTab .radio-icon {
+-    background-position-x: -32px;
+-  }
+-
+-  #permTab .radio-icon {
+-    background-position-x: -96px;
+-  }
+-
+-  #securityTab .radio-icon {
+-    background-position-x: -128px;
++    padding: 6px 12px;
++    border-radius: 10px;
++    corner-shape: squircle;
++    color: light-dark(#4a4a4a, #a0a0a0);
++    font-weight: 500;
++    transition:
++      background-color var(--tb-pi-motion),
++      color var(--tb-pi-motion);
+   }
+-}
+ 
+-@media (-moz-platform: linux) {
+-  #viewGroup > radio {
+-    color: FieldText;
++  #viewGroup > radio:hover {
++    background-color: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.07));
++    color: var(--text-color);
+   }
+ 
+   #viewGroup > radio[selected] {
+-    background-color: SelectedItem;
+-    color: SelectedItemText;
++    background-color: var(--color-accent-primary);
++    color: var(--button-text-color-primary);
+   }
+-}
+ 
+-@media (-moz-platform: windows) {
+-  #viewGroup {
+-    padding-inline-start: 10px;
+-  }
+-
+-  #viewGroup > radio:hover {
+-    background-color: light-dark(#e0e8f6, var(--button-background-color-hover));
+-    color: light-dark(black, var(--button-text-color-hover));
++  #viewGroup > radio > .radio-label-box {
++    margin: 0;
++    padding: 0 4px;
+   }
+ 
+-  #viewGroup > radio[selected] {
+-    background-color: light-dark(#c1d2ee, var(--button-background-color-active));
+-    color: light-dark(black, var(--button-text-color-active));
++  #viewGroup:focus-visible > radio[focused="true"] > .radio-label-box {
++    outline: var(--focus-outline);
+   }
+ 
+-  #viewGroup > radio:is(:hover, [selected]) .radio-icon {
+-    background-position-y: -32px;
++  #viewGroup .radio-icon {
++    display: none;
+   }
+ }
+ 
+ @media (-moz-platform: macos) {
+   #viewGroup {
+-    margin: 4px 0 9px;
++    margin: 6px 0 8px;
+ 
+     > radio,
+     > toolbarbutton {
+@@ -121,48 +94,59 @@
+       align-items: center;
+       font: menu;
+       margin: 0 2px;
+-      padding: 3px 6px;
+-      border-radius: var(--border-radius-xsmall);
++      padding: 6px 12px;
++      border-radius: 10px;
++      corner-shape: squircle;
+ 
+-      &:hover,
+-      &[selected] {
+-        color: var(--button-text-color-hover);
++      &:hover {
++        color: var(--text-color);
+         background-color: var(--button-background-color-hover);
+       }
+ 
+-      &:hover:active {
+-        color: var(--button-text-color-active);
+-        background-color: var(--button-background-color-active);
++      &[selected] {
++        color: var(--button-text-color-primary);
++        background-color: var(--color-accent-primary);
+       }
+     }
+   }
+ }
+ 
+-/* Misc */
++/* Panels & Misc */
++#mainDeck {
++  padding: 12px 14px;
++  background-color: var(--background-color-canvas);
++}
++
+ tree {
+-  margin: 0.5em;
++  margin: 0.4em 0;
+ }
+ 
+ html|input {
+   background: transparent;
+   border: none;
+-  padding: 0 var(--space-small);
++  padding: 2px var(--space-small);
++  color: var(--text-color);
+   outline-offset: var(--focus-outline-offset);
+ }
+ 
+ html|input.header {
+   margin-inline-start: 0;
++  font-weight: 500;
+ }
+ 
+ #imagecontainerbox {
+-  margin: 0.5em;
+-  background: Field;
++  margin: 0.5em 0;
++  padding: 12px;
++  background: var(--tb-pi-surface-1);
+   overflow: auto;
+-  border: 1px solid ThreeDLightShadow;
++  border: 1px solid var(--tb-pi-hairline);
++  border-radius: 12px;
++  corner-shape: squircle;
+ }
+ 
+ html|input:disabled {
+   font-style: italic;
++  opacity: 0.65;
+ }
+ 
+ @media (-moz-platform: macos) {
+@@ -177,10 +161,9 @@
+ }
+ 
+ /* General Tab */
+-
+ @media (-moz-platform: linux) {
+   #generalPanel > #titletext {
+-    margin-inline-start: 5px;
++    margin-inline-start: 4px;
+   }
+ }
+ 
+@@ -190,7 +173,7 @@
+ 
+ #general-security-identity {
+   white-space: pre-wrap;
+-  line-height: 2em;
++  line-height: 1.8em;
+ }
+ 
+ /* Media Tab */
+@@ -212,7 +195,7 @@
+ }
+ 
+ #mediaTable {
+-  margin-bottom: 2em;
++  margin-bottom: 1.5em;
+ }
+ 
+ #mediaLabelColumn {
+@@ -221,37 +204,56 @@
+ 
+ treechildren::-moz-tree-cell-text(broken) {
+   font-style: italic;
+-  color: graytext;
++  color: light-dark(#777777, #888888);
+ }
+ 
+ /* Permissions Tab */
+-
+ #permList {
+-  appearance: auto;
+-  -moz-default-appearance: listbox;
+-  margin: 0.5em;
++  appearance: none;
++  -moz-default-appearance: none;
++  margin: 0.4em 0;
++  padding: 6px;
+   overflow: auto;
+-  background-color: Field;
+-  color: FieldText;
+-  border: 1px solid ThreeDShadow;
++  background-color: var(--tb-pi-surface-1);
++  color: var(--text-color);
++  border: 1px solid var(--tb-pi-hairline);
++  border-radius: 14px;
++  corner-shape: squircle;
+ }
+ 
+ .permission {
+-  padding: 6px 7px;
+-  border-bottom: 1px dotted ThreeDShadow;
++  padding: 10px 12px;
++  border-radius: 9px;
++  corner-shape: squircle;
++  border-bottom: 1px solid var(--tb-pi-hairline);
++  transition: background-color var(--tb-pi-motion);
++}
++
++.permission:last-child {
++  border-bottom: none;
+ }
+ 
+ .permissionLabel {
+-  font-weight: var(--font-weight-bold);
++  font-weight: 500;
++  color: var(--text-color);
+ }
+ 
+ .permission:hover {
+-  background-color: -moz-dialog;
+-  color: -moz-DialogText;
++  background-color: var(--tb-pi-surface-2);
++  color: var(--text-color);
+ }
+ 
+ /* Security Tab */
+-
+ #securityPanel table {
+   margin-bottom: 1em;
+ }
++
++#securityPanel groupbox,
++#securityPanel fieldset {
++  background-color: var(--tb-pi-surface-1);
++  border: 1px solid var(--tb-pi-hairline);
++  border-radius: 12px;
++  corner-shape: squircle;
++  padding: 12px 14px;
++  margin-bottom: 10px;
++}
+diff --git a/browser/components/firefoxview/firefoxview.css b/browser/components/firefoxview/firefoxview.css
+--- a/browser/components/firefoxview/firefoxview.css
++++ b/browser/components/firefoxview/firefoxview.css
+@@ -8,28 +8,29 @@
+   /* override --background-color-canvas from tokens-shared.css */
+   background-color: transparent;
+   --fxview-background-color: var(--newtab-background-color, var(--background-color-canvas));
+-  --fxview-background-color-secondary: var(--newtab-background-color-secondary, light-dark(#ffffff, #42414d));
++  --fxview-background-color-secondary: var(--newtab-background-color-secondary, var(--background-color-box));
+   --fxview-element-background-hover: light-dark(
+     color-mix(in srgb, var(--fxview-background-color) 90%, currentColor),
+-    color-mix(in srgb, var(--fxview-background-color) 80%, white)
++    color-mix(in srgb, var(--fxview-background-color) 85%, white)
+   );
+   --fxview-element-background-active: light-dark(
+     color-mix(in srgb, var(--fxview-background-color) 80%, currentColor),
+-    color-mix(in srgb, var(--fxview-background-color) 60%, white)
++    color-mix(in srgb, var(--fxview-background-color) 75%, white)
+   );
+   --fxview-text-primary-color: var(--newtab-text-primary-color, var(--text-color));
+   --fxview-text-secondary-color: color-mix(in srgb, currentColor 70%, transparent);
+   --fxview-text-color-hover: var(--newtab-text-primary-color);
+-  --fxview-primary-action-background: var(--newtab-primary-action-background, light-dark(#0061e0, #00ddff));
++  --fxview-primary-action-background: var(--newtab-primary-action-background, #4a94fb);
+   --fxview-border: var(--border-color-transparent);
+-  --fxview-indicator-stroke-color-hover: light-dark(#deddde, #5d5c66);
++  --fxview-indicator-stroke-color-hover: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.18));
+ 
+   --fxview-sidebar-width: 288px;
+   --fxview-margin-top: 72px;
+   --fxview-card-padding-inline: 4px;
+ 
+-  /* copy over newtab background color from activity-stream-[os].css files */
+-  --newtab-background-color: light-dark(#f9f9fb, #2b2a33);
++  /* Tasteful Browser: OLED true-black dark / crisp white light parity */
++  --newtab-background-color: light-dark(#ffffff, #000000);
++  --newtab-background-color-secondary: light-dark(#f5f5f5, #0e0e0e);
+   &[lwt-newtab] {
+     color-scheme: light;
+   }
+diff --git a/browser/components/protections/content/protections.css b/browser/components/protections/content/protections.css
+--- a/browser/components/protections/content/protections.css
++++ b/browser/components/protections/content/protections.css
+@@ -6,18 +6,18 @@
+   --card-padding: 24px;
+   --exit-icon-size: 12px;
+   --exit-icon-position: calc((var(--card-padding) - var(--exit-icon-size)) / 2);
+-  --social-color: var(--color-violet-50);
+-  --cookie-color: var(--color-blue-40);
+-  --tracker-color: var(--color-cyan-30);
+-  --fingerprinter-color: var(--color-orange-30);
+-  --cryptominer-color: var(--color-gray-50);
++  --social-color: light-dark(#3b3b3f, #d4d4d8);
++  --cookie-color: #4a94fb;
++  --tracker-color: light-dark(#6b6b72, #a1a1aa);
++  --fingerprinter-color: light-dark(#8b8b94, #71717a);
++  --cryptominer-color: light-dark(#aeaeb6, #52525b);
+ 
+   /* Highlight colors for trackers */
+-  --social-highlight-color: var(--color-violet-60);
+-  --cookie-highlight-color: var(--color-blue-50);
+-  --tracker-highlight-color: var(--color-cyan-50);
+-  --fingerprinter-highlight-color: var(--color-orange-50);
+-  --cryptominer-highlight-color: var(--color-gray-60);
++  --social-highlight-color: light-dark(#1f1f22, #f4f4f5);
++  --cookie-highlight-color: #589eff;
++  --tracker-highlight-color: light-dark(#52525b, #c4c4cc);
++  --fingerprinter-highlight-color: light-dark(#71717a, #8e8e98);
++  --cryptominer-highlight-color: light-dark(#8e8e98, #6b6b72);
+ 
+   --tab-highlight: var(--social-color); /* start with social selected */
+   --column-width: 16px;
+@@ -754,15 +754,15 @@
+   margin-inline-start: 15px;
+   border-radius: var(--border-radius-small);
+   height: 25px;
+-  box-shadow: 0 0 0 1px rgba(202, 201, 213, 0.5);
++  box-shadow: 0 0 0 1px var(--border-color);
+   border: none;
+-  background: linear-gradient(-45deg, #0250bb 0%, #9059ff 100%);
++  background: #4a94fb;
+   direction: rtl;
+ }
+ 
+ .progress-bar:dir(rtl) {
+   direction: ltr;
+-  background: linear-gradient(-45deg, #0250bb 0%, #9059ff 100%);
++  background: #4a94fb;
+ }
+ 
+ .progress-bar::-moz-progress-bar {
+@@ -867,71 +867,54 @@
+ .monitor-block {
+   display: flex;
+   flex-direction: column;
+-  border-radius: var(--border-radius-small);
++  border-radius: var(--border-radius-medium, 11px);
++  corner-shape: squircle;
+   text-align: center;
+   margin-inline-end: 15px;
+ }
+ 
+ .monitor-block a {
+   outline: none;
+-  color: #ffffff;
++  color: var(--text-color);
+   padding: 19px 0;
+ }
+ 
+ .monitor-block a:hover {
+   text-decoration: none;
+-  color: #ffffff;
+-}
+-
+-.email {
+-  background: linear-gradient(162.33deg, #ab71ff 0%, #9059ff 100%);
+-  grid-column: 1;
+-}
+-
+-.email:hover {
+-  background: linear-gradient(162.33deg, #7d43d1 0%, #7740e6 100%);
++  color: var(--text-color);
+ }
+ 
++.email,
+ .email:dir(rtl) {
+-  background: linear-gradient(197.67deg, #ab71ff 0%, #9059ff 100%);
++  background: light-dark(#efefef, #161616);
++  grid-column: 1;
+ }
+ 
++.email:hover,
+ .email:dir(rtl):hover {
+-  background: linear-gradient(197.67deg, #7d43d1 0%, #7740e6 100%);
+-}
+-
+-.breaches {
+-  background: linear-gradient(162.33deg, #9059ff 0%, #7542e5 100%);
+-  grid-column: 2;
+-}
+-
+-.breaches:hover {
+-  background: linear-gradient(162.33deg, #7740e6 0%, #4714b7 100%);
++  background: light-dark(#e5e5e5, #1f1f1f);
+ }
+ 
++.breaches,
+ .breaches:dir(rtl) {
+-  background: linear-gradient(197.67deg, #9059ff 0%, #7542e5 100%);
++  background: light-dark(#ebebeb, #1a1a1a);
++  grid-column: 2;
+ }
+ 
++.breaches:hover,
+ .breaches:dir(rtl):hover {
+-  background: linear-gradient(197.67deg, #7740e6 0%, #4714b7 100%);
+-}
+-
+-.passwords {
+-  background: linear-gradient(162.33deg, #7542e5 0%, #592acb 100%);
+-  grid-column: 3;
+-}
+-
+-.passwords:hover {
+-  background: linear-gradient(162.33deg, #4714b7 0%, #2b009d 100%);
++  background: light-dark(#e0e0e0, #232323);
+ }
+ 
++.passwords,
+ .passwords:dir(rtl) {
+-  background: linear-gradient(197.67deg, #7542e5 0%, #592acb 100%);
++  background: light-dark(#e6e6e6, #1e1e1e);
++  grid-column: 3;
+ }
+ 
++.passwords:hover,
+ .passwords:dir(rtl):hover {
+-  background: linear-gradient(197.67deg, #4714b7 0%, #2b009d 100%);
++  background: light-dark(#dbdbdb, #282828);
+ }
+ 
+ .monitor-stat {
+diff --git a/toolkit/themes/shared/aboutSupport.css b/toolkit/themes/shared/aboutSupport.css
+--- a/toolkit/themes/shared/aboutSupport.css
++++ b/toolkit/themes/shared/aboutSupport.css
+@@ -30,24 +30,18 @@
+   font-family: monospace;
+ }
+ 
+-/* Codec support table w/ zebra striping */
++/* Codec support table w/ restrained Tasteful Browser semantic striping */
+ :root {
+-  --codec-bg-header: #bfbfc9;
+-  --codec-bg-supported-even: #b3ffe3;
+-  --codec-bg-supported-odd: #54ffbd;
+-  --codec-bg-unsupported-even: #ffdfe7;
+-  --codec-bg-unsupported-odd: #ffbdc5;
++  --codec-bg-header: light-dark(#ebebeb, #181818);
++  --codec-bg-supported-even: light-dark(#e6f4ea, #0e2418);
++  --codec-bg-supported-odd: light-dark(#d8eedf, #132e20);
++  --codec-bg-unsupported-even: light-dark(#fae8ea, #261215);
++  --codec-bg-unsupported-odd: light-dark(#f5d9dd, #30171b);
+   --codec-text-name-even: var(--table-row-background-color);
+   --codec-text-name-odd: var(--table-row-background-color-alternate);
+   --codec-text-other: var(--text-color);
+-  --codec-text-supported: #15141a;
+-  --codec-text-unsupported: #15141a;
+-}
+-
+-@media (prefers-color-scheme: dark) {
+-  :root {
+-    --codec-bg-header: #42414d;
+-  }
++  --codec-text-supported: light-dark(#14532d, #86efac);
++  --codec-text-unsupported: light-dark(#7f1d1d, #fca5a5);
+ }
+ 
+ #codec-table {
+diff --git a/toolkit/themes/shared/aboutCache.css b/toolkit/themes/shared/aboutCache.css
+--- a/toolkit/themes/shared/aboutCache.css
++++ b/toolkit/themes/shared/aboutCache.css
+@@ -2,6 +2,14 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++@import url("chrome://global/skin/in-content/common.css");
++
++body {
++  padding: 28px clamp(20px, 5vw, 48px) 48px;
++  max-width: 1120px;
++  margin: 0 auto;
++}
++
+ h2 {
+   margin-top: 2em;
+ }
+@@ -9,28 +17,38 @@
+ table {
+   table-layout: fixed;
+   width: 100%;
+-  margin-bottom: 1em;
++  margin-bottom: 1.5em;
++  border-collapse: collapse;
++  border-radius: 12px;
++  corner-shape: squircle;
++  overflow: hidden;
++  background-color: var(--table-background-color);
+ }
+ 
+ #disk,
+ #memory {
+-  background-color: rgba(0, 0, 0, 0.1);
++  background-color: var(--background-color-box);
+ }
+ 
+ th {
+   width: 14em;
+   white-space: nowrap;
+   text-align: end;
++  padding: 8px 12px;
++  color: var(--text-color-deemphasized);
++  font-weight: 500;
+ }
+ 
+ td {
+   font-family: monospace;
+   word-wrap: break-word;
++  padding: 8px 12px;
+ }
+ 
+ #explanation-dataSize {
+   margin-top: 3em;
+   word-wrap: break-word;
++  color: var(--text-color-deemphasized);
+ }
+ 
+ #col-key {
+@@ -49,21 +67,23 @@
+ }
+ 
+ #entries > tbody > tr:nth-child(odd) {
+-  background-color: rgba(0, 0, 0, 0.03);
++  background-color: var(--table-background-color);
+ }
+ 
+ #entries > tbody > tr:nth-child(even) {
+-  background-color: rgba(0, 0, 0, 0.06);
++  background-color: var(--table-row-background-color-alternate);
+ }
+ 
+ #entries > tbody > tr > td {
+-  padding: 0.5em 0;
++  padding: 0.5em 8px;
+   text-align: center;
+ }
+ 
+ #entries > thead > tr > th {
+   text-align: center;
+   white-space: normal;
++  background-color: var(--background-color-box-info);
++  color: var(--text-color);
+ }
+ 
+ #entries > thead > tr > th:first-child,
+diff --git a/toolkit/mozapps/extensions/content/aboutaddons.css b/toolkit/mozapps/extensions/content/aboutaddons.css
+--- a/toolkit/mozapps/extensions/content/aboutaddons.css
++++ b/toolkit/mozapps/extensions/content/aboutaddons.css
+@@ -454,13 +454,9 @@
+ 
+ .addon-badge-recommended,
+ .addon-badge-line {
+-  border: 1px solid #cfcfd8;
++  border: 1px solid var(--border-color);
+   width: 20px;
+   height: 20px;
+-
+-  @media (prefers-color-scheme: dark) {
+-    border-color: #3a3944;
+-  }
+ }
+ 
+ .addon-badge-recommended {

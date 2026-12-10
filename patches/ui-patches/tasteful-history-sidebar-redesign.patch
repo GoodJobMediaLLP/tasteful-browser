@@ -1,0 +1,482 @@
+Tasteful Browser: Redesign Ctrl+H History sidebar with flush sharp panel edges and borderless tonal hierarchy
+---
+diff --git a/browser/themes/shared/browser-shared.css b/browser/themes/shared/browser-shared.css
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -2275,16 +2275,59 @@
+   box-shadow: none !important;
+ }
+ 
+-:root:not([inFullscreen]) #sidebar-box {
++:root:not([inFullscreen]) #sidebar-box,
++:root[inFullscreen] #sidebar-box {
++  --sidebar-box-start-start-radius: 0px !important;
++  --sidebar-box-start-end-radius: 0px !important;
+   margin: 0 !important;
++  padding: 0 !important;
+   border-radius: 0 !important;
++  border-start-start-radius: 0 !important;
++  border-start-end-radius: 0 !important;
++  border-end-start-radius: 0 !important;
++  border-end-end-radius: 0 !important;
+   corner-shape: round !important;
+   overflow: clip !important;
+   border: none !important;
+-  background-color: light-dark(#f4f4f6, #0c0c0c) !important;
++  border-inline-end: 1px solid light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.06)) !important;
++  background-color: light-dark(#ffffff, #000000) !important;
+   box-shadow: none !important;
+ }
+ 
++:root #sidebar-box[sidebar-positionend] {
++  border-inline-end: none !important;
++  border-inline-start: 1px solid light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.06)) !important;
++}
++
++:root #sidebar-box > .sidebar-browser-stack,
++:root #sidebar {
++  margin: 0 !important;
++  padding: 0 !important;
++  border-radius: 0 !important;
++  border-start-start-radius: 0 !important;
++  border-start-end-radius: 0 !important;
++  border-end-start-radius: 0 !important;
++  border-end-end-radius: 0 !important;
++  corner-shape: round !important;
++  outline: none !important;
++  box-shadow: none !important;
++  background-color: light-dark(#ffffff, #000000) !important;
++}
++
++:root #sidebar-splitter {
++  width: 5px !important;
++  min-width: 5px !important;
++  margin: 0 -2px !important;
++  border: none !important;
++  border-radius: 0 !important;
++  background-color: transparent !important;
++  transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1) !important;
++}
++
++:root #sidebar-splitter:hover {
++  background-color: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.16)) !important;
++}
++
+ /* --- Material Squircle Hamburger Menu & Panel Items (14px outer - 6px pad = 8px) --- */
+ .subviewbutton,
+ panelview toolbarbutton,
+diff --git a/browser/themes/shared/sidebar.css b/browser/themes/shared/sidebar.css
+--- a/browser/themes/shared/sidebar.css
++++ b/browser/themes/shared/sidebar.css
+@@ -17,7 +17,7 @@
+   @media -moz-pref("sidebar.revamp") {
+     min-width: var(--size-layout-small);
+     width: 340px;
+-    padding-block-end: var(--space-small);
++    padding-block-end: 0;
+     position: relative;
+     z-index: var(--browser-area-z-index-sidebar);
+ 
+@@ -35,7 +35,7 @@
+   }
+ 
+   #sidebar-container[hidden] ~ & {
+-    padding-inline-start: var(--space-small);
++    padding-inline-start: 0;
+   }
+ }
+ 
+@@ -59,9 +59,9 @@
+ }
+ 
+ #sidebar-header {
+-  font-size: 1.333em;
+-  padding: 8px;
+-  border-bottom: 1px solid var(--sidebar-border-color);
++  font-size: 1.2em;
++  padding: 8px 10px;
++  border-bottom: 1px solid light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.06));
+ }
+ 
+ #sidebar-panel-header {
+@@ -102,9 +102,9 @@
+   flex: 1;
+ 
+   @media -moz-pref("sidebar.revamp") {
+-    border-radius: var(--border-radius-medium);
+-    box-shadow: var(--content-area-shadow);
+-    outline: 0.5px solid var(--sidebar-border-color);
++    border-radius: 0;
++    box-shadow: none;
++    outline: none;
+     background-color: var(--sidebar-background-color);
+     color: var(--sidebar-text-color);
+   }
+@@ -507,7 +507,7 @@
+     &[sidebar-positionend]:active-view-transition-type(content-corner-opposite-round) {
+       &::view-transition-image-pair(tabbrowser-tabbox) {
+         border-inline-start: var(--border-width) solid var(--sidebar-content-separator-color);
+-        border-start-start-radius: var(--border-radius-medium);
++        border-start-start-radius: 0;
+       }
+ 
+       &::view-transition-old(tabbrowser-tabbox),
+@@ -520,7 +520,7 @@
+     &:not([sidebar-positionend]):active-view-transition-type(content-corner-opposite-round) {
+       &::view-transition-image-pair(tabbrowser-tabbox) {
+         border-inline-end: var(--border-width) solid var(--sidebar-content-separator-color);
+-        border-start-end-radius: var(--border-radius-medium);
++        border-start-end-radius: 0;
+       }
+ 
+       &::view-transition-old(tabbrowser-tabbox),
+@@ -823,8 +823,8 @@
+   }
+ 
+   #sidebar-box {
+-    --sidebar-box-start-start-radius: var(--border-radius-medium);
+-    --sidebar-box-start-end-radius: var(--border-radius-medium);
++    --sidebar-box-start-start-radius: 0px;
++    --sidebar-box-start-end-radius: 0px;
+ 
+     background-color: var(--sidebar-background-color);
+     color: var(--sidebar-text-color);
+diff --git a/browser/components/sidebar/sidebar.css b/browser/components/sidebar/sidebar.css
+--- a/browser/components/sidebar/sidebar.css
++++ b/browser/components/sidebar/sidebar.css
+@@ -8,15 +8,16 @@
+ @import url("chrome://browser/skin/identity-block/identity-block.css");
+ 
+ :root {
+-  --sidebar-box-border-color: light-dark(color-mix(in srgb, currentColor 10%, transparent), var(--border-color-deemphasized));
+-  --sidebar-box-border-width: 0.5px;
+-  --sidebar-box-border: var(--sidebar-box-border-width) solid var(--sidebar-box-border-color);
+-  --sidebar-box-background: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.05));
++  --sidebar-box-border-color: transparent;
++  --sidebar-box-border-width: 0px;
++  --sidebar-box-border: none;
++  --sidebar-box-background: light-dark(#f5f5f5, #0e0e0e);
+   --sidebar-box-color: currentColor;
+-  background-color: transparent;
++  background-color: light-dark(#ffffff, #000000);
+   color: var(--sidebar-text-color);
+   font: menu;
+   height: 100%;
++  text-rendering: optimizeLegibility;
+ 
+   --sidebar-panel-list-item-height: var(--size-item-large);
+   --sidebar-panel-subheading-min-height: auto;
+@@ -63,19 +64,23 @@
+ }
+ 
+ moz-card {
+-  --card-gap: var(--space-small);
+-  --card-padding: 8px;
+-  --card-heading-padding-inline: 12px;
+-  @media -moz-pref("browser.nova.enabled") {
+-    --card-background-color: transparent;
+-  }
++  --card-gap: var(--space-xsmall);
++  --card-padding: 6px;
++  --card-heading-padding-inline: 10px;
++  --card-background-color: light-dark(#f5f5f5, #0e0e0e);
++  --card-border-color: transparent;
++  --card-border-radius: 11px;
+ 
+-  margin-block-start: var(--space-medium);
++  margin-block-start: 10px;
+   box-shadow: none;
+   color: var(--sidebar-box-color);
+-  border: var(--sidebar-box-border);
++  border: none;
++  border-radius: 11px;
++  corner-shape: squircle;
++
+   @media -moz-pref("browser.nova.enabled") {
+-    --card-padding: 0;
++    --card-background-color: light-dark(#f5f5f5, #0e0e0e);
++    --card-padding: 6px;
+     border: none;
+ 
+     &::part(moz-card-heading-wrapper) {
+@@ -88,14 +93,20 @@
+   }
+ 
+   &::part(summary) {
+-    min-height: var(--sidebar-panel-subheading-min-height);
+-    padding-block: var(--sidebar-panel-subheading-padding-block);
++    min-height: 32px;
++    padding-block: 6px;
++    border-radius: 8px;
++    corner-shape: squircle;
++    transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+   }
+ 
+   &::part(heading) {
+     overflow: hidden;
+     text-overflow: ellipsis;
+     white-space: nowrap;
++    font-weight: 500;
++    font-size: 13px;
++    letter-spacing: -0.006em;
+   }
+ 
+   &:first-of-type {
+@@ -104,15 +115,16 @@
+ }
+ 
+ .sidebar-panel {
+-  --sidebar-panel-padding-inline: var(--space-large);
++  --sidebar-panel-padding-inline: 12px;
+   display: flex;
+   flex-direction: column;
+-  padding-block: var(--space-large);
++  padding-block: 10px 12px;
+   @media -moz-pref("browser.nova.enabled") {
+-    padding-block-start: var(--space-small);
++    padding-block-start: 8px;
+   }
+   box-sizing: border-box;
+-  border-radius: var(--border-radius-medium);
++  border-radius: 0;
++  background-color: light-dark(#ffffff, #000000);
+   width: 100%;
+   height: 100%;
+ 
+@@ -131,20 +143,21 @@
+     overflow: hidden auto;
+     flex: 1;
+     min-height: 0;
+-    padding-block: var(--space-xsmall);
+-    padding-inline: calc(var(--sidebar-panel-padding-inline) + var(--space-xsmall));
++    padding-block: 4px 12px;
++    padding-inline: var(--sidebar-panel-padding-inline);
+   }
+ }
+ 
+ fxview-empty-state {
+   &::part(container) {
+-    margin-block-start: var(--space-medium);
+-    padding-block: 83px;
+-    padding-inline: var(--space-medium);
++    margin-block-start: 10px;
++    padding-block: 56px;
++    padding-inline: 16px;
+     background-color: var(--sidebar-box-background);
+     color: var(--sidebar-box-color);
+-    border: var(--sidebar-box-border);
+-    border-radius: var(--border-radius-medium);
++    border: none;
++    border-radius: 12px;
++    corner-shape: squircle;
+   }
+ 
+   &::part(header) {
+@@ -174,7 +187,8 @@
+ .options-container {
+   display: flex;
+   align-items: center;
+-  margin-block-end: var(--space-large);
++  gap: 6px;
++  margin-block-end: 12px;
+ }
+ 
+ moz-input-search {
+diff --git a/browser/components/sidebar/sidebar-history.css b/browser/components/sidebar/sidebar-history.css
+--- a/browser/components/sidebar/sidebar-history.css
++++ b/browser/components/sidebar/sidebar-history.css
+@@ -4,6 +4,8 @@
+ 
+ moz-input-search {
+   flex: 1;
++  --input-border-color: transparent;
++  --input-background-color: light-dark(#efefef, #141414);
+ }
+ 
+ .import-history-promo {
+@@ -12,26 +14,34 @@
+ }
+ 
+ .menu-button::part(button) {
+-  margin-inline-start: var(--space-small);
++  margin-inline-start: 0;
++  border-radius: 8px;
++  corner-shape: squircle;
+ }
+ 
+ .nested-card {
+   --card-accordion-closed-icon: url("chrome://global/skin/icons/arrow-right.svg");
+   --card-accordion-open-icon: url("chrome://global/skin/icons/arrow-down.svg");
++  --card-background-color: transparent;
++  --card-padding: 2px 0;
+   background-color: transparent;
+   border: none;
+-  margin-block-start: var(--space-xsmall);
++  margin-block-start: 4px;
+ 
+   &::part(heading) {
+-    font-weight: var(--font-weight);
++    font-weight: 500;
++    font-size: 12.5px;
++    color: var(--text-color-deemphasized);
+   }
+ 
+   &::part(moz-card-heading-wrapper) {
+-    padding-inline: var(--space-xsmall);
++    padding-inline: 6px;
+   }
+ 
+   &::part(summary) {
+-    border-radius: var(--border-radius-medium);
+-    padding-block: var(--space-xsmall);
++    border-radius: 8px;
++    corner-shape: squircle;
++    padding-block: 4px;
++    min-height: 28px;
+   }
+ }
+diff --git a/browser/components/sidebar/sidebar-panel-header.css b/browser/components/sidebar/sidebar-panel-header.css
+--- a/browser/components/sidebar/sidebar-panel-header.css
++++ b/browser/components/sidebar/sidebar-panel-header.css
+@@ -5,7 +5,7 @@
+ @import url("chrome://global/skin/design-system/text-and-typography.css");
+ 
+ :host {
+-  padding-block: var(--space-large);
++  padding-block: 6px 10px;
+ }
+ 
+ .sidebar-panel-heading {
+@@ -14,10 +14,13 @@
+   align-items: center;
+   -moz-context-properties: fill;
+   fill: currentColor;
+-  font-size: 15px;
++  font-size: 17px;
+ 
+   > h4 {
+-    margin-block: var(--sidebar-panel-header-heading-margin-block);
++    margin-block: 4px;
++    font-size: 17px;
++    font-weight: 350;
++    letter-spacing: -0.016em;
+   }
+ }
+ 
+diff --git a/browser/components/sidebar/sidebar-panel-switcher.css b/browser/components/sidebar/sidebar-panel-switcher.css
+--- a/browser/components/sidebar/sidebar-panel-switcher.css
++++ b/browser/components/sidebar/sidebar-panel-switcher.css
+@@ -24,13 +24,17 @@
+   gap: var(--space-small);
+   flex: 1 1 auto;
+   min-width: 0;
+-  padding: var(--space-xsmall) var(--space-small);
++  padding: 5px 8px;
+   border: none;
+-  border-radius: var(--border-radius-small);
++  border-radius: 8px;
++  corner-shape: squircle;
+   background-color: transparent;
+   color: inherit;
+   font: inherit;
+-  font-weight: var(--font-weight-bold);
++  font-size: 16px;
++  font-weight: 350;
++  letter-spacing: -0.014em;
++  transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+ 
+   &:hover {
+     background-color: var(--button-background-color-ghost-hover);
+diff --git a/browser/components/sidebar/sidebar-tab-list.css b/browser/components/sidebar/sidebar-tab-list.css
+--- a/browser/components/sidebar/sidebar-tab-list.css
++++ b/browser/components/sidebar/sidebar-tab-list.css
+@@ -3,26 +3,26 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ sidebar-tab-row {
+-  border-radius: var(--border-radius-circle);
+-  height: var(--sidebar-panel-list-item-height, var(--size-item-large));
++  border-radius: 8px;
++  corner-shape: squircle;
++  height: var(--sidebar-panel-list-item-height, 34px);
+   align-items: center;
++  transition:
++    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
++    color 180ms cubic-bezier(0.2, 0, 0, 1);
+ 
+   &:hover:not([selected]) {
+-    background-color: var(--button-background-color-ghost-hover);
+-    color: var(--button-text-color-ghost-hover);
++    background-color: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.065));
++    color: var(--text-color);
+   }
+ 
+   &:active {
+-    background-color: var(--button-background-color-ghost-active);
+-    color: var(--button-text-color-ghost-active);
++    background-color: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.11));
++    color: var(--text-color);
+   }
+ 
+   &:focus-visible {
+     outline: var(--focus-outline);
+     outline-offset: var(--focus-outline-inset);
+   }
+-
+-  @media not -moz-pref("browser.nova.enabled") {
+-    border-radius: var(--border-radius-medium);
+-  }
+ }
+diff --git a/browser/components/sidebar/sidebar-tab-row.css b/browser/components/sidebar/sidebar-tab-row.css
+--- a/browser/components/sidebar/sidebar-tab-row.css
++++ b/browser/components/sidebar/sidebar-tab-row.css
+@@ -24,14 +24,15 @@
+ }
+ 
+ :host([selected]) {
+-  background-color: var(--button-background-color-primary);
+-  color: var(--button-text-color-primary);
++  background-color: light-dark(#e4e4e4, #1f1f1f);
++  color: var(--text-color);
+ }
+ 
+ .fxview-tab-row-main {
+   padding-block: 4px;
+   padding-inline: 8px 4px;
+-  border-radius: var(--border-radius-medium);
++  border-radius: 8px;
++  corner-shape: squircle;
+   gap: 8px;
+   flex: 1;
+ 
+@@ -120,24 +121,20 @@
+ 
+ :host([current]) {
+   @media -moz-pref("browser.nova.enabled") {
+-    outline: 1px solid var(--tab-border-color-selected);
+-    outline-offset: -1px;
++    outline: none;
+ 
+     @media (not (prefers-contrast)) {
+-      border: 1px solid transparent;
+-      background:
+-        var(--tab-border-color-accent) border-box border-area,
+-        var(--tab-background-color-selected) padding-box;
+-      color: var(--tab-text-color-selected);
++      border: none;
++      background: light-dark(#e8e8e8, #1c1c1c);
++      color: var(--text-color);
+     }
+   }
+ }
+ 
+ :host([current][inactive-window]) {
+   @media -moz-pref("browser.nova.enabled") {
+-    outline-color: color-mix(in srgb, var(--tab-border-color-selected) 60%, transparent);
+-    --tab-border-color-selected-leading: color-mix(in srgb, var(--color-violet-30) 60%, transparent);
+-    --tab-border-color-selected-trailing: color-mix(in srgb, light-dark(var(--color-orange-30), var(--color-violet-50)) 60%, transparent);
++    outline: none;
++    background: light-dark(#eeeeee, #151515);
+   }
+ }
+ 
