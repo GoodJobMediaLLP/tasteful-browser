@@ -383,11 +383,26 @@ jobs:
           merge-multiple: true
 
       - name: Generate checksums and downstream manifests (AUR / Homebrew / Flatpak)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="${{ needs.prepare-source.outputs.tag }}"
+          MERGE_ARGS=()
+          if [ "${{ inputs.platforms || 'all' }}" != "all" ] && gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release download "$TAG" -p SHA256SUMS.txt -D /tmp/prev-sums 2>/dev/null; then
+              MERGE_ARGS=(--merge-checksums /tmp/prev-sums/SHA256SUMS.txt)
+            fi
+          fi
           python3 ./scripts/packaging/render-manifests.py \
             --version "${{ needs.prepare-source.outputs.version }}" \
-            --tag "${{ needs.prepare-source.outputs.tag }}" \
-            --artifacts-dir ./all-artifacts
+            --tag "${TAG}" \
+            --artifacts-dir ./all-artifacts \
+            "${MERGE_ARGS[@]}"
+          if [ "${{ inputs.platforms || 'all' }}" != "all" ]; then
+            [ "${{ inputs.platforms }}" = "linux" ] || rm -f ./all-artifacts/PKGBUILD
+            [ "${{ inputs.platforms }}" = "macos" ] || rm -f ./all-artifacts/tasteful-browser.rb
+            rm -f ./all-artifacts/tasteful-browser-*.source.tar.gz ./all-artifacts/tasteful-browser-*.source.tar.gz.sha256sum
+          fi
           ls -lh ./all-artifacts
 
       - name: Publish to GitHub Releases

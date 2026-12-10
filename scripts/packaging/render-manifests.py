@@ -27,6 +27,7 @@ def main() -> None:
     parser.add_argument("--version", required=True, help="Release version (e.g. 162.0-1)")
     parser.add_argument("--tag", required=True, help="Git tag (e.g. v162.0-1)")
     parser.add_argument("--artifacts-dir", type=Path, required=True)
+    parser.add_argument("--merge-checksums", type=Path, default=None)
     args = parser.parse_args()
 
     ver = args.version
@@ -36,12 +37,17 @@ def main() -> None:
     art = args.artifacts_dir
 
     sums: dict[str, str] = {}
+    if args.merge_checksums and args.merge_checksums.exists():
+        for line in args.merge_checksums.read_text(encoding="utf-8").splitlines():
+            parts = line.split(None, 1)
+            if len(parts) == 2:
+                sums[parts[1].strip()] = parts[0].strip()
     for p in sorted(art.iterdir()):
         if p.is_file() and p.name != "SHA256SUMS.txt" and not p.name.endswith(".sha256sum"):
             sums[p.name] = sha256_file(p)
 
     if sums:
-        lines = [f"{digest}  {name}" for name, digest in sums.items()]
+        lines = [f"{digest}  {name}" for name, digest in sorted(sums.items())]
         (art / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"[OK] Wrote {art / 'SHA256SUMS.txt'} ({len(sums)} files)")
 
