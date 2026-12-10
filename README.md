@@ -2,6 +2,8 @@
 
 An independent open-source web browser built on Mozilla Firefox and the [LibreWolf](https://librewolf.net/) privacy-focused patchset, with additional UX, performance, and design refinements.
 
+Website: [goodjob.media/tasteful-browser](https://goodjob.media/tasteful-browser/)
+
 > **Disclaimer:** Tasteful Browser is an independent community project and is **not affiliated with, endorsed by, or sponsored by** the Mozilla Foundation, Mozilla Corporation, the LibreWolf team, or Zen Browser. Firefox and Mozilla are trademarks of the Mozilla Foundation.
 
 ## License & Attributions

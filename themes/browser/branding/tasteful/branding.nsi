@@ -11,14 +11,14 @@
 !define BrandFullNameInternal "Tasteful Browser"
 !define BrandFullName         "Tasteful Browser"
 !define CompanyName           "Tasteful Browser"
-!define URLInfoAbout          "https://tastefulbrowser.org"
-!define HelpLink              "https://tastefulbrowser.org"
+!define URLInfoAbout          "https://goodjob.media/tasteful-browser/"
+!define HelpLink              "https://goodjob.media/tasteful-browser/"
 
-!define URLStubDownloadX86 "https://tastefulbrowser.org"
-!define URLStubDownloadAMD64 "https://tastefulbrowser.org"
-!define URLStubDownloadAArch64 "https://tastefulbrowser.org"
-!define URLManualDownload "https://tastefulbrowser.org"
-!define URLSystemRequirements "https://tastefulbrowser.org"
+!define URLStubDownloadX86 "https://goodjob.media/tasteful-browser/"
+!define URLStubDownloadAMD64 "https://goodjob.media/tasteful-browser/"
+!define URLStubDownloadAArch64 "https://goodjob.media/tasteful-browser/"
+!define URLManualDownload "https://goodjob.media/tasteful-browser/"
+!define URLSystemRequirements "https://goodjob.media/tasteful-browser/"
 !define Channel "unofficial"
 
 # The installer's certificate name and issuer expected by the stub installer
