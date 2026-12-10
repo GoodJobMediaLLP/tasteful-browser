@@ -54,6 +54,9 @@ cp -v ../settings/librewolf.cfg lw/
 cp -v ../settings/distribution/policies.json lw/
 cp -v ../settings/defaults/pref/local-settings.js lw/
 
+# Normalize CRLF line endings in upstream Mozilla SVG icons so GNU patch 2.7+ applies icon patches cleanly
+find browser/themes toolkit/themes -type f -name '*.svg' -exec sed -i 's/\r$//' {} +
+
 # Apply our patches
 if command -v gpatch >/dev/null 2>&1; then
   patch_cmd=gpatch

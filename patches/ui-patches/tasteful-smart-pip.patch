@@ -123,14 +123,3 @@ diff --git a/toolkit/themes/shared/pictureinpicture/player.css b/toolkit/themes/
  }
  
  #piphide {
-diff --git a/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl b/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl
---- a/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl
-+++ b/toolkit/locales/en-US/toolkit/pictureinpicture/pictureinpicture.ftl
-@@ -117,3 +117,7 @@
- pictureinpicture-piphide-btn =
-   .aria-label = Play in background
-   .tooltip = Play in background
-+
-+pictureinpicture-minimize-btn =
-+  .aria-label = Minimize
-+  .tooltip = Minimize
