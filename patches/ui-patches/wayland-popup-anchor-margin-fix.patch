@@ -1,24 +1,54 @@
+--- a/widget/gtk/nsWindowWayland.h
++++ b/widget/gtk/nsWindowWayland.h
+@@ -237,6 +237,7 @@
+     GdkGravity mPopupAnchorType = GDK_GRAVITY_NORTH_WEST;
+     GdkAnchorHints mHints = GDK_ANCHOR_SLIDE;
+     GdkPoint mOffset = {0, 0};
++    int mShadowMargin = 0;
+     bool mAnchorSet = false;
+   };
+ 
 --- a/widget/gtk/nsWindowWayland.cpp
 +++ b/widget/gtk/nsWindowWayland.cpp
-@@ -617,12 +617,14 @@
+@@ -617,12 +617,34 @@
  static ResolvedPopupMargin ResolveMargin(nsMenuPopupFrame* aFrame,
                                           int8_t aPopupAlign,
                                           int8_t aAnchorAlign,
 -                                         bool aAnchoredToPoint,
 +                                         const nsRect& aAnchorRect,
 +                                         nscoord aMinAnchorExtent,
++                                         nscoord aShadowMarginAu,
                                           bool aIsContextMenu) {
 -  nsMargin margin = aFrame->GetMargin();
-+  const nsMargin origMargin = aFrame->GetMargin();
++  nsMargin origMargin = aFrame->GetMargin();
++  // When GTK/Wayland is informed of the popup's shadow width via
++  // gdk_window_set_shadow_width(), xdg_positioner aligns the visible content
++  // geometry (excluding the shadow border) directly and handles flips/slides
++  // around the visible box. Remove the symmetric negative shadow margin here so
++  // it is not applied twice.
++  if (aShadowMarginAu > 0) {
++    origMargin.top += aShadowMarginAu;
++    origMargin.right += aShadowMarginAu;
++    origMargin.bottom += aShadowMarginAu;
++    origMargin.left += aShadowMarginAu;
++  }
 +  nsMargin margin = origMargin;
    nsPoint offset;
  
 -  if (aAnchoredToPoint) {
 +  if (aAnchorRect.IsEmpty()) {
++    // When all remaining margins are positive (e.g. context menu cursor offset
++    // after shadow margins are handled by xdg_surface window geometry), inflate
++    // the point anchor into a small symmetric box around the cursor so Wayland
++    // flip_x / flip_y keeps the menu symmetrically adjacent to the cursor.
++    if (margin.left > 0 && margin.right > 0 && margin.top > 0 &&
++        margin.bottom > 0) {
++      return {margin, offset};
++    }
      // Since GTK doesn't allow us to specify margins itself, when anchored to a
      // point we can just assume we'll be aligned correctly... This is kind of
      // annoying but alas.
-@@ -659,6 +661,30 @@
+@@ -659,6 +681,30 @@
      std::swap(margin.left, margin.right);
    }
  
@@ -49,7 +79,7 @@
    // Same logic as above, but in the vertical direction.
    if (popupSides.mVertical == anchorSides.mVertical) {
      margin.top = -margin.top;
-@@ -672,6 +698,23 @@
+@@ -672,6 +718,23 @@
      std::swap(margin.top, margin.bottom);
    }
  
@@ -73,28 +103,54 @@
    return {margin, offset};
  }
  
-@@ -803,15 +846,17 @@
+@@ -793,6 +856,7 @@
+   // the layout work here.
+   LayoutDeviceIntRect anchorRect;
+   ResolvedPopupMargin popupMargin;
++  int shadowMarginGdk = 0;
+   {
+     nsRect anchorRectAppUnits = popupFrame->GetUntransformedAnchorRect();
+     // This is a somewhat hacky way of applying the popup margin. We don't know
+@@ -803,15 +867,34 @@
      // the margin, which achieves the same result if the popup is positioned
      // correctly, but doesn't misposition the popup when flipped across the
      // anchor.
--    popupMargin = ResolveMargin(popupFrame, popupAlign, anchorAlign,
--                                anchorRectAppUnits.IsEmpty(), isTopContextMenu);
 +    nscoord auPerDev = popupFrame->PresContext()->AppUnitsPerDevPixel();
 +    nscoord minAnchorExtent = auPerDev * std::max(1, GdkCeiledScaleFactor());
-+    popupMargin =
-+        ResolveMargin(popupFrame, popupAlign, anchorAlign, anchorRectAppUnits,
-+                      minAnchorExtent, isTopContextMenu);
-     LOG("  layout popup CSS anchor (%d, %d) %s, margin %s offset %s\n",
++
++    // Tell Wayland/GTK the popup's drop-shadow margin via
++    // gdk_window_set_shadow_width() whenever the popup has a non-zero
++    // -moz-window-input-region-margin and is large enough to hold it.
++    nscoord shadowMarginAu = 0;
++    const nscoord rawInputMarginAu =
++        popupFrame->StyleUIReset()->mMozWindowInputRegionMargin.ToAppUnits();
++    if (rawInputMarginAu > 0) {
++      int candidateGdk = DevicePixelsToGdkCoordRound(
++          NSAppUnitsToIntPixels(rawInputMarginAu, auPerDev));
++      if (candidateGdk > 0 && mLastSizeRequest.width > 2 * candidateGdk &&
++          mLastSizeRequest.height > 2 * candidateGdk) {
++        shadowMarginGdk = candidateGdk;
++        shadowMarginAu = rawInputMarginAu;
++      }
++    }
++
+     popupMargin = ResolveMargin(popupFrame, popupAlign, anchorAlign,
+-                                anchorRectAppUnits.IsEmpty(), isTopContextMenu);
+-    LOG("  layout popup CSS anchor (%d, %d) %s, margin %s offset %s\n",
++                                anchorRectAppUnits, minAnchorExtent,
++                                shadowMarginAu, isTopContextMenu);
++    LOG("  layout popup CSS anchor (%d, %d) %s, margin %s offset %s shadow %d\n",
          popupAlign, anchorAlign, ToString(anchorRectAppUnits).c_str(),
          ToString(popupMargin.mAnchorMargin).c_str(),
-         ToString(popupMargin.mPopupOffset).c_str());
+-        ToString(popupMargin.mPopupOffset).c_str());
++        ToString(popupMargin.mPopupOffset).c_str(), shadowMarginGdk);
      anchorRectAppUnits.Inflate(popupMargin.mAnchorMargin);
      LOG("    after margins %s\n", ToString(anchorRectAppUnits).c_str());
 -    nscoord auPerDev = popupFrame->PresContext()->AppUnitsPerDevPixel();
      anchorRect = LayoutDeviceIntRect::FromAppUnitsToNearest(anchorRectAppUnits,
                                                              auPerDev);
      if (anchorRect.width < 0) {
-@@ -858,14 +903,16 @@
+@@ -858,14 +941,17 @@
             (slideVertical ? GDK_ANCHOR_SLIDE_Y : 0) | GDK_ANCHOR_RESIZE;
    }());
  
@@ -111,8 +167,19 @@
 -          popupFrame->PresContext()->AppUnitsPerDevPixel())),
 +      GdkPoint{DevicePixelsToGdkCoordRound(offsetDev.x),
 +               DevicePixelsToGdkCoordRound(offsetDev.y)},
++      shadowMarginGdk,
        true};
  }
+ 
+--- a/widget/gtk/nsWindowWaylandGtk.h
++++ b/widget/gtk/nsWindowWaylandGtk.h
+@@ -79,6 +79,7 @@
+    * it's placed correctly according to initial position set by Create().
+    */
+   bool mWaylandApplyPopupPositionBeforeShow : 1;
++  int mAppliedShadowMargin = 0;
+ 
+   // Wayland Popup section
  
 --- a/widget/gtk/nsWindowWaylandGtk.cpp
 +++ b/widget/gtk/nsWindowWaylandGtk.cpp
@@ -167,3 +234,52 @@
    LOG("  anchor offset %d, %d", aOffset->x, aOffset->y);
    return true;
  }
+@@ -611,7 +648,13 @@
+ 
+   WaylandPopupPrepareForMove();
+ 
++  GdkWindow* gdkWindow = GetToplevelGdkWindow();
++
+   if (!mPopupUseMoveToRect) {
++    if (gdkWindow) {
++      gdk_window_set_shadow_width(gdkWindow, 0, 0, 0, 0);
++    }
++    mAppliedShadowMargin = 0;
+     auto pos = mLastMoveRequest - WaylandGetParentPosition();
+     WaylandPopupMovePlain(pos.x, pos.y);
+     // Layout already should be aware of our bounds, since we didn't change it
+@@ -623,7 +666,17 @@
+   // anyway but we need to set it now to avoid a race condition here.
+   WaylandPopupRemoveNegativePosition();
+ 
+-  GdkWindow* gdkWindow = GetToplevelGdkWindow();
++  // Inform GTK/Wayland of the popup's drop-shadow margin so xdg_positioner
++  // aligns and constrains the visible content box rather than the transparent
++  // shadow padding (fixes flipped context menus and edge-aligned topbar menus).
++  int shadow = mPopupMoveToRectParams.mShadowMargin;
++  if (shadow > 0 && (mLastSizeRequest.width <= 2 * shadow ||
++                     mLastSizeRequest.height <= 2 * shadow)) {
++    shadow = 0;
++  }
++  gdk_window_set_shadow_width(gdkWindow, shadow, shadow, shadow, shadow);
++  mAppliedShadowMargin = shadow;
++
+   if (!g_signal_handler_find(gdkWindow, G_SIGNAL_MATCH_FUNC, 0, 0, nullptr,
+                              FuncToGpointer(NativeMoveResizeCallback), this)) {
+     g_signal_connect(gdkWindow, "moved-to-rect",
+@@ -1147,6 +1200,15 @@
+ 
+   const GdkRectangle finalGdkRect = [&] {
+     GdkRectangle finalRect = *aFinalSize;
++    // GTK3's moved-to-rect callback reports the xdg_surface window geometry
++    // (excluding shadow width). Inflate back to full surface coordinates so
++    // mClientArea and Gecko layout stay in surface space.
++    if (mAppliedShadowMargin > 0) {
++      finalRect.x -= mAppliedShadowMargin;
++      finalRect.y -= mAppliedShadowMargin;
++      finalRect.width += 2 * mAppliedShadowMargin;
++      finalRect.height += 2 * mAppliedShadowMargin;
++    }
+     DesktopIntPoint parent = WaylandGetParentPosition();
+     finalRect.x += parent.x;
+     finalRect.y += parent.y;
