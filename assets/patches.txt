@@ -114,6 +114,7 @@ patches/ui-patches/newtab-subtle-customize-gear.patch
 patches/ui-patches/fix-menu-and-native-checkboxes.patch
 patches/tasteful-page-title-glyphs.patch
 patches/ui-patches/smooth-unclipped-popup-shadows.patch
+patches/ui-patches/wayland-popup-anchor-margin-fix.patch
 patches/ui-patches/tasteful-extension-drag-and-tab-badges.patch
 patches/tasteful-instant-icon-loading.patch
 patches/ui-patches/newtab-sponsorblock-stats.patch

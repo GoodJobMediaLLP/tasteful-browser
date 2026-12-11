@@ -1,0 +1,169 @@
+--- a/widget/gtk/nsWindowWayland.cpp
++++ b/widget/gtk/nsWindowWayland.cpp
+@@ -617,12 +617,14 @@
+ static ResolvedPopupMargin ResolveMargin(nsMenuPopupFrame* aFrame,
+                                          int8_t aPopupAlign,
+                                          int8_t aAnchorAlign,
+-                                         bool aAnchoredToPoint,
++                                         const nsRect& aAnchorRect,
++                                         nscoord aMinAnchorExtent,
+                                          bool aIsContextMenu) {
+-  nsMargin margin = aFrame->GetMargin();
++  const nsMargin origMargin = aFrame->GetMargin();
++  nsMargin margin = origMargin;
+   nsPoint offset;
+ 
+-  if (aAnchoredToPoint) {
++  if (aAnchorRect.IsEmpty()) {
+     // Since GTK doesn't allow us to specify margins itself, when anchored to a
+     // point we can just assume we'll be aligned correctly... This is kind of
+     // annoying but alas.
+@@ -659,6 +661,30 @@
+     std::swap(margin.left, margin.right);
+   }
+ 
++  // Tasteful Browser: If applying a negative anchor margin (e.g. a large popup
++  // box-shadow margin on a compact toolbar button) would collapse or invert
++  // aAnchorRect, FromAppUnitsToNearest() clamps the negative dimension to 0 and
++  // leaves the wrong edge anchored, creating a large gap between the trigger
++  // element and the popup. Clamp deflation so at least one desktop pixel of
++  // anchor extent remains and transfer the remaining margin to mPopupOffset.
++  const nscoord minW = std::min(aAnchorRect.width, aMinAnchorExtent);
++  if (aAnchorRect.width + margin.LeftRight() < minW && popupSides.mHorizontal) {
++    const nscoord shrink = aAnchorRect.width - minW;
++    const nscoord shrinkLeft = shrink / 2;
++    const nscoord shrinkRight = shrink - shrinkLeft;
++    margin.left = -shrinkLeft;
++    margin.right = -shrinkRight;
++    const nscoord desiredShift = *popupSides.mHorizontal == eSideRight
++                                     ? -origMargin.right
++                                     : origMargin.left;
++    const nscoord achievedShift =
++        anchorSides.mHorizontal
++            ? (*anchorSides.mHorizontal == eSideLeft ? -margin.left
++                                                     : margin.right)
++            : 0;
++    offset.x += desiredShift - achievedShift;
++  }
++
+   // Same logic as above, but in the vertical direction.
+   if (popupSides.mVertical == anchorSides.mVertical) {
+     margin.top = -margin.top;
+@@ -672,6 +698,23 @@
+     std::swap(margin.top, margin.bottom);
+   }
+ 
++  const nscoord minH = std::min(aAnchorRect.height, aMinAnchorExtent);
++  if (aAnchorRect.height + margin.TopBottom() < minH && popupSides.mVertical) {
++    const nscoord shrink = aAnchorRect.height - minH;
++    const nscoord shrinkTop = shrink / 2;
++    const nscoord shrinkBottom = shrink - shrinkTop;
++    margin.top = -shrinkTop;
++    margin.bottom = -shrinkBottom;
++    const nscoord desiredShift = *popupSides.mVertical == eSideBottom
++                                     ? -origMargin.bottom
++                                     : origMargin.top;
++    const nscoord achievedShift =
++        anchorSides.mVertical
++            ? (*anchorSides.mVertical == eSideTop ? -margin.top : margin.bottom)
++            : 0;
++    offset.y += desiredShift - achievedShift;
++  }
++
+   return {margin, offset};
+ }
+ 
+@@ -803,15 +846,17 @@
+     // the margin, which achieves the same result if the popup is positioned
+     // correctly, but doesn't misposition the popup when flipped across the
+     // anchor.
+-    popupMargin = ResolveMargin(popupFrame, popupAlign, anchorAlign,
+-                                anchorRectAppUnits.IsEmpty(), isTopContextMenu);
++    nscoord auPerDev = popupFrame->PresContext()->AppUnitsPerDevPixel();
++    nscoord minAnchorExtent = auPerDev * std::max(1, GdkCeiledScaleFactor());
++    popupMargin =
++        ResolveMargin(popupFrame, popupAlign, anchorAlign, anchorRectAppUnits,
++                      minAnchorExtent, isTopContextMenu);
+     LOG("  layout popup CSS anchor (%d, %d) %s, margin %s offset %s\n",
+         popupAlign, anchorAlign, ToString(anchorRectAppUnits).c_str(),
+         ToString(popupMargin.mAnchorMargin).c_str(),
+         ToString(popupMargin.mPopupOffset).c_str());
+     anchorRectAppUnits.Inflate(popupMargin.mAnchorMargin);
+     LOG("    after margins %s\n", ToString(anchorRectAppUnits).c_str());
+-    nscoord auPerDev = popupFrame->PresContext()->AppUnitsPerDevPixel();
+     anchorRect = LayoutDeviceIntRect::FromAppUnitsToNearest(anchorRectAppUnits,
+                                                             auPerDev);
+     if (anchorRect.width < 0) {
+@@ -858,14 +903,16 @@
+            (slideVertical ? GDK_ANCHOR_SLIDE_Y : 0) | GDK_ANCHOR_RESIZE;
+   }());
+ 
++  LayoutDeviceIntPoint offsetDev = LayoutDeviceIntPoint::FromAppUnitsToNearest(
++      popupMargin.mPopupOffset,
++      popupFrame->PresContext()->AppUnitsPerDevPixel());
+   return {
+       anchorRect,
+       rectAnchor,
+       menuAnchor,
+       hints,
+-      DevicePixelsToGdkPointRoundDown(LayoutDevicePoint::FromAppUnitsToNearest(
+-          popupMargin.mPopupOffset,
+-          popupFrame->PresContext()->AppUnitsPerDevPixel())),
++      GdkPoint{DevicePixelsToGdkCoordRound(offsetDev.x),
++               DevicePixelsToGdkCoordRound(offsetDev.y)},
+       true};
+ }
+ 
+--- a/widget/gtk/nsWindowWaylandGtk.cpp
++++ b/widget/gtk/nsWindowWaylandGtk.cpp
+@@ -439,6 +439,7 @@
+     aPopupAnchor->height = 1;
+   }
+ 
++  const GdkRectangle origAnchor = *aPopupAnchor;
+   GdkRectangle finalRect;
+   if (!gdk_rectangle_intersect(aPopupAnchor, &parentWindowRect, &finalRect)) {
+     return false;
+@@ -448,6 +449,42 @@
+       finalRect.width, finalRect.height);
+ 
+   *aOffset = mPopupMoveToRectParams.mOffset;
++
++  // Tasteful Browser: If clamping an inflated anchor rect to parentWindowRect
++  // trimmed the anchored edge (e.g. a toolbar button near the right edge of
++  // the window whose popup has a drop-shadow margin), preserve the trimmed
++  // distance in aOffset so the popup stays aligned with its trigger element.
++  switch (mPopupMoveToRectParams.mAnchorRectType) {
++    case GDK_GRAVITY_NORTH_EAST:
++    case GDK_GRAVITY_EAST:
++    case GDK_GRAVITY_SOUTH_EAST:
++      aOffset->x += (origAnchor.x + origAnchor.width) -
++                    (finalRect.x + finalRect.width);
++      break;
++    case GDK_GRAVITY_NORTH_WEST:
++    case GDK_GRAVITY_WEST:
++    case GDK_GRAVITY_SOUTH_WEST:
++      aOffset->x += origAnchor.x - finalRect.x;
++      break;
++    default:
++      break;
++  }
++  switch (mPopupMoveToRectParams.mAnchorRectType) {
++    case GDK_GRAVITY_SOUTH_WEST:
++    case GDK_GRAVITY_SOUTH:
++    case GDK_GRAVITY_SOUTH_EAST:
++      aOffset->y += (origAnchor.y + origAnchor.height) -
++                    (finalRect.y + finalRect.height);
++      break;
++    case GDK_GRAVITY_NORTH_WEST:
++    case GDK_GRAVITY_NORTH:
++    case GDK_GRAVITY_NORTH_EAST:
++      aOffset->y += origAnchor.y - finalRect.y;
++      break;
++    default:
++      break;
++  }
++
+   LOG("  anchor offset %d, %d", aOffset->x, aOffset->y);
+   return true;
+ }
