@@ -1,0 +1,60 @@
+Tasteful Browser: Create File objects in parent process for WebDriver BiDi input.setFiles
+so file uploads work under dynamic remote control without enabling dom.file.createInChild.
+---
+--- a/remote/webdriver-bidi/modules/root/input.sys.mjs
++++ b/remote/webdriver-bidi/modules/root/input.sys.mjs
+@@ -398,16 +398,22 @@
+       lazy.pprint`Expected "files" to be an array, got ${files}`
+     );
+ 
++    const resolvedFiles = [];
+     for (const file of files) {
+       lazy.assert.string(
+         file,
+         lazy.pprint`Expected an element of "files" to be a string, got ${file}`
+       );
++      try {
++        resolvedFiles.push({ file: await File.createFromFileName(file) });
++      } catch (e) {
++        resolvedFiles.push({ path: file, error: String(e) });
++      }
+     }
+ 
+     await this._forwardToWindowGlobal("setFiles", context.id, {
+       element,
+-      files,
++      files: resolvedFiles,
+     });
+   }
+ 
+--- a/remote/webdriver-bidi/modules/windowglobal/input.sys.mjs
++++ b/remote/webdriver-bidi/modules/windowglobal/input.sys.mjs
+@@ -67,12 +67,25 @@
+     }
+ 
+     const fileObjects = [];
+-    for (const file of files) {
++    for (const entry of files) {
++      if (File.isInstance(entry)) {
++        fileObjects.push(entry);
++        continue;
++      }
++      if (entry && typeof entry === "object" && File.isInstance(entry.file)) {
++        fileObjects.push(entry.file);
++        continue;
++      }
++      if (entry && typeof entry === "object" && "error" in entry) {
++        throw new lazy.error.UnsupportedOperationError(
++          `Failed to add file ${entry.path} (${entry.error})`
++        );
++      }
+       try {
+-        fileObjects.push(await File.createFromFileName(file));
++        fileObjects.push(await File.createFromFileName(entry));
+       } catch (e) {
+         throw new lazy.error.UnsupportedOperationError(
+-          `Failed to add file ${file} (${e})`
++          `Failed to add file ${entry} (${e})`
+         );
+       }
+     }
