@@ -68,6 +68,11 @@
                 "install_url": "https://addons.mozilla.org/firefox/downloads/latest/uBlock0@raymondhill.net/latest.xpi",
                 "installation_mode": "normal_installed",
                 "private_browsing": true
+            },
+            "maxurl@qsniyg": {
+                "install_url": "https://addons.mozilla.org/firefox/downloads/latest/maxurl@qsniyg/latest.xpi",
+                "installation_mode": "normal_installed",
+                "private_browsing": true
             }
         },
         "FirefoxHome": {
