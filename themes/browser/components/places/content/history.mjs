@@ -4,7 +4,9 @@
 
 import { PlacesQuery } from "resource://gre/modules/PlacesQuery.sys.mjs";
 import { PlacesUtils } from "resource://gre/modules/PlacesUtils.sys.mjs";
+import { watchFavicons } from "./faviconContrast.mjs";
 
+watchFavicons(".visit img");
 const $ = id => document.getElementById(id);
 const browserWindow = window.browsingContext.topChromeWindow;
 const history = new PlacesQuery();

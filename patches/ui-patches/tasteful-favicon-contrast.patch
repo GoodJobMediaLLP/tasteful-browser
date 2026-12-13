@@ -1,0 +1,110 @@
+--- a/browser/components/places/jar.mn
++++ b/browser/components/places/jar.mn
+@@ -3,6 +3,7 @@
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+ browser.jar:
++    content/browser/places/faviconContrast.mjs           (content/faviconContrast.mjs)
+     content/browser/places/history.html                  (content/history.html)
+     content/browser/places/history.css                   (content/history.css)
+     content/browser/places/history.mjs                   (content/history.mjs)
+--- a/browser/base/content/browser-main.js
++++ b/browser/base/content/browser-main.js
+@@ -24,6 +24,8 @@
+   ChromeUtils.importESModule("chrome://browser/content/tabbrowser/tabnote-menu.mjs", { global: "current" });
+   ChromeUtils.importESModule("chrome://browser/content/tabbrowser/tabs.mjs", { global: "current" });
+   ChromeUtils.importESModule("chrome://browser/content/tabbrowser/tabsplitview.mjs", { global: "current" });
++  ChromeUtils.importESModule("chrome://browser/content/places/faviconContrast.mjs", { global: "current" })
++    .watchFavicons(".tab-icon-image, .urlbarView-favicon, .bookmark-item .menu-icon, .menuitem-with-favicon .menu-icon");
+   Services.scriptloader.loadSubScript("chrome://browser/content/places/places-menupopup.js", this);
+   Services.scriptloader.loadSubScript("chrome://browser/content/search/autocomplete-popup.js", this);
+   Services.scriptloader.loadSubScript("chrome://browser/content/search/searchbar.js", this);
+--- a/browser/components/places/content/browserPlacesViews.js
++++ b/browser/components/places/content/browserPlacesViews.js
+@@ -953,6 +953,10 @@
+   constructor(placesUrl, rootElt, viewElt) {
+     let timerId = Glean.bookmarksToolbar.init.start();
+     super(placesUrl, rootElt, viewElt);
++    this._iconObserver = ChromeUtils.importESModule(
++      "chrome://browser/content/places/faviconContrast.mjs",
++      { global: "current" }
++    ).watchBookmarkToolbar(rootElt);
+     this._addEventListeners(this._dragRoot, this._cbEvents, false);
+     this._addEventListeners(
+       this._rootElt,
+@@ -1044,6 +1048,7 @@
+   ]);
+
+   uninit() {
++    this._iconObserver.disconnect();
+     if (this._dragRoot) {
+       this._removeEventListeners(this._dragRoot, this._cbEvents, false);
+     }
+--- a/browser/components/firefoxview/fxview-tab-list.mjs
++++ b/browser/components/firefoxview/fxview-tab-list.mjs
+@@ -11,6 +11,7 @@
+   when,
+ } from "chrome://global/content/vendor/lit.all.mjs";
+ import { MozLitElement } from "chrome://global/content/lit-utils.mjs";
++import { trackPlacesIcon } from "chrome://browser/content/places/faviconContrast.mjs";
+ import { escapeRegExp } from "./search-helpers.mjs";
+ import { escapeHtmlEntities } from "./helpers.mjs";
+ // eslint-disable-next-line import-x/no-unassigned-import
+@@ -420,6 +421,15 @@
+     this.uri = this.url;
+   }
+
++  updated(changes) {
++    if (changes.has("favicon") || changes.has("url")) {
++      trackPlacesIcon(
++        this.renderRoot.getElementById("fxview-tab-row-favicon"),
++        this.getImageUrl(this.favicon, this.url)
++      );
++    }
++  }
++
+   focus() {
+     this.currentFocusable.focus();
+   }
+--- a/browser/components/places/content/treeView.js
++++ b/browser/components/places/content/treeView.js
+@@ -4,6 +4,11 @@
+
+ /* import-globals-from controller.js */
+
++const PlacesTreeIcons = ChromeUtils.importESModule(
++  "chrome://browser/content/places/faviconContrast.mjs",
++  { global: "current" }
++);
++
+ /**
+  * This returns the key for any node/details object.
+  *
+@@ -944,6 +949,7 @@
+   },
+
+   nodeIconChanged: function PTV_nodeIconChanged(aNode) {
++    PlacesTreeIcons.forgetTreeIcon(aNode);
+     this._invalidateCellValue(aNode, this.COLUMN_TYPE_TITLE);
+   },
+
+@@ -1565,7 +1571,7 @@
+     }
+
+     let node = this._getNodeForRow(aRow);
+-    return node.icon;
++    return PlacesTreeIcons.treeIcon(this._element, node);
+   },
+
+   getCellValue() {},
+--- a/browser/base/content/test/browser-favicons/browser.toml
++++ b/browser/base/content/test/browser-favicons/browser.toml
+@@ -166,6 +166,8 @@
+   "file_bug970276_favicon2.ico",
+ ]
+
++["browser_tasteful_favicon_contrast.js"]
++
+ ["browser_title_flicker.js"]
+ https_first_disabled = true
+ support-files = [
