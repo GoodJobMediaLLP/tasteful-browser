@@ -1,0 +1,21 @@
+--- a/browser/components/preferences/findInPage.js
++++ b/browser/components/preferences/findInPage.js
+@@ -73,6 +73,18 @@
+
+     if (!this.searchInput.hidden) {
+       this.searchInput.addEventListener("input", this);
++      // The autofocus below can leave the search editor in charge of cmd_copy
++      // even after a drag selects a heading or a setting in a shadow tree.
++      // Return focus to the document only for a non-empty page selection.
++      document.addEventListener("selectionchange", event => {
++        if (
++          event.target === document &&
++          document.activeElement === this.searchInput &&
++          !window.getSelection().isCollapsed
++        ) {
++          this.searchInput.blur();
++        }
++      });
+       document
+         .getElementById("search-results-back-button")
+         .addEventListener("click", () => this.handleSearchResultsBack());
