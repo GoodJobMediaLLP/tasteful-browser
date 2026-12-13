@@ -137,33 +137,32 @@ preferences-ai-control-header =
 
 ai-master-toggle =
     .label = Enable AI control
-    .description = Show connection options for local agents. Turning this off disconnects all agents.
+    .description = Allow local agents to connect. Turning this off disconnects them.
 
 ai-control-yolo =
     .label = YOLO mode
     .description = Start listening now and at launch. Any local app can control tabs without approval prompts or connection banners.
 
-ai-master-disabled-notice =
-    .message = Local agent connections are off.
-
 ai-control-agents-heading =
     .label = Connections
 
+ai-control-session-toggle = Listen for local connections
 ai-control-status-stopped =
-    .message = Ready to start listening.
+    .label = { ai-control-session-toggle }
+    .description = Listening is off.
 ai-control-status-running =
-    .message = Listening on localhost. WebDriver BiDi uses port { $bidiPort } and Marionette uses port { $marionettePort }.
+    .label = { ai-control-session-toggle }
+    .description = Listening on localhost · WebDriver BiDi { $bidiPort } · Marionette { $marionettePort }
 ai-control-status-connected =
-    .message =
+    .label = { ai-control-session-toggle }
+    .description =
         { $count ->
             [one] 1 active session
            *[other] { $count } active sessions
-        } · WebDriver BiDi on port { $bidiPort } · Marionette on port { $marionettePort }
+        } · WebDriver BiDi { $bidiPort } · Marionette { $marionettePort }
 ai-control-status-error =
-    .message = AI control could not start. { $error }
-
-ai-control-session-toggle =
-    .label = Listen for local connections
+    .label = { ai-control-session-toggle }
+    .description = AI control could not start. { $error }
 
 ai-control-autostart =
     .label = Start listening at launch
@@ -174,34 +173,36 @@ ai-control-toolbar-button =
 ai-control-safety-heading =
     .label = Prompts and banners
 
-ai-control-prompt-checkbox =
+ai-control-prompt-toggle =
     .label = Ask before a local app connects
 
-ai-control-banner-checkbox =
+ai-control-banner-toggle =
     .label = Show a banner while listening
 
-ai-control-connection-banner-checkbox =
+ai-control-connection-banner-toggle =
     .label = Show a connection banner with “Disconnect all”
 
 ai-control-protocols-heading =
     .label = Protocols and ports
+    .description = Use 0 for automatic ports. Restart AI control to apply port changes.
 
-ai-control-experimental-bidi-checkbox =
-    .label = Enable experimental WebDriver BiDi commands and events
+ai-control-experimental-bidi-toggle =
+    .label = Use experimental WebDriver BiDi commands and events
 
 ai-control-bidi-port-input =
     .label = WebDriver BiDi port
-    .description = The default is 9222. Enter 0 to let the system choose a port. Changes apply when AI control restarts.
+    .description = Default port 9222
 
 ai-control-marionette-port-input =
     .label = Marionette port
-    .description = The default is 2828. Enter 0 to let the system choose a port. Changes apply when AI control restarts.
+    .description = Default port 2828
 
 ai-control-connect-heading =
     .label = Connect AI agents
 
 ai-control-connect-mcp-item =
-    .label = MCP server
+    .label = MCP command
+    .description = Firefox DevTools MCP
 
 ai-control-connect-bidi-item =
     .label = WebDriver BiDi endpoint
@@ -212,10 +213,16 @@ ai-control-connect-marionette-item =
     .description = { $address }
 
 ai-control-copy-command-button =
-    .label = Copy command
-
-ai-control-copy-button =
     .label = Copy
+    .aria-label = Copy MCP command
+
+ai-control-copy-bidi-button =
+    .label = Copy
+    .aria-label = Copy WebDriver BiDi endpoint
+
+ai-control-copy-marionette-button =
+    .label = Copy
+    .aria-label = Copy Marionette endpoint
 
 ai-control-copied-button =
     .label = Copied

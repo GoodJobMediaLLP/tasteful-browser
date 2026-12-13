@@ -1,15 +1,24 @@
 --- a/browser/components/remotecontrol/RemoteControlPanel.sys.mjs
 +++ b/browser/components/remotecontrol/RemoteControlPanel.sys.mjs
-@@ -19,7 +19,7 @@
+@@ -12,16 +12,12 @@
+     "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs",
+   RemoteControlServers:
+     "moz-src:///browser/components/remotecontrol/RemoteControlServers.sys.mjs",
+-  setTimeout: "resource://gre/modules/Timer.sys.mjs",
+-  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+ });
+
  const PREF_DYNAMIC_START_ENABLED = "remote.experimental.dynamicstart.enabled";
  const PREF_TOOLBAR_BUTTON = "remote.experimental.dynamicstart.toolbarButton";
  const PREF_AUTOSTART = "remote.experimental.dynamicstart.autostart";
 -const PREF_PROMPT_ENABLED = "remote.experimental.dynamicstart.prompt.enabled";
+-const PREF_BIDI_PORT = "remote.experimental.dynamicstart.port";
+-const PREF_MARIONETTE_PORT = "marionette.port";
 +const PREF_YOLO = "tasteful.ai.yolo";
- const PREF_BIDI_PORT = "remote.experimental.dynamicstart.port";
- const PREF_MARIONETTE_PORT = "marionette.port";
  
-@@ -49,10 +49,10 @@
+ XPCOMUtils.defineLazyPreferenceGetter(
+   lazy,
+@@ -49,26 +45,10 @@
  
  XPCOMUtils.defineLazyPreferenceGetter(
    lazy,
@@ -17,23 +26,59 @@
 -  PREF_PROMPT_ENABLED,
 -  true,
 -  () => RemoteControlPanel.onPanelPrefChange()
+-);
+-
+-XPCOMUtils.defineLazyPreferenceGetter(
+-  lazy,
+-  "configuredBiDiPort",
+-  PREF_BIDI_PORT,
+-  9222,
+-  () => RemoteControlPanel.onPanelPrefChange()
+-);
+-
+-XPCOMUtils.defineLazyPreferenceGetter(
+-  lazy,
+-  "configuredMarionettePort",
+-  PREF_MARIONETTE_PORT,
+-  2828,
+-  () => RemoteControlPanel.onPanelPrefChange()
 +  "yoloMode",
 +  PREF_YOLO,
 +  false,
 +  () => RemoteControlPanel.onYoloChange()
  );
  
- XPCOMUtils.defineLazyPreferenceGetter(
-@@ -81,7 +81,7 @@
- const COPY_BIDI_ID = `${VIEW_ID}-copy-bidi`;
- const COPY_MARIONETTE_ID = `${VIEW_ID}-copy-marionette`;
- const COPY_MCP_ID = `${VIEW_ID}-copy-mcp`;
+ const WIDGET_ID = "remote-control-toolbar-button";
+@@ -76,12 +56,7 @@
+ const TOGGLE_BUTTON_ID = `${VIEW_ID}-toggle-button`;
+ const STATUS_TEXT_ID = `${VIEW_ID}-status-text`;
+ const ERROR_TEXT_ID = `${VIEW_ID}-error`;
+-const BIDI_VALUE_ID = `${VIEW_ID}-bidi-value`;
+-const MARIONETTE_VALUE_ID = `${VIEW_ID}-marionette-value`;
+-const COPY_BIDI_ID = `${VIEW_ID}-copy-bidi`;
+-const COPY_MARIONETTE_ID = `${VIEW_ID}-copy-marionette`;
+-const COPY_MCP_ID = `${VIEW_ID}-copy-mcp`;
 -const PROMPT_CHECKBOX_ID = `${VIEW_ID}-prompt-checkbox`;
 +const YOLO_TOGGLE_ID = `${VIEW_ID}-yolo`;
  const AUTOSTART_CHECKBOX_ID = `${VIEW_ID}-autostart-checkbox`;
  const SETTINGS_BUTTON_ID = `${VIEW_ID}-settings-button`;
  
-@@ -118,11 +118,12 @@
+@@ -94,14 +69,12 @@
+   #initialized;
+   #serversAlreadyStarted;
+   #toggling;
+-  #copyTimers;
+   #autostartObserverRegistered;
+
+   constructor() {
+     this.#initialized = false;
+     this.#serversAlreadyStarted = null;
+     this.#toggling = false;
+-    this.#copyTimers = new Map();
+     this.#autostartObserverRegistered = false;
+   }
+
+@@ -118,11 +91,12 @@
  
      this.onPrefChange();
  
@@ -47,7 +92,19 @@
      ) {
        this.#autostartObserverRegistered = true;
        Services.obs.addObserver(this, "browser-idle-startup-tasks-finished");
-@@ -156,7 +157,7 @@
+@@ -140,11 +114,6 @@
+       this.#autostartObserverRegistered = false;
+     }
+
+-    for (const timer of this.#copyTimers.values()) {
+-      lazy.clearTimeout(timer);
+-    }
+-    this.#copyTimers.clear();
+-
+     lazy.CustomizableUI.destroyWidget(WIDGET_ID);
+     lazy.RemoteControlServers.removeListener(this.#onServersChanged);
+     this.#serversAlreadyStarted = null;
+@@ -156,7 +125,7 @@
        this.#autostartObserverRegistered = false;
        if (
          lazy.dynamicStartEnabled &&
@@ -56,7 +113,7 @@
          !lazy.RemoteControlServers.runningDynamically &&
          !lazy.RemoteControlServers.enabled
        ) {
-@@ -207,6 +208,20 @@
+@@ -207,6 +176,20 @@
      }
    }
  
@@ -77,7 +134,7 @@
    onPanelPrefChange() {
      if (!this.#initialized) {
        return;
-@@ -220,10 +235,13 @@
+@@ -220,10 +203,13 @@
        return;
      }
  
@@ -94,7 +151,35 @@
          Services.prefs.setBoolPref(PREF_AUTOSTART, !!target.checked);
        } else if (target.id === SETTINGS_BUTTON_ID) {
          this.#openSettings(target);
-@@ -257,7 +275,7 @@
+@@ -231,68 +217,18 @@
+       return;
+     }
+
+-    if (event.type === "click") {
+-      if (target.id === TOGGLE_BUTTON_ID) {
+-        this.#onToggleCommand();
+-      } else if (target.id === COPY_BIDI_ID) {
+-        this.#copyWithFeedback(
+-          target,
+-          lazy.RemoteControlServers.bidiUrl,
+-          "remote-control-panel-copy-button"
+-        );
+-      } else if (target.id === COPY_MARIONETTE_ID) {
+-        this.#copyWithFeedback(
+-          target,
+-          `localhost:${lazy.RemoteControlServers.marionettePort}`,
+-          "remote-control-panel-copy-button"
+-        );
+-      } else if (target.id === COPY_MCP_ID) {
+-        this.#copyWithFeedback(
+-          target,
+-          lazy.RemoteControlServers.mcpCommand,
+-          "remote-control-panel-copy-mcp-button"
+-        );
+-      }
++    if (event.type === "click" && target.id === TOGGLE_BUTTON_ID) {
++      this.#onToggleCommand();
+     }
    }
  
    #openSettings(target) {
@@ -103,7 +188,42 @@
      const panel = target.closest("panel");
      panel?.hidePopup();
      win?.openPreferences?.("paneAiControl");
-@@ -327,12 +345,14 @@
+   }
+
+-  #copyWithFeedback(button, text, originalL10nId) {
+-    try {
+-      const clipboard = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(
+-        Ci.nsIClipboardHelper
+-      );
+-      clipboard.copyString(text);
+-    } catch (e) {
+-      console.error("Failed to copy AI Control endpoint:", e);
+-      return;
+-    }
+-
+-    const prevTimer = this.#copyTimers.get(button);
+-    if (prevTimer) {
+-      lazy.clearTimeout(prevTimer);
+-    }
+-
+-    button.ownerDocument.l10n.setAttributes(
+-      button,
+-      "remote-control-panel-copied-button"
+-    );
+-
+-    const timer = lazy.setTimeout(() => {
+-      this.#copyTimers.delete(button);
+-      if (button.isConnected) {
+-        button.ownerDocument.l10n.setAttributes(button, originalL10nId);
+-      }
+-    }, 1500);
+-    this.#copyTimers.set(button, timer);
+-  }
+-
+   #onServersChanged = () => {
+     this.#updateAllWindows();
+   };
+@@ -327,12 +263,14 @@
    #onViewHiding(event) {
      event.target.removeEventListener("click", this);
      event.target.removeEventListener("command", this);
@@ -118,7 +238,7 @@
      this.#updatePanel(panelview);
    }
  
-@@ -385,7 +405,8 @@
+@@ -385,7 +323,8 @@
      }
      doc.l10n.setAttributes(
        panelview.querySelector(`#${STATUS_TEXT_ID}`),
@@ -128,10 +248,24 @@
      );
  
      const errorEl = panelview.querySelector(`#${ERROR_TEXT_ID}`);
-@@ -420,15 +441,19 @@
-         mPort > 0 ? `localhost:${mPort}` : "localhost (auto)";
+@@ -406,29 +345,19 @@
+       doc.l10n.setAttributes(toggleButton, toggleL10nId);
      }
  
+-    const bidiEl = panelview.querySelector(`#${BIDI_VALUE_ID}`);
+-    if (bidiEl) {
+-      const bidiPort = lazy.RemoteControlServers.bidiPort;
+-      bidiEl.textContent =
+-        bidiPort > 0 ? `localhost:${bidiPort}` : "localhost (auto)";
+-    }
+-
+-    const marionetteEl = panelview.querySelector(`#${MARIONETTE_VALUE_ID}`);
+-    if (marionetteEl) {
+-      const mPort = lazy.RemoteControlServers.marionettePort;
+-      marionetteEl.textContent =
+-        mPort > 0 ? `localhost:${mPort}` : "localhost (auto)";
+-    }
+-
 -    const promptCheckbox = panelview.querySelector(`#${PROMPT_CHECKBOX_ID}`);
 -    if (promptCheckbox) {
 -      promptCheckbox.checked = lazy.promptEnabled;
@@ -373,21 +507,66 @@
  
      <description id="remote-control-panel-error" hidden="true"/>
  
-@@ -59,11 +64,6 @@
+@@ -24,51 +29,11 @@
+       closemenu="none"
+     ></html:moz-button>
  
-     <vbox id="remote-control-panel-quick-options">
-       <checkbox
+-    <vbox id="remote-control-panel-endpoints">
+-      <hbox class="remote-control-endpoint-row" align="center">
+-        <vbox flex="1" class="remote-control-endpoint-info">
+-          <description class="remote-control-endpoint-label" data-l10n-id="remote-control-panel-bidi-label"/>
+-          <description id="remote-control-panel-bidi-value" class="remote-control-endpoint-value"/>
+-        </vbox>
+-        <html:moz-button
+-          id="remote-control-panel-copy-bidi"
+-          size="small"
+-          closemenu="none"
+-          data-l10n-id="remote-control-panel-copy-button"
+-        ></html:moz-button>
+-      </hbox>
+-      <hbox class="remote-control-endpoint-row" align="center">
+-        <vbox flex="1" class="remote-control-endpoint-info">
+-          <description class="remote-control-endpoint-label" data-l10n-id="remote-control-panel-marionette-label"/>
+-          <description id="remote-control-panel-marionette-value" class="remote-control-endpoint-value"/>
+-        </vbox>
+-        <html:moz-button
+-          id="remote-control-panel-copy-marionette"
+-          size="small"
+-          closemenu="none"
+-          data-l10n-id="remote-control-panel-copy-button"
+-        ></html:moz-button>
+-      </hbox>
+-      <html:moz-button
+-        id="remote-control-panel-copy-mcp"
+-        size="small"
+-        closemenu="none"
+-        data-l10n-id="remote-control-panel-copy-mcp-button"
+-      ></html:moz-button>
+-    </vbox>
+-
+-    <vbox id="remote-control-panel-quick-options">
+-      <checkbox
 -        id="remote-control-panel-prompt-checkbox"
 -        closemenu="none"
 -        data-l10n-id="remote-control-panel-prompt-checkbox"
 -      />
 -      <checkbox
-         id="remote-control-panel-autostart-checkbox"
-         closemenu="none"
-         data-l10n-id="remote-control-panel-autostart-checkbox"
+-        id="remote-control-panel-autostart-checkbox"
+-        closemenu="none"
+-        data-l10n-id="remote-control-panel-autostart-checkbox"
+-      />
+-    </vbox>
++    <checkbox
++      id="remote-control-panel-autostart-checkbox"
++      closemenu="none"
++      data-l10n-id="remote-control-panel-autostart-checkbox"
++    />
+   </vbox>
+
+   <toolbarseparator/>
 --- a/browser/locales-preview/remoteControl.ftl
 +++ b/browser/locales-preview/remoteControl.ftl
-@@ -4,47 +4,45 @@
+@@ -4,58 +4,46 @@
  
  ## Remote control banners
  
@@ -457,18 +636,17 @@
 +    .label = Stop listening
  remote-control-panel-disconnect-button =
 -    .label = Disconnect agent
-+    .label = Disconnect all and stop
- remote-control-panel-bidi-label = WebDriver BiDi
- remote-control-panel-marionette-label = Marionette
- remote-control-panel-copy-button =
-@@ -52,10 +50,8 @@
- remote-control-panel-copied-button =
-     .label = Copied
- remote-control-panel-copy-mcp-button =
+-remote-control-panel-bidi-label = WebDriver BiDi
+-remote-control-panel-marionette-label = Marionette
+-remote-control-panel-copy-button =
+-    .label = Copy
+-remote-control-panel-copied-button =
+-    .label = Copied
+-remote-control-panel-copy-mcp-button =
 -    .label = Copy MCP command (firefox-devtools-mcp)
 -remote-control-panel-prompt-checkbox =
 -    .label = Ask before an agent connects
-+    .label = Copy MCP command
++    .label = Disconnect all and stop
  remote-control-panel-autostart-checkbox =
 -    .label = Auto-start on browser launch
 +    .label = Start listening at launch
@@ -493,10 +671,62 @@
    { id: PREF_AUTOSTART, type: "bool" },
    { id: PREF_TOOLBAR_BUTTON, type: "bool" },
    { id: PREF_BIDI_PORT, type: "int" },
-@@ -196,21 +198,14 @@
-     const isConnected =
-       isRunning && lazy.RemoteControlServers.hasActiveSession;
+@@ -98,8 +100,6 @@
+ const isMasterAiEnabled = ({ tastefulAiEnabled }) =>
+   Boolean(tastefulAiEnabled.value);
  
+-Preferences.addSetting({ id: "tastefulAiMasterBox" });
+-
+ Preferences.addSetting({
+   id: "tastefulAiEnabled",
+   pref: PREF_TASTEFUL_AI_ENABLED,
+@@ -111,12 +111,6 @@
+ });
+
+ Preferences.addSetting({
+-  id: "tastefulAiDisabledNotice",
+-  deps: ["tastefulAiEnabled"],
+-  visible: ({ tastefulAiEnabled }) => !tastefulAiEnabled.value,
+-});
+-
+-Preferences.addSetting({
+   id: "aiControlFeatureEnabled",
+   pref: PREF_DYNAMIC_START_ENABLED,
+   deps: ["tastefulAiEnabled"],
+@@ -167,13 +161,7 @@
+ });
+
+ Preferences.addSetting({
+-  id: "aiControlSessionBox",
+-  deps: ["tastefulAiEnabled"],
+-  visible: isMasterAiEnabled,
+-});
+-
+-Preferences.addSetting({
+-  id: "aiControlStatusBar",
++  id: "aiControlSessionToggle",
+   deps: [
+     "tastefulAiEnabled",
+     "aiControlFeatureEnabled",
+@@ -183,50 +171,25 @@
+   visible: isMasterAiEnabled,
+   setup: subscribeToServerState,
+   getControlConfig(config) {
+-    config.controlAttrs = config.controlAttrs || {};
+-    const lastError = lazy.RemoteControlServers.lastError;
+-    if (lastError) {
++    const servers = lazy.RemoteControlServers;
++    if (servers.lastError) {
+       config.l10nId = "ai-control-status-error";
+-      config.l10nArgs = { error: lastError };
+-      config.controlAttrs.type = "error";
+-      return config;
+-    }
+-
+-    const isRunning = lazy.RemoteControlServers.runningDynamically;
+-    const isConnected =
+-      isRunning && lazy.RemoteControlServers.hasActiveSession;
+-
 -    if (isConnected) {
 -      config.l10nId = "ai-control-status-connected";
 -      config.l10nArgs = {
@@ -507,21 +737,42 @@
 -      return config;
 -    }
 -
-     if (isRunning) {
+-    if (isRunning) {
 -      config.l10nId = "ai-control-status-running";
-+      config.l10nId = isConnected
++      config.l10nArgs = { error: servers.lastError };
++    } else if (servers.runningDynamically) {
++      config.l10nId = servers.hasActiveSession
 +        ? "ai-control-status-connected"
 +        : "ai-control-status-running";
        config.l10nArgs = {
 -        bidiPort: lazy.RemoteControlServers.bidiPort,
 -        marionettePort: lazy.RemoteControlServers.marionettePort,
-+        count: lazy.RemoteControlServers.sessionCount,
-+        bidiPort: String(lazy.RemoteControlServers.bidiPort),
-+        marionettePort: String(lazy.RemoteControlServers.marionettePort),
++        count: servers.sessionCount,
++        bidiPort: String(servers.bidiPort),
++        marionettePort: String(servers.marionettePort),
        };
-       config.controlAttrs.type = "success";
-       return config;
-@@ -256,11 +251,27 @@
+-      config.controlAttrs.type = "success";
+-      return config;
++    } else {
++      config.l10nId = "ai-control-status-stopped";
++      delete config.l10nArgs;
+     }
+-
+-    config.l10nId = "ai-control-status-stopped";
+-    delete config.l10nArgs;
+-    config.controlAttrs.type = "info";
+     return config;
+   },
+-});
+-
+-Preferences.addSetting({
+-  id: "aiControlSessionToggle",
+-  deps: ["aiControlFeatureEnabled"],
+-  setup: subscribeToServerState,
+   get() {
+     return lazy.RemoteControlServers.runningDynamically;
+   },
+@@ -256,11 +219,27 @@
  });
  
  Preferences.addSetting({
@@ -551,7 +802,7 @@
  });
  
  Preferences.addSetting({
-@@ -274,25 +285,19 @@
+@@ -274,25 +253,19 @@
  Preferences.addSetting({
    id: "aiControlPrompt",
    pref: PREF_PROMPT_ENABLED,
@@ -580,20 +831,296 @@
  });
  
  Preferences.addSetting({
-@@ -371,6 +376,13 @@
-         ],
-       },
-       {
-+        id: "aiControlYolo",
-+        l10nId: "ai-control-yolo",
-+        control: "moz-toggle",
-+        headingLevel: 3,
-+        controlAttrs: { inputlayout: "inline-end" },
-+      },
+@@ -304,16 +277,15 @@
+ });
+
+ Preferences.addSetting({
+-  id: "aiControlConnectGroup",
++  id: "aiControlConnectMcpItem",
+   deps: ["tastefulAiEnabled"],
+   visible: isMasterAiEnabled,
+ });
+
+-Preferences.addSetting({ id: "aiControlConnectMcpItem" });
+-
+ Preferences.addSetting({
+   id: "aiControlConnectBiDiItem",
+-  deps: ["aiControlBiDiPort"],
++  deps: ["tastefulAiEnabled", "aiControlBiDiPort"],
++  visible: isMasterAiEnabled,
+   setup: subscribeToServerState,
+   getControlConfig(config) {
+     config.l10nArgs = { url: lazy.RemoteControlServers.bidiUrl };
+@@ -323,7 +295,8 @@
+
+ Preferences.addSetting({
+   id: "aiControlConnectMarionetteItem",
+-  deps: ["aiControlMarionettePort"],
++  deps: ["tastefulAiEnabled", "aiControlMarionettePort"],
++  visible: isMasterAiEnabled,
+   setup: subscribeToServerState,
+   getControlConfig(config) {
+     config.l10nArgs = {
+@@ -333,52 +306,47 @@
+   },
+ });
+
+-addCopyButtonSetting(
+-  "aiControlCopyMcpButton",
+-  () => lazy.RemoteControlServers.mcpCommand,
+-  "ai-control-copy-command-button"
+-);
+-
+-addCopyButtonSetting(
+-  "aiControlCopyBiDiButton",
+-  () => lazy.RemoteControlServers.bidiUrl,
+-  "ai-control-copy-button"
+-);
+-
+-addCopyButtonSetting(
+-  "aiControlCopyMarionetteButton",
+-  () => `localhost:${lazy.RemoteControlServers.marionettePort}`,
+-  "ai-control-copy-button"
+-);
++function toggle(id, l10nId) {
++  return {
++    id,
++    l10nId,
++    control: "moz-toggle",
++    controlAttrs: { inputlayout: "inline-end" },
++  };
++}
++
++function portInput(id, l10nId) {
++  return {
++    id,
++    l10nId,
++    control: "moz-input-number",
++    controlAttrs: { inputlayout: "inline-end", min: 0, max: 65535, step: 1 },
++  };
++}
++
++function connectionRow(id, l10nId, buttonId, buttonL10nId, getText) {
++  addCopyButtonSetting(buttonId, getText, buttonL10nId);
++  return {
++    id,
++    l10nId,
++    control: "moz-box-item",
++    items: [
 +      {
-         id: "tastefulAiDisabledNotice",
-         control: "moz-message-bar",
-         l10nId: "ai-master-disabled-notice",
++        id: buttonId,
++        l10nId: buttonL10nId,
++        control: "moz-button",
++        slot: "actions",
++      },
++    ],
++  };
++}
+
+ SettingGroupManager.registerGroups({
+   aiMasterControl: {
+     card: "always",
+     items: [
+-      {
+-        id: "tastefulAiMasterBox",
+-        control: "moz-box-item",
+-        items: [
+-          {
+-            id: "tastefulAiEnabled",
+-            l10nId: "ai-master-toggle",
+-            control: "moz-toggle",
+-            headingLevel: 3,
+-            controlAttrs: {
+-              inputlayout: "inline-end",
+-            },
+-          },
+-        ],
+-      },
+-      {
+-        id: "tastefulAiDisabledNotice",
+-        control: "moz-message-bar",
+-        l10nId: "ai-master-disabled-notice",
+-        controlAttrs: {
+-          role: "status",
+-          type: "info",
+-        },
+-      },
++      { ...toggle("tastefulAiEnabled", "ai-master-toggle"), headingLevel: 3 },
++      { ...toggle("aiControlYolo", "ai-control-yolo"), headingLevel: 3 },
+     ],
+   },
+   aiControlOverview: {
+@@ -387,138 +355,58 @@
+     card: "always",
+     items: [
+       {
+-        id: "aiControlStatusBar",
+-        control: "moz-message-bar",
++        id: "aiControlSessionToggle",
+         l10nId: "ai-control-status-stopped",
+-        controlAttrs: {
+-          role: "status",
+-          type: "info",
+-        },
+-      },
+-      {
+-        id: "aiControlSessionBox",
+-        control: "moz-box-item",
+-        items: [
+-          {
+-            id: "aiControlSessionToggle",
+-            l10nId: "ai-control-session-toggle",
+-            control: "moz-toggle",
+-            headingLevel: 3,
+-            controlAttrs: {
+-              inputlayout: "inline-end",
+-            },
+-          },
+-        ],
+-      },
+-      {
+-        id: "aiControlAutostart",
+-        l10nId: "ai-control-autostart",
+-      },
+-      {
+-        id: "aiControlToolbarButton",
+-        l10nId: "ai-control-toolbar-button",
++        control: "moz-toggle",
++        controlAttrs: { inputlayout: "inline-end", "aria-live": "polite" },
+       },
++      toggle("aiControlAutostart", "ai-control-autostart"),
++      toggle("aiControlToolbarButton", "ai-control-toolbar-button"),
+     ],
+   },
+   aiControlSafety: {
+     l10nId: "ai-control-safety-heading",
+     headingLevel: 2,
+     items: [
+-      {
+-        id: "aiControlPrompt",
+-        l10nId: "ai-control-prompt-checkbox",
+-      },
+-      {
+-        id: "aiControlBanner",
+-        l10nId: "ai-control-banner-checkbox",
+-      },
+-      {
+-        id: "aiControlConnectionBanner",
+-        l10nId: "ai-control-connection-banner-checkbox",
+-      },
++      toggle("aiControlPrompt", "ai-control-prompt-toggle"),
++      toggle("aiControlBanner", "ai-control-banner-toggle"),
++      toggle("aiControlConnectionBanner", "ai-control-connection-banner-toggle"),
+     ],
+   },
+   aiControlProtocols: {
+     l10nId: "ai-control-protocols-heading",
+     headingLevel: 2,
+     items: [
+-      {
+-        id: "aiControlExperimentalBiDi",
+-        l10nId: "ai-control-experimental-bidi-checkbox",
+-      },
+-      {
+-        id: "aiControlBiDiPort",
+-        l10nId: "ai-control-bidi-port-input",
+-        control: "moz-input-number",
+-        controlAttrs: {
+-          min: 0,
+-          max: 65535,
+-          step: 1,
+-        },
+-      },
+-      {
+-        id: "aiControlMarionettePort",
+-        l10nId: "ai-control-marionette-port-input",
+-        control: "moz-input-number",
+-        controlAttrs: {
+-          min: 0,
+-          max: 65535,
+-          step: 1,
+-        },
+-      },
++      toggle("aiControlExperimentalBiDi", "ai-control-experimental-bidi-toggle"),
++      portInput("aiControlBiDiPort", "ai-control-bidi-port-input"),
++      portInput("aiControlMarionettePort", "ai-control-marionette-port-input"),
+     ],
+   },
+   aiControlQuickConnect: {
+     l10nId: "ai-control-connect-heading",
+     headingLevel: 2,
+     items: [
+-      {
+-        id: "aiControlConnectGroup",
+-        control: "moz-box-group",
+-        items: [
+-          {
+-            id: "aiControlConnectMcpItem",
+-            control: "moz-box-item",
+-            l10nId: "ai-control-connect-mcp-item",
+-            items: [
+-              {
+-                id: "aiControlCopyMcpButton",
+-                control: "moz-button",
+-                slot: "actions",
+-                l10nId: "ai-control-copy-command-button",
+-              },
+-            ],
+-          },
+-          {
+-            id: "aiControlConnectBiDiItem",
+-            control: "moz-box-item",
+-            l10nId: "ai-control-connect-bidi-item",
+-            l10nArgs: { url: "" },
+-            items: [
+-              {
+-                id: "aiControlCopyBiDiButton",
+-                control: "moz-button",
+-                slot: "actions",
+-                l10nId: "ai-control-copy-button",
+-              },
+-            ],
+-          },
+-          {
+-            id: "aiControlConnectMarionetteItem",
+-            control: "moz-box-item",
+-            l10nId: "ai-control-connect-marionette-item",
+-            l10nArgs: { address: "" },
+-            items: [
+-              {
+-                id: "aiControlCopyMarionetteButton",
+-                control: "moz-button",
+-                slot: "actions",
+-                l10nId: "ai-control-copy-button",
+-              },
+-            ],
+-          },
+-        ],
+-      },
++      connectionRow(
++        "aiControlConnectMcpItem",
++        "ai-control-connect-mcp-item",
++        "aiControlCopyMcpButton",
++        "ai-control-copy-command-button",
++        () => lazy.RemoteControlServers.mcpCommand
++      ),
++      connectionRow(
++        "aiControlConnectBiDiItem",
++        "ai-control-connect-bidi-item",
++        "aiControlCopyBiDiButton",
++        "ai-control-copy-bidi-button",
++        () => lazy.RemoteControlServers.bidiUrl
++      ),
++      connectionRow(
++        "aiControlConnectMarionetteItem",
++        "ai-control-connect-marionette-item",
++        "aiControlCopyMarionetteButton",
++        "ai-control-copy-marionette-button",
++        () => `localhost:${lazy.RemoteControlServers.marionettePort}`
++      ),
+     ],
+   },
+ });
 --- a/browser/components/aboutwelcome/content/tasteful-welcome.js
 +++ b/browser/components/aboutwelcome/content/tasteful-welcome.js
 @@ -781,7 +781,7 @@
@@ -630,6 +1157,54 @@
    opacity: 1;
  }
  
+@@ -2717,46 +2716,7 @@
+   width: 100%;
+ }
+
+-#remote-control-panel-endpoints {
+-  gap: 6px;
+-  padding: 8px 10px;
+-  border: 1px solid var(--border-color);
+-  border-radius: var(--border-radius-medium);
+-  background: color-mix(in srgb, currentColor 4%, transparent);
+-}
+-
+-.remote-control-endpoint-row {
+-  gap: var(--space-small);
+-}
+-
+-.remote-control-endpoint-info {
+-  min-width: 0;
+-}
+-
+-.remote-control-endpoint-label {
+-  margin: 0;
+-  font-size: 11px;
+-  color: var(--text-color-deemphasized);
+-}
+-
+-.remote-control-endpoint-value {
+-  margin: 0;
+-  font-family: monospace;
+-  font-size: 12px;
+-  user-select: text;
+-}
+-
+-#remote-control-panel-copy-mcp {
+-  margin-top: 2px;
+-  width: 100%;
+-}
+-
+-#remote-control-panel-quick-options {
+-  gap: 2px;
+-  margin-top: 2px;
+-}
+-
+-#remote-control-panel-quick-options > checkbox {
++#remote-control-panel-autostart-checkbox {
+   margin: 0;
+   font-size: var(--font-size-small);
+ }
 --- a/browser/themes/shared/toolbarbutton-icons.css
 +++ b/browser/themes/shared/toolbarbutton-icons.css
 @@ -374,10 +374,10 @@
@@ -678,3 +1253,71 @@
 +remote-agent-connection-prompt-deny-button = Don’t connect
  
  remote-agent-connection-prompt-remember-checkbox = Remember my decision until the browser exits
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -1189,8 +1189,31 @@
+   }
+ }
+
+-#aiControlConnectGroup moz-button {
+-  white-space: nowrap;
++/* Keep AI settings on the fieldset's content edges. */
++setting-group[groupid="aiControlProtocols"] moz-input-number {
++  --input-text-max-width: 7em;
++}
++
++/* Keep technical values distinct from their labels and actions. */
++#aiControlBiDiPort::part(input),
++#aiControlMarionettePort::part(input),
++#aiControlBiDiPort::part(description),
++#aiControlMarionettePort::part(description),
++#aiControlConnectBiDiItem::part(description),
++#aiControlConnectMarionetteItem::part(description),
++#aiControlSessionToggle:is([data-l10n-id="ai-control-status-running"], [data-l10n-id="ai-control-status-connected"])::part(description) {
++  font-family: ui-monospace, monospace;
++}
++
++setting-group[groupid="aiControlQuickConnect"] {
++  moz-box-item {
++    --box-padding: 0;
++    overflow: visible;
++  }
++
++  moz-button {
++    min-inline-size: 7em;
++  }
+ }
+
+ /* Tasteful Browser: Appearance -> Layout picker */
+--- a/toolkit/content/widgets/moz-input-text/moz-input-text.mjs
++++ b/toolkit/content/widgets/moz-input-text/moz-input-text.mjs
+@@ -59,6 +59,7 @@
+     return html`
+       <input
+         id="input"
++        part="input"
+         type=${type}
+         class=${ifDefined(classes)}
+         style=${ifDefined(styles)}
+--- a/toolkit/content/widgets/moz-box-item/moz-box-item.mjs
++++ b/toolkit/content/widgets/moz-box-item/moz-box-item.mjs
+@@ -250,7 +250,7 @@
+         @slotchange=${this.checkSlottedDescription}
+       ></slot>`;
+     }
+-    return html`<span class="description text-deemphasized" id="description"
++    return html`<span class="description text-deemphasized" id="description" part="description"
+       >${this.description}</span
+     >`;
+   }
+--- a/toolkit/content/widgets/lit-utils.mjs
++++ b/toolkit/content/widgets/lit-utils.mjs
+@@ -531,7 +531,7 @@
+   descriptionTemplate() {
+     return html`
+       <div class="description text-deemphasized">
+-        <span id="description" class="description-text">
++        <span id="description" class="description-text" part="description">
+           ${this.description ??
+           html`<slot
+             name="description"
