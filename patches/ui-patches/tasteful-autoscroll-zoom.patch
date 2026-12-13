@@ -1,0 +1,18 @@
+--- a/toolkit/content/widgets/browser-custom-element.mjs
++++ b/toolkit/content/widgets/browser-custom-element.mjs
+@@ -1517,8 +1517,13 @@
+     if (this._autoScrollBrowsingContext) {
+       switch (aEvent.type) {
+         case "mousemove": {
+-          var x = aEvent.screenX - this._startX;
+-          var y = aEvent.screenY - this._startY;
++          // In-process pages report movement in their own zoomed CSS pixels.
++          // The start point and drag threshold are in browser window CSS pixels.
++          const scale = aEvent.view
++            ? aEvent.view.devicePixelRatio / window.devicePixelRatio
++            : 1;
++          const x = aEvent.screenX * scale - this._startX;
++          const y = aEvent.screenY * scale - this._startY;
+
+           if (
+             x > this._AUTOSCROLL_SNAP ||
