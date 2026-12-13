@@ -1,0 +1,340 @@
+--- a/browser/components/places/PlacesBrowserStartup.sys.mjs
++++ b/browser/components/places/PlacesBrowserStartup.sys.mjs
+@@ -38,12 +38,10 @@
+   _bookmarksBackupIdleTime: null,
+   _firstWindowReady: Promise.withResolvers(),
+
+-  onFirstWindowReady(window) {
++  onFirstWindowReady() {
+     this._firstWindowReady.resolve();
+-    // Set the default favicon size for UI views that use the page-icon protocol.
+-    lazy.PlacesUtils.favicons.setDefaultIconURIPreferredSize(
+-      16 * window.devicePixelRatio
+-    );
++    // Places treats zero as the largest cached icon, with SVG ranked first.
++    lazy.PlacesUtils.favicons.setDefaultIconURIPreferredSize(0);
+   },
+
+   backendInitComplete() {
+--- a/browser/modules/FaviconLoader.sys.mjs
++++ b/browser/modules/FaviconLoader.sys.mjs
+@@ -49,7 +49,6 @@
+ // slot, letting a busy content process suppress favicon updates globally.
+ const FAVICON_PARSING_MAX_IDLE_WAIT = 3000;
+ const FAVICON_LARGE_ICON_MIN_WIDTH = 96;
+-const PREFERRED_WIDTH = 16;
+
+ const MAX_FAVICON_EXPIRATION = 7 * 24 * 60 * 60 * 1000;
+ const MAX_ICON_SIZE = 2048;
+@@ -404,20 +403,18 @@
+
+   if (aSizes.length) {
+     for (let size of aSizes) {
+-      if (size.toLowerCase() == "any") {
++      // A single link can advertise several frames, in any order.
++      let values = re.exec(size);
++      if (values) {
++        let candidate = Number(values[1]);
++        if (candidate <= MAX_ICON_SIZE) {
++          width = Math.max(width, candidate);
++          sizesType = SIZES_TELEMETRY_ENUM.DIMENSION;
++        }
++      } else if (size.toLowerCase() == "any" && width < 0) {
+         sizesType = SIZES_TELEMETRY_ENUM.ANY;
+-        break;
+-      } else {
+-        let values = re.exec(size);
+-        if (values && values.length > 1) {
+-          sizesType = SIZES_TELEMETRY_ENUM.DIMENSION;
+-          width = parseInt(values[1]);
+-          break;
+-        } else {
+-          sizesType = SIZES_TELEMETRY_ENUM.INVALID;
+-          break;
+-        }
+-      }
++      }
++      sizesType ??= SIZES_TELEMETRY_ENUM.INVALID;
+     }
+   } else {
+     sizesType = SIZES_TELEMETRY_ENUM.NO_SIZES;
+@@ -454,108 +451,66 @@
+  * Guess a type for an icon based on its declared type or file extension.
+  */
+ function guessType(icon) {
+-  // No type with no icon
+-  if (!icon) {
+-    return "";
+-  }
+-
+-  // Use the file extension to guess at a type we're interested in
+-  if (!icon.type) {
+-    let extension = icon.iconUri.filePath.split(".").pop();
+-    switch (extension) {
+-      case "ico":
+-        return TYPE_ICO;
+-      case "svg":
+-        return TYPE_SVG;
+-    }
+-  }
+-
+-  // Fuzzily prefer the type or fall back to the declared type
+-  return icon.type == "image/vnd.microsoft.icon" ? TYPE_ICO : icon.type || "";
+-}
+-
+-/**
+- * Selects the best large icon and tab icon from a list of IconInfo objects.
+- *
+- * @param {Array} iconInfos A list of IconInfo objects.
+- * @param {integer} preferredWidth The preferred width for tab icons.
+- */
+-function selectIcons(iconInfos, preferredWidth) {
+-  if (!iconInfos.length) {
+-    return {
+-      largeIcon: null,
+-      tabIcon: null,
+-    };
+-  }
+-
+-  let preferredIcon;
+-  let bestSizedIcon;
+-  // Other links with the "icon" tag are the default icons
+-  let defaultIcon;
+-  // Large icons are either rich icons (apple-touch or fluid icons), or the ones
+-  // with a declared width of at least FAVICON_LARGE_ICON_MIN_WIDTH.
+-  let bestLargeIcon;
+-
++  let type = icon.type.split(";", 1)[0].trim().toLowerCase();
++  if (type) {
++    return type == "image/vnd.microsoft.icon" ? TYPE_ICO : type;
++  }
++  if (/^data:image\/svg\+xml[,;]/i.test(icon.iconUri.spec)) {
++    return TYPE_SVG;
++  }
++  switch (icon.iconUri.filePath.split(".").pop().toLowerCase()) {
++    case "ico":
++      return TYPE_ICO;
++    case "svg":
++      return TYPE_SVG;
++    default:
++      return "";
++  }
++}
++
++// Prefer scalable site icons, then the largest declared raster. For unsized
++// icons prefer potentially multi-frame ICOs. The last equal candidate wins.
++function selectIcons(iconInfos) {
++  let tabIcon = null;
++  let largeIcon = null;
++  let bestRank = -1;
++  let fallbackIcon = null;
++  let fallbackRank = -1;
+   for (let icon of iconInfos) {
+     if (!icon.isRichIcon) {
+-      // First check for svg. If it's not available check for an icon with a
+-      // size adapt to the current resolution. If both are not available, prefer
+-      // ico files. When multiple icons are in the same set, the latest wins.
+-      if (guessType(icon) == TYPE_SVG) {
+-        preferredIcon = icon;
+-      } else if (
+-        icon.width == preferredWidth &&
+-        guessType(preferredIcon) != TYPE_SVG
+-      ) {
+-        preferredIcon = icon;
+-      } else if (
+-        guessType(icon) == TYPE_ICO &&
+-        (!preferredIcon || guessType(preferredIcon) == TYPE_ICO)
+-      ) {
+-        preferredIcon = icon;
+-      }
+-
+-      // Check for an icon larger yet closest to preferredWidth, that can be
+-      // downscaled efficiently.
+-      if (
+-        icon.width >= preferredWidth &&
+-        (!bestSizedIcon || bestSizedIcon.width >= icon.width)
+-      ) {
+-        bestSizedIcon = icon;
+-      }
+-    }
+-
+-    // Note that some sites use hi-res icons without specifying them as
+-    // apple-touch or fluid icons.
+-    if (icon.isRichIcon || icon.width >= FAVICON_LARGE_ICON_MIN_WIDTH) {
+-      if (!bestLargeIcon || bestLargeIcon.width < icon.width) {
+-        bestLargeIcon = icon;
+-      }
+-    } else {
+-      defaultIcon = icon;
+-    }
+-  }
+-
+-  // Now set the favicons for the page in the following order:
+-  // 1. Set the best large icon if any.
+-  // 2. Set the preferred one if any, otherwise check if there's a better
+-  //    sized fit.
+-  // This order allows smaller icon frames to eventually override large icon
+-  // frames.
+-
+-  let tabIcon = null;
+-  if (preferredIcon) {
+-    tabIcon = preferredIcon;
+-  } else if (bestSizedIcon) {
+-    tabIcon = bestSizedIcon;
+-  } else if (defaultIcon) {
+-    tabIcon = defaultIcon;
+-  }
+-
+-  return {
+-    largeIcon: bestLargeIcon,
+-    tabIcon,
+-  };
++      let type = guessType(icon);
++      let rank = icon.width;
++      if (type == TYPE_SVG) {
++        rank = Infinity;
++      } else if (rank < 0 && type == TYPE_ICO) {
++        rank = 0;
++      }
++      if (rank >= bestRank) {
++        if (tabIcon && !icon.iconUri.equals(tabIcon.iconUri)) {
++          fallbackIcon = tabIcon;
++          fallbackRank = bestRank;
++        }
++        tabIcon = icon;
++        bestRank = rank;
++      } else if (rank >= fallbackRank && !icon.iconUri.equals(tabIcon.iconUri)) {
++        fallbackIcon = icon;
++        fallbackRank = rank;
++      }
++    }
++
++    // Keep touch icons available for large surfaces without replacing the
++    // site's tab icon. A large tab icon is already stored by the tab loader.
++    if (
++      (icon.isRichIcon || icon.width >= FAVICON_LARGE_ICON_MIN_WIDTH) &&
++      (!largeIcon || icon.width > largeIcon.width)
++    ) {
++      largeIcon = icon;
++    }
++  }
++  if (largeIcon && tabIcon && largeIcon.iconUri.equals(tabIcon.iconUri)) {
++    largeIcon = null;
++  }
++  return { largeIcon, tabIcon, fallbackIcon };
+ }
+
+ class IconLoader {
+@@ -563,7 +518,7 @@
+     this.actor = actor;
+   }
+
+-  async load(iconInfo) {
++  async load(iconInfo, fallbackIcon = null) {
+     if (this._loader) {
+       // If we're already loading this icon, just let it finish.
+       if (this._loader.icon.iconUri.equals(iconInfo.iconUri)) {
+@@ -604,8 +559,10 @@
+       isTabIcon: iconInfo.isTabIcon,
+     });
+
++    let loader;
+     try {
+-      this._loader = new FaviconLoad(iconInfo);
++      loader = new FaviconLoad(iconInfo);
++      this._loader = loader;
+       let { dataURL, images, expiration, canStoreIcon } =
+         await this._loader.load();
+
+@@ -625,6 +582,17 @@
+           console.error(e);
+         }
+
++        // Retry one distinct site-provided icon on failure. Never restart a
++        // cancelled load or overwrite a newer icon selected by the page.
++        if (fallbackIcon && this._loader === loader) {
++          this._loader = null;
++          return this.load({
++            ...fallbackIcon,
++            isForceReload: iconInfo.isForceReload,
++            isTabIcon: true,
++          });
++        }
++
+         // Used mainly for tests currently.
+         this.actor.sendAsyncMessage("Link:SetFailedIcon", {
+           originalURL: iconInfo.iconUri.spec,
+@@ -633,7 +601,9 @@
+         });
+       }
+     } finally {
+-      this._loader = null;
++      if (this._loader === loader) {
++        this._loader = null;
++      }
+     }
+   }
+
+@@ -679,9 +649,7 @@
+       return;
+     }
+
+-    let preferredWidth =
+-      PREFERRED_WIDTH * Math.ceil(this.actor.contentWindow.devicePixelRatio);
+-    let { largeIcon, tabIcon } = selectIcons(this.iconInfos, preferredWidth);
++    let { largeIcon, tabIcon, fallbackIcon } = selectIcons(this.iconInfos);
+     this.iconInfos = [];
+
+     let isForceReload =
+@@ -699,7 +667,7 @@
+     if (tabIcon) {
+       tabIcon.isForceReload = isForceReload;
+       tabIcon.isTabIcon = true;
+-      this.tabIconLoader.load(tabIcon).catch(console.error);
++      this.tabIconLoader.load(tabIcon, fallbackIcon).catch(console.error);
+     }
+   }
+
+--- a/browser/base/content/test/browser-favicons/browser_preferred_icons.js
++++ b/browser/base/content/test/browser-favicons/browser_preferred_icons.js
+@@ -20,7 +20,9 @@
+       if (l.type) {
+         link.type = l.type;
+       }
+-      if (l.size) {
++      if (l.sizes) {
++        link.setAttribute("sizes", l.sizes);
++      } else if (l.size) {
+         link.setAttribute("sizes", `${l.size}x${l.size}`);
+       }
+       head.appendChild(link);
+@@ -127,14 +129,23 @@
+   await promise;
+ });
+
+-add_task(async function guess_bestSized() {
+-  let preferredWidth = 16 * Math.ceil(window.devicePixelRatio);
++add_task(async function prefer_largest_frame() {
+   let promise = waitIcon(ROOT + "moz.png");
+   await createLinks([
+-    { href: ROOT + "icon.png", type: "image/png", size: preferredWidth - 1 },
+-    { href: ROOT + "icon2.png", type: "image/png" },
+-    { href: ROOT + "moz.png", type: "image/png", size: preferredWidth + 1 },
+-    { href: ROOT + "icon4.png", type: "image/png", size: preferredWidth + 2 },
++    { href: ROOT + "moz.png", type: "image/png", sizes: "16x16 128x128 32x32" },
++    { href: ROOT + "icon.png", type: "image/png", size: 64 },
++    { href: ROOT + "icon4.png", type: "image/png", size: 16 },
++    { href: ROOT + "icon.ico", type: "image/x-icon" },
+   ]);
+   await promise;
+ });
++
++add_task(async function fallback_from_missing_svg() {
++  let promise = waitIcon(ROOT + "moz.png");
++  await createLinks([
++    { href: ROOT + "missing.svg" },
++    { href: ROOT + "moz.png", type: "image/png", size: 48 },
++    { href: ROOT + "file_generic_favicon.ico" },
++  ]);
++  await promise;
++});
