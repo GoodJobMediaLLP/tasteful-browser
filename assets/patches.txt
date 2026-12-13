@@ -125,3 +125,5 @@ patches/ui-patches/tasteful-legacy-pages-retheme.patch
 patches/tasteful-fast-squircle-box-shadow.patch
 patches/ui-patches/material-download-file-icons.patch
 patches/tasteful-bidi-parent-setfiles.patch
+patches/ai-multi-session.patch
+patches/ui-patches/tasteful-ai-controls.patch

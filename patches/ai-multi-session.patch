@@ -1,0 +1,849 @@
+--- a/remote/shared/webdriver/ConnectionPrompt.sys.mjs
++++ b/remote/shared/webdriver/ConnectionPrompt.sys.mjs
+@@ -34,11 +34,20 @@
+   // Decision remembered for the whole browser session. Either null, or one of
+   // the ConnectionPromptResult values.
+   #rememberedDecision;
++  #pending = Promise.resolve();
+ 
+   constructor() {
+     this.#rememberedDecision = null;
+   }
+ 
++  get #autoApprove() {
++    return (
++      !Services.prefs.getBoolPref(PREF_CONNECTION_PROMPT_ENABLED, true) ||
++      (Services.prefs.getBoolPref("tasteful.ai.yolo", false) &&
++        !Services.prefs.prefIsLocked(PREF_CONNECTION_PROMPT_ENABLED))
++    );
++  }
++
+   async #showPrompt() {
+     const [title, message, allowLabel, denyLabel, checkboxLabel] =
+       await lazy.l10n.formatValues([
+@@ -49,6 +58,10 @@
+         "remote-agent-connection-prompt-remember-checkbox",
+       ]);
+ 
++    if (this.#autoApprove) {
++      return ConnectionPromptResult.ALLOW;
++    }
++
+     const prompts = Services.prompt;
+     const flags =
+       // use allowLabel for BUTTON_POS_0
+@@ -90,7 +103,19 @@
+    *     One of the ConnectionPromptResult values.
+    */
+   async show() {
+-    if (!Services.prefs.getBoolPref(PREF_CONNECTION_PROMPT_ENABLED, true)) {
++    if (this.#autoApprove) {
++      return ConnectionPromptResult.ALLOW;
++    }
++
++    // Queue only interactive approvals so concurrent requests cannot stack
++    // modal dialogs. Recheck remembered decisions after the previous prompt.
++    const ask = () => this.#ask();
++    this.#pending = this.#pending.then(ask, ask);
++    return this.#pending;
++  }
++
++  async #ask() {
++    if (this.#autoApprove) {
+       return ConnectionPromptResult.ALLOW;
+     }
+ 
+--- a/remote/shared/webdriver/Session.sys.mjs
++++ b/remote/shared/webdriver/Session.sys.mjs
+@@ -323,7 +323,9 @@
+     // browsing contexts) to a Set of nodeId's.
+     this.#navigableSeenNodes = new WeakMap();
+ 
+-    lazy.registerProcessDataActor();
++    if (!webDriverSessions.size) {
++      lazy.registerProcessDataActor();
++    }
+ 
+     // Start the tracking of browsing contexts to create Navigable ids.
+     lazy.NavigableManager.startTracking();
+@@ -339,18 +341,23 @@
+   }
+ 
+   destroy() {
+-    webDriverSessions.delete(this.#id);
+-
+-    // Stop the tracking of browsing contexts when no WebDriver
+-    // session exists anymore.
+-    lazy.NavigableManager.stopTracking();
+-    lazy.windowManager.stopTracking();
++    if (!webDriverSessions.delete(this.#id)) {
++      return;
++    }
+ 
+-    lazy.unregisterProcessDataActor();
++    // These services are shared by all transports in the browser process.
++    if (!webDriverSessions.size) {
++      lazy.NavigableManager.stopTracking();
++      lazy.windowManager.stopTracking();
++      lazy.unregisterProcessDataActor();
++    }
+ 
+     this.#navigableSeenNodes = null;
+ 
+-    if (this.acceptInsecureCerts) {
++    if (
++      this.acceptInsecureCerts &&
++      !Array.from(webDriverSessions.values()).some(s => s.acceptInsecureCerts)
++    ) {
+       lazy.Certificates.enableSecurityChecks();
+     }
+ 
+@@ -376,14 +383,11 @@
+         this._onMessageHandlerProtocolEvent
+       );
+       this.#messageHandler.destroy();
+-
+-      // allowFilePickers(this) is safe to call. If there was no call to
+-      // dismissFilePickers(this), it will be a no-op.
+-      // Only needed if BiDi was enabled (and therefore a messageHandler
+-      // instance was created).
+-      lazy.FilePickerHandler.allowFilePickers(this);
+     }
+ 
++    // A session can request picker dismissal and close before its first command.
++    lazy.FilePickerHandler.allowFilePickers(this);
++
+     for (const id of this.#chromeProtocolHandles.keys()) {
+       this.unregisterChromeHandler(id);
+     }
+@@ -813,13 +817,11 @@
+   return webDriverSessionsByInternalSessionId.get(internalSessionId);
+ }
+ 
+-/**
+- * Check if at least one WebDriver session is currently active, which means that
+- * a remote application is connected to this browser instance.
+- *
+- * @returns {boolean}
+- *     True if a WebDriver session is active, false otherwise.
+- */
++// A classic session with an attached BiDi socket counts only once.
++export function getActiveWebDriverSessionCount() {
++  return webDriverSessions.size;
++}
++
+ export function hasActiveWebDriverSession() {
+   return webDriverSessions.size > 0;
+ }
+--- a/remote/marionette/actors/MarionetteCommandsParent.sys.mjs
++++ b/remote/marionette/actors/MarionetteCommandsParent.sys.mjs
+@@ -20,15 +20,17 @@
+   lazy.Log.get(lazy.Log.TYPES.MARIONETTE)
+ );
+ 
+-// Because Marionette supports a single session only we store it globally
+-// so that the parent actor can access it.
+-let webDriverSession = null;
+-
++// Window actors are shared by every driver targeting the same document.
++// Bind each invocation to its caller without putting session IDs on the wire.
+ export class MarionetteCommandsParent extends JSWindowActorParent {
+-  #deferredDialogOpened;
++  pendingDialogs = new Set();
++}
+ 
+-  actorCreated() {
+-    this.#deferredDialogOpened = null;
++class SessionCommands {
++  constructor(actor, session) {
++    this.actor = actor;
++    this.session = session;
++    this.browsingContext = actor.browsingContext;
+   }
+ 
+   assertInViewPort(target, _context) {
+@@ -61,7 +63,7 @@
+   }
+ 
+   async toBrowserWindowCoordinates(position, _context) {
+-    const chromeWindow = this.manager.browsingContext.topChromeWindow;
++    const chromeWindow = this.browsingContext.topChromeWindow;
+     const dpr = chromeWindow.devicePixelRatio;
+ 
+     const val = await this.sendQuery(
+@@ -76,12 +78,13 @@
+ 
+   async sendQuery(name, serializedValue) {
+     const seenNodes = lazy.getSeenNodesForBrowsingContext(
+-      webDriverSession,
+-      this.manager.browsingContext
++      this.session,
++      this.browsingContext
+     );
+ 
+     // return early if a dialog is opened
+-    this.#deferredDialogOpened = Promise.withResolvers();
++    const dialog = Promise.withResolvers();
++    this.actor.pendingDialogs.add(dialog);
+     let {
+       error,
+       isWebDriverError,
+@@ -89,10 +92,10 @@
+       serializedValue: serializedResult,
+       hasSerializedWindows,
+     } = await Promise.race([
+-      super.sendQuery(name, serializedValue),
+-      this.#deferredDialogOpened.promise,
++      this.actor.sendQuery(name, serializedValue),
++      dialog.promise,
+     ]).finally(() => {
+-      this.#deferredDialogOpened = null;
++      this.actor.pendingDialogs.delete(dialog);
+     });
+ 
+     if (error) {
+@@ -152,8 +155,8 @@
+   }
+ 
+   notifyDialogOpened() {
+-    if (this.#deferredDialogOpened) {
+-      this.#deferredDialogOpened.resolve({ data: null });
++    for (const dialog of this.actor.pendingDialogs) {
++      dialog.resolve({ data: null });
+     }
+   }
+ 
+@@ -387,6 +390,8 @@
+  *     A function that returns the reference to the browsing context for which
+  *     the query should run.
+  * @param {object=} options
++ * @param {WebDriverSession} options.session
++ *     The requesting driver's session.
+  * @param {boolean=} options.skipPrivilegeCheck
+  *     If true, the command is allowed to be forwarded to a privileged content
+  *     browsing context even without system access. Defaults to false, which
+@@ -468,8 +473,8 @@
+                   "MarionetteCommands"
+                 );
+ 
+-              const result = await actor[methodName](...args);
+-              return result;
++              const commands = new SessionCommands(actor, options.session);
++              return await commands[methodName](...args);
+             } catch (e) {
+               if (!["AbortError", "InactiveActor"].includes(e.name)) {
+                 // Only retry when the JSWindowActor pair gets destroyed, or
+@@ -510,11 +515,8 @@
+ 
+ /**
+  * Register the MarionetteCommands actor that holds all the commands.
+- *
+- * @param {WebDriverSession} session
+- *     The current WebDriver session.
+  */
+-export function registerCommandsActor(session) {
++export function registerCommandsActor() {
+   try {
+     ChromeUtils.registerWindowActor("MarionetteCommands", {
+       parent: {
+@@ -537,12 +539,8 @@
+       throw e;
+     }
+   }
+-
+-  webDriverSession = session;
+ }
+ 
+ export function unregisterCommandsActor() {
+-  webDriverSession = null;
+-
+   ChromeUtils.unregisterWindowActor("MarionetteCommands");
+ }
+--- a/remote/marionette/driver.sys.mjs
++++ b/remote/marionette/driver.sys.mjs
+@@ -329,10 +329,15 @@
+   }
+ 
+   #getActor(browsingContext) {
+-    return lazy.getMarionetteCommandsActorProxy(() => browsingContext);
++    return lazy.getMarionetteCommandsActorProxy(() => browsingContext, {
++      session: this.#driver.currentSession,
++    });
+   }
+ }
+ 
++// The actors are process-wide, but each connection owns its driver and session.
++const activeDrivers = new Set();
++
+ /**
+  * Implements (parts of) the W3C WebDriver protocol.  GeckoDriver lives
+  * in chrome space and mediates calls to the current browsing context's actor.
+@@ -347,6 +352,7 @@
+  *     The instance of Marionette server.
+  */
+ export class GeckoDriver {
++  #closed = false;
+   #actionsHelper;
+   #browsers = {};
+   #context;
+@@ -467,10 +473,6 @@
+    * The current WebDriver Session.
+    */
+   get currentSession() {
+-    if (lazy.RemoteAgent.webDriverBiDi) {
+-      return lazy.RemoteAgent.webDriverBiDi.session;
+-    }
+-
+     return this.#currentSession;
+   }
+ 
+@@ -838,6 +840,11 @@
+     }
+   }
+ 
++  onConnectionClosed() {
++    this.#closed = true;
++    this.deleteSession();
++  }
++
+   /**
+    * Delete Marionette session.
+    *
+@@ -862,7 +869,10 @@
+       this.#promptListener = null;
+     }
+ 
+-    lazy.Addon.cleanupTemporaryAddonFiles();
++    const lastDriver = activeDrivers.delete(this) && !activeDrivers.size;
++    if (lastDriver) {
++      lazy.Addon.cleanupTemporaryAddonFiles();
++    }
+ 
+     try {
+       Services.obs.removeObserver(this.#observer, TOPIC_BROWSER_READY);
+@@ -870,20 +880,18 @@
+       lazy.logger.debug(`Failed to remove observer "${TOPIC_BROWSER_READY}"`);
+     }
+ 
+-    // Always unregister actors after all other observers
+-    // and listeners have been removed.
+-    lazy.unregisterCommandsActor();
+-    // MarionetteEvents actors are only disabled to avoid IPC errors if there are
+-    // in flight events being forwarded from the content process to the parent
+-    // process.
+-    lazy.disableEventsActor();
++    if (lastDriver) {
++      lazy.unregisterCommandsActor();
++      lazy.disableEventsActor();
++    }
+ 
+     if (lazy.RemoteAgent.webDriverBiDi) {
+-      lazy.RemoteAgent.webDriverBiDi.deleteSession();
++      lazy.RemoteAgent.webDriverBiDi.deleteSession(this.#currentSession);
+     } else {
+-      this.currentSession.destroy();
+-      this.#currentSession = null;
++      this.#currentSession.destroy();
+     }
++    this.#currentSession = null;
++    this.#sessionConfigFlags.delete(lazy.WebDriverSession.SESSION_FLAG_BIDI);
+ 
+     if (AppConstants.MOZ_CODE_COVERAGE) {
+       lazy.PerTestCoverageUtils.afterSuiteSync();
+@@ -2650,22 +2658,24 @@
+       );
+     }
+ 
+-    if (this.#sessionCreationPending) {
++    if (this.#closed || this.#sessionCreationPending) {
+       throw new lazy.error.SessionNotCreatedError(
+-        "Maximum number of active sessions (session creation in progress)"
++        "Connection closed or session creation in progress"
+       );
+     }
+ 
++    this.#sessionCreationPending = true;
+     const { parameters: capabilities } = cmd;
+ 
+     try {
+       if (lazy.RemoteAgent.webDriverBiDi) {
+         // If the WebDriver BiDi protocol is active always use the Remote Agent
+         // to handle the WebDriver session.
+-        await lazy.RemoteAgent.webDriverBiDi.createSession(
+-          capabilities,
+-          this.#sessionConfigFlags
+-        );
++        this.#currentSession =
++          await lazy.RemoteAgent.webDriverBiDi.createSession(
++            capabilities,
++            this.#sessionConfigFlags
++          );
+       } else {
+         // If it's not the case then Marionette itself needs to handle it, and
+         // has to nullify the "webSocketUrl" capability.
+@@ -2675,16 +2685,11 @@
+         // WebDriverBiDi.createSession, which checks the Remote Agent flag:
+         // both servers are always started with the same isBrowserAutomation.
+         if (!lazy.Marionette.isBrowserAutomationRunning) {
+-          this.#sessionCreationPending = true;
+-          try {
+-            const promptResult = await lazy.ConnectionPrompt.show();
+-            if (promptResult === lazy.ConnectionPromptResult.DENY) {
+-              throw new lazy.error.SessionNotCreatedError(
+-                "The connection was denied by the user"
+-              );
+-            }
+-          } finally {
+-            this.#sessionCreationPending = false;
++          const promptResult = await lazy.ConnectionPrompt.show();
++          if (promptResult === lazy.ConnectionPromptResult.DENY || this.#closed) {
++            throw new lazy.error.SessionNotCreatedError(
++              "Connection denied or closed"
++            );
+           }
+         }
+ 
+@@ -2696,6 +2701,10 @@
+         this.#currentSession.capabilities.delete("webSocketUrl");
+       }
+ 
++      if (this.#closed) {
++        throw new lazy.error.SessionNotCreatedError("Connection closed");
++      }
++
+       // Don't wait for the initial window when Marionette is in windowless mode
+       if (!this.currentSession.capabilities.get("moz:windowless")) {
+         // Creating a WebDriver session too early can cause issues with
+@@ -2710,7 +2719,14 @@
+         const appWin = Services.wm.getMostRecentBrowserWindow();
+         await lazy.windowManager.waitForChromeWindowLoaded(appWin);
+ 
+-        if (lazy.MarionettePrefs.clickToStart) {
++        if (!this.currentSession) {
++          throw new lazy.error.SessionNotCreatedError("Connection closed");
++        }
++
++        if (
++          lazy.MarionettePrefs.clickToStart &&
++          !lazy.Marionette.isDynamicStartRunning
++        ) {
+           Services.prompt.alert(
+             appWin,
+             "",
+@@ -2740,7 +2756,9 @@
+         if (this.#mainFrame) {
+           this.currentSession.chromeBrowsingContext =
+             this.#mainFrame.browsingContext;
+-          this.#mainFrame.focus();
++          if (!lazy.Marionette.isDynamicStartRunning) {
++            this.#mainFrame.focus();
++          }
+         }
+ 
+         if (this.#curBrowser.tab) {
+@@ -2761,19 +2779,29 @@
+             options
+           );
+ 
+-          this.#curBrowser.contentBrowser.focus();
++          if (!lazy.Marionette.isDynamicStartRunning) {
++            this.#curBrowser.contentBrowser.focus();
++          }
+         }
+ 
+         // Check if there is already an open dialog for the selected browser window.
+         this.#dialog = lazy.modal.findPrompt(this.#curBrowser);
+       }
+ 
+-      lazy.registerCommandsActor(this.currentSession);
+-      lazy.enableEventsActor();
+-
++      if (!this.currentSession) {
++        throw new lazy.error.SessionNotCreatedError("Connection closed");
++      }
++      if (!activeDrivers.size) {
++        lazy.registerCommandsActor();
++        lazy.enableEventsActor();
++      }
++      activeDrivers.add(this);
+       Services.obs.addObserver(this.#observer, TOPIC_BROWSER_READY);
+     } catch (e) {
++      this.deleteSession();
+       throw new lazy.error.SessionNotCreatedError(e);
++    } finally {
++      this.#sessionCreationPending = false;
+     }
+ 
+     return {
+@@ -4499,7 +4527,7 @@
+ 
+     return lazy.getMarionetteCommandsActorProxy(
+       () => this.getBrowsingContext(options),
+-      { skipPrivilegeCheck }
++      { skipPrivilegeCheck, session: this.currentSession }
+     );
+   }
+ 
+--- a/remote/marionette/server.sys.mjs
++++ b/remote/marionette/server.sys.mjs
+@@ -11,6 +11,7 @@
+   error: "chrome://remote/content/shared/webdriver/Errors.sys.mjs",
+   GeckoDriver: "chrome://remote/content/marionette/driver.sys.mjs",
+   Log: "chrome://remote/content/shared/Log.sys.mjs",
++  Marionette: "chrome://remote/content/components/Marionette.sys.mjs",
+   MarionettePrefs: "chrome://remote/content/marionette/prefs.sys.mjs",
+   Message: "chrome://remote/content/marionette/message.sys.mjs",
+   PollPromise: "chrome://remote/content/shared/Sync.sys.mjs",
+@@ -99,7 +100,8 @@
+           (resolve, reject) => {
+             try {
+               const flags = KeepWhenOffline | LoopbackOnly;
+-              const backlog = 1;
++              // Use the platform default for simultaneous connection attempts.
++              const backlog = -1;
+               this.socket = new lazy.ServerSocket(this.port, flags, backlog);
+               resolve();
+             } catch (e) {
+@@ -163,6 +165,11 @@
+ 
+     // Shutdown server socket, and no longer listen for new connections
+     await this.setAcceptConnections(false);
++    if (lazy.Marionette.isDynamicStartRunning) {
++      for (const connection of this.conns) {
++        connection.conn.close();
++      }
++    }
+     this.alive = false;
+   }
+ 
+@@ -171,11 +178,11 @@
+     let output = clientSocket.openOutputStream(0, 0, 0);
+     let transport = new lazy.DebuggerTransport(input, output);
+ 
+-    // Only allow a single active WebDriver session at a time
+-    const hasActiveSession = [...this.conns].find(
+-      conn => !!conn.driver.currentSession
+-    );
+-    if (hasActiveSession) {
++    // Keep command-line automation exclusive. Local agents each get a driver.
++    if (
++      !lazy.Marionette.isDynamicStartRunning &&
++      Array.from(this.conns).some(conn => conn.driver.currentSession)
++    ) {
+       lazy.logger.warn(
+         "Connection attempt denied because an active session has been found"
+       );
+@@ -250,7 +257,7 @@
+    * after a connection is closed.
+    */
+   onClosed() {
+-    this.driver.deleteSession();
++    this.driver.onConnectionClosed();
+     if (this.onclose) {
+       this.onclose(this);
+     }
+--- a/remote/webdriver-bidi/WebDriverBiDi.sys.mjs
++++ b/remote/webdriver-bidi/WebDriverBiDi.sys.mjs
+@@ -42,10 +42,10 @@
+   #agent;
+   #bidiServerPath;
+   #running;
+-  #session;
+-  #sessionCreationPending;
+-  #sessionlessConnections;
+-  #userPromptHandlerManager;
++  // Each session owns its path, subscriptions and prompt listener.
++  #sessions = new Map();
++  #sessionlessConnections = new Set();
++  #stopping = false;
+ 
+   /**
+    * Creates a new instance of the WebDriverBiDi class.
+@@ -56,13 +56,6 @@
+   constructor(agent) {
+     this.#agent = agent;
+     this.#running = false;
+-
+-    this.#bidiServerPath;
+-    this.#session = null;
+-    // Set when creating sessions for dynamic non-automation servers, while we
+-    // wait for the user to accept or deny the connection.
+-    this.#sessionCreationPending = false;
+-    this.#sessionlessConnections = new Set();
+   }
+ 
+   get address() {
+@@ -70,7 +63,8 @@
+   }
+ 
+   get session() {
+-    return this.#session;
++    // Single-session accessor for classic automation.
++    return this.#sessions.size === 1 ? this.#sessions.keys().next().value : null;
+   }
+ 
+   #newSessionAlgorithm(session, flags) {
+@@ -106,9 +100,22 @@
+    *     The connection without an associated WebDriver session.
+    */
+   addSessionlessConnection(connection) {
++    if (this.#stopping) {
++      connection.close();
++      return;
++    }
+     this.#sessionlessConnections.add(connection);
+   }
+ 
++  onConnectionClosed(connection, session) {
++    this.#sessionlessConnections.delete(connection);
++    // Classic sessions are owned by their Marionette transport, even when
++    // their optional BiDi socket is closed and reconnected.
++    if (this.#agent.isDynamicStartRunning && session && !session.http) {
++      this.deleteSession(session);
++    }
++  }
++
+   /**
+    * Create a new WebDriver session.
+    *
+@@ -121,96 +128,76 @@
+    *     Optional connection that is not yet associated with a WebDriver
+    *     session, and has to be associated with the new WebDriver session.
+    *
+-   * @returns {Record<string, Capabilities>}
+-   *     Object containing the current session ID, and all its capabilities.
+-   *
+-   * @throws {SessionNotCreatedError}
+-   *     If, for whatever reason, a session could not be created.
++   * @returns {WebDriverSession}
++   *     The session belonging to the requesting transport.
+    */
+   async createSession(capabilities, flags, sessionlessConnection) {
+-    if (this.#session) {
++    if (this.#stopping || !this.getSessionReadinessStatus().ready) {
+       throw new lazy.error.SessionNotCreatedError(
+         "Maximum number of active sessions"
+       );
+     }
+ 
+-    if (this.#sessionCreationPending) {
+-      throw new lazy.error.SessionNotCreatedError(
+-        "Maximum number of active sessions (session creation in progress)"
+-      );
+-    }
+-
+     if (!this.#agent.isBrowserAutomationRunning) {
+-      this.#sessionCreationPending = true;
+-      try {
+-        const promptResult = await lazy.ConnectionPrompt.show();
+-        if (promptResult === lazy.ConnectionPromptResult.DENY) {
+-          throw new lazy.error.SessionNotCreatedError(
+-            "The connection was denied by the user"
+-          );
+-        }
+-      } finally {
+-        this.#sessionCreationPending = false;
++      const result = await lazy.ConnectionPrompt.show();
++      if (result === lazy.ConnectionPromptResult.DENY) {
++        throw new lazy.error.SessionNotCreatedError(
++          "The connection was denied by the user"
++        );
+       }
+     }
+ 
+-    this.#session = new lazy.WebDriverSession(capabilities, flags, {
++    // The requesting socket or the server can close during approval.
++    if (
++      this.#stopping ||
++      (sessionlessConnection &&
++        !this.#sessionlessConnections.has(sessionlessConnection))
++    ) {
++      throw new lazy.error.SessionNotCreatedError("Connection closed");
++    }
++
++    const session = new lazy.WebDriverSession(capabilities, flags, {
+       connection: sessionlessConnection,
+       useDedicatedContainer: this.#agent.isDynamicStartRunning,
+     });
++    this.#sessions.set(session, null);
++    this.#sessionlessConnections.delete(sessionlessConnection);
+ 
+-    // Run new session steps for WebDriver BiDi.
+-    this.#newSessionAlgorithm(this.#session, flags);
+-
+-    if (sessionlessConnection) {
+-      // Connection is now registered with a WebDriver session
+-      this.#sessionlessConnections.delete(sessionlessConnection);
+-    }
+-
+-    if (this.#session.bidi) {
+-      this.#userPromptHandlerManager = new lazy.UserPromptHandlerManager(
+-        this.#session.userPromptHandler
+-      );
+-
+-      // Creating a WebDriver BiDi session too early can cause issues with
+-      // clients in not being able to find any available browsing context.
+-      // Also when closing the application while it's still starting up can
+-      // cause shutdown hangs. As such WebDriver BiDi will return a new session
+-      // once the initial application window has finished initializing.
+-      lazy.logger.debug(`Waiting for initial application window`);
+-      await this.#agent.browserStartupFinished;
++    try {
++      this.#newSessionAlgorithm(session, flags);
++      if (session.bidi) {
++        this.#sessions.set(
++          session,
++          new lazy.UserPromptHandlerManager(session.userPromptHandler)
++        );
++        await this.#agent.browserStartupFinished;
++      }
++      if (!this.#sessions.has(session)) {
++        throw new lazy.error.SessionNotCreatedError("Connection closed");
++      }
++      return session;
++    } catch (e) {
++      this.deleteSession(session);
++      throw e;
+     }
+-
+-    return {
+-      sessionId: this.#session.id,
+-      capabilities: this.#session.capabilities,
+-    };
+   }
+ 
+-  /**
+-   * Delete the current WebDriver session.
+-   */
+-  deleteSession() {
+-    if (!this.#session) {
++  deleteSession(session = this.session) {
++    const manager = this.#sessions.get(session);
++    // Remove ownership before closing sockets, which calls back synchronously.
++    if (!this.#sessions.delete(session)) {
+       return;
+     }
+ 
+-    // When the Remote Agent is listening, and a BiDi WebSocket is active,
+-    // unregister the path handler for the session.
+-    if (this.#agent.running && this.#session.capabilities.get("webSocketUrl")) {
+-      this.#agent.server.registerPathHandler(this.#session.path, null);
+-      lazy.logger.debug(`Unregistered session handler: ${this.#session.path}`);
++    if (this.#agent.running && session.webSocketUrl) {
++      this.#agent.server.registerPathHandler(session.path, null);
+     }
+ 
+-    // For multiple session check first if the last session was closed.
+-    lazy.cleanupCacheBypassState();
+-
+-    if (this.#userPromptHandlerManager) {
+-      this.#userPromptHandlerManager.destroy();
++    manager?.destroy();
++    session.destroy();
++    if (!this.#sessions.size) {
++      lazy.cleanupCacheBypassState();
+     }
+-
+-    this.#session.destroy();
+-    this.#session = null;
+   }
+ 
+   /**
+@@ -223,8 +210,7 @@
+    *     The readiness state.
+    */
+   getSessionReadinessStatus() {
+-    if (this.#session) {
+-      // We currently only support one session, see Bug 1720707.
++    if (this.#sessions.size && !this.#agent.isDynamicStartRunning) {
+       return {
+         ready: false,
+         message: "Session already started",
+@@ -245,6 +231,7 @@
+       return;
+     }
+ 
++    this.#stopping = false;
+     this.#running = true;
+ 
+     // Only apply the recommended preferences when using WebDriver BiDi for
+@@ -294,6 +281,7 @@
+       return;
+     }
+ 
++    this.#stopping = true;
+     try {
+       await IOUtils.remove(this.#bidiServerPath);
+     } catch (e) {
+@@ -303,8 +291,9 @@
+     }
+ 
+     try {
+-      // Close open session
+-      this.deleteSession();
++      for (const session of this.#sessions.keys()) {
++        this.deleteSession(session);
++      }
+       this.#agent.server.registerPathHandler("/session", null);
+ 
+       // Close all open session-less connections
+--- a/remote/webdriver-bidi/WebDriverBiDiConnection.sys.mjs
++++ b/remote/webdriver-bidi/WebDriverBiDiConnection.sys.mjs
+@@ -24,6 +24,7 @@
+ 
+ export class WebDriverBiDiConnection extends WebSocketConnection {
+   #sessionConfigFlags;
++  #creatingSession = false;
+ 
+   /**
+    * @param {WebSocket} webSocket
+@@ -46,10 +47,7 @@
+    * Perform required steps to end the session.
+    */
+   endSession() {
+-    // TODO Bug 1838269. Implement session ending logic
+-    // for the case of classic + bidi session.
+-    // We currently only support one session, see Bug 1720707.
+-    lazy.RemoteAgent.webDriverBiDi.deleteSession();
++    lazy.RemoteAgent.webDriverBiDi.deleteSession(this.session);
+   }
+ 
+   /**
+@@ -160,7 +158,9 @@
+    * Called by the `transport` when the connection is closed.
+    */
+   onConnectionClose() {
++    const session = this.session;
+     this.unregisterSession();
++    lazy.RemoteAgent.webDriverBiDi?.onConnectionClosed(this, session);
+ 
+     super.onConnectionClose();
+   }
+@@ -210,11 +210,22 @@
+           );
+         }
+ 
+-        result = await lazy.RemoteAgent.webDriverBiDi.createSession(
+-          processedCapabilities,
+-          this.#sessionConfigFlags,
+-          this
+-        );
++        if (this.session || this.#creatingSession) {
++          throw new lazy.error.SessionNotCreatedError(
++            "This connection already has a session"
++          );
++        }
++        this.#creatingSession = true;
++        try {
++          const session = await lazy.RemoteAgent.webDriverBiDi.createSession(
++            processedCapabilities,
++            this.#sessionConfigFlags,
++            this
++          );
++          result = { sessionId: session.id, capabilities: session.capabilities };
++        } finally {
++          this.#creatingSession = false;
++        }
+ 
+         // Until the spec (see: https://github.com/w3c/webdriver/issues/1834)
+         // is updated to specify what should be the default value for bidi session,

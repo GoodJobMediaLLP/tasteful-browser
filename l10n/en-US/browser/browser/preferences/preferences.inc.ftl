@@ -133,51 +133,55 @@ pane-ai-control-title = AI control
   .title = AI control
 preferences-ai-control-header =
     .heading = AI control
-    .description = Let external AI agents control pages in { -brand-short-name } over localhost, or keep AI features completely off.
+    .description = Connect multiple agents on this computer to the same browser. They can read pages, run scripts and work across tabs.
 
 ai-master-toggle =
     .label = Enable AI control
-    .description = Turns on the top-bar AI control icon and local MCP, WebDriver BiDi, and Marionette agent connections. Turning this off disconnects any active AI agent and hides all AI UI.
+    .description = Show connection options for local agents. Turning this off disconnects all agents.
+
+ai-control-yolo =
+    .label = YOLO mode
+    .description = Start listening now and at launch. Any local app can control tabs without approval prompts or connection banners.
 
 ai-master-disabled-notice =
-    .message = AI control is disabled. The top-bar AI button and local agent connections are hidden and turned off. Flip the switch above anytime if you change your mind.
+    .message = Local agent connections are off.
 
 ai-control-agents-heading =
-    .label = Local agent session & toolbar
+    .label = Connections
 
 ai-control-status-stopped =
-    .message = AI control is off.
+    .message = Ready to start listening.
 ai-control-status-running =
-    .message = Listening on localhost. WebDriver BiDi is on port { $bidiPort }, and Marionette is on port { $marionettePort }.
+    .message = Listening on localhost. WebDriver BiDi uses port { $bidiPort } and Marionette uses port { $marionettePort }.
 ai-control-status-connected =
-    .message = An AI agent is connected. WebDriver BiDi is on port { $bidiPort }, and Marionette is on port { $marionettePort }.
+    .message =
+        { $count ->
+            [one] 1 active session
+           *[other] { $count } active sessions
+        } · WebDriver BiDi on port { $bidiPort } · Marionette on port { $marionettePort }
 ai-control-status-error =
-    .message = AI control failed to start. { $error }
+    .message = AI control could not start. { $error }
 
 ai-control-session-toggle =
-    .label = Run AI control in this session
-
-ai-control-feature-enabled =
-    .label = Enable AI control for this profile
-    .description = Turning this off disconnects any active AI agent.
+    .label = Listen for local connections
 
 ai-control-autostart =
-    .label = Start AI control when { -brand-short-name } launches
+    .label = Start listening at launch
 
 ai-control-toolbar-button =
-    .label = Show the AI control icon in the toolbar
+    .label = Show AI control in the toolbar
 
 ai-control-safety-heading =
-    .label = Safety and visibility
+    .label = Prompts and banners
 
 ai-control-prompt-checkbox =
-    .label = Ask before an AI agent connects
+    .label = Ask before a local app connects
 
 ai-control-banner-checkbox =
-    .label = Show a warning banner while AI control is listening
+    .label = Show a banner while listening
 
 ai-control-connection-banner-checkbox =
-    .label = Show a banner with a Disconnect button while an AI agent is connected
+    .label = Show a connection banner with “Disconnect all”
 
 ai-control-protocols-heading =
     .label = Protocols and ports
