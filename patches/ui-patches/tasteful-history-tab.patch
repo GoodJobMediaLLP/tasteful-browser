@@ -1,0 +1,187 @@
+--- a/browser/base/content/browser-places.js
++++ b/browser/base/content/browser-places.js
+@@ -575,6 +575,11 @@
+    *                      AllBookmarks, History, Downloads.
+    */
+   showPlacesOrganizer(item) {
++    if (item === "History") {
++      switchToTabHavingURI("about:history", true);
++      return;
++    }
++
+     var organizer = Services.wm.getMostRecentWindow("Places:Organizer");
+     // Due to bug 528706, getMostRecentWindow can return closed windows.
+     if (!organizer || organizer.closed) {
+--- a/browser/base/content/browser-sets.inc.xhtml
++++ b/browser/base/content/browser-sets.inc.xhtml
+@@ -240,7 +240,8 @@
+     <key id="goHome" keycode="VK_HOME" modifiers="alt"/>
+     <key id="key_reload2" keycode="VK_F5" command="Browser:Reload"/>
+ #ifndef XP_MACOSX
+-    <key id="showAllHistoryKb" data-l10n-id="history-show-all-shortcut" command="Browser:ShowAllHistory" modifiers="accel,shift"/>
++    <key id="showAllHistoryKb" data-l10n-id="history-show-all-shortcut" command="Browser:ShowAllHistory" modifiers="accel"/>
++    <key id="showAllHistoryAlternateKb" data-l10n-id="history-show-all-shortcut" command="Browser:ShowAllHistory" modifiers="accel,shift"/>
+     <key id="key_reload_skip_cache2" keycode="VK_F5" command="Browser:ReloadSkipCache" modifiers="accel"/>
+     <key id="key_enterFullScreen" keycode="VK_F11" command="View:FullScreen"/>
+     <key id="key_exitFullScreen" keycode="VK_F11" command="View:FullScreen" reserved="true" disabled="true"/>
+@@ -335,7 +336,7 @@
+ #ifdef XP_MACOSX
+          modifiers="accel,shift"
+ #else
+-         modifiers="accel"
++         modifiers="accel,alt"
+ #endif
+         />
+
+--- a/browser/components/about/AboutRedirector.cpp
++++ b/browser/components/about/AboutRedirector.cpp
+@@ -73,6 +73,8 @@
+      nsIAboutModule::URI_SAFE_FOR_UNTRUSTED_CONTENT |
+          nsIAboutModule::URI_IS_ERROR_PAGE |
+          nsIAboutModule::HIDE_FROM_ABOUTABOUT},
++    {"history", "chrome://browser/content/places/history.html",
++     nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},
+     {"keyboard", "chrome://browser/content/customkeys/customkeys.html",
+      nsIAboutModule::URI_SAFE_FOR_UNTRUSTED_CONTENT |
+          nsIAboutModule::IS_SECURE_CHROME_UI | nsIAboutModule::ALLOW_SCRIPT |
+--- a/browser/components/about/components.conf
++++ b/browser/components/about/components.conf
+@@ -9,6 +9,7 @@
+     'certerror',
+     'downloads',
+     'framecrashed',
++    'history',
+     'keyboard',
+     'logins',
+     'loginsimportreport',
+--- a/browser/components/customizableui/CustomizableWidgets.sys.mjs
++++ b/browser/components/customizableui/CustomizableWidgets.sys.mjs
+@@ -112,7 +112,7 @@
+     type: "view",
+     viewId: "PanelUI-history",
+     l10nId: "toolbar-button-history",
+-    shortcutId: "key_gotoHistory",
++    shortcutId: "showAllHistoryKb",
+     recentlyClosedTabsPanel: "appMenu-library-recentlyClosedTabs",
+     recentlyClosedWindowsPanel: "appMenu-library-recentlyClosedWindows",
+     handleEvent(event) {
+--- a/browser/components/customkeys/tests/browser/head.js
++++ b/browser/components/customkeys/tests/browser/head.js
+@@ -10,9 +10,9 @@
+   // The following constants specify the default key combinations for various
+   // commands. They must be updated if these change in future.
+   // key_gotoHistory
+-  historyDisplay: isMac ? "⇧⌘H" : "Ctrl+H",
+-  historyModifiers: isMac ? "accel,shift" : "accel",
+-  historyOptions: { accelKey: true, shiftKey: isMac },
++  historyDisplay: isMac ? "⇧⌘H" : "Ctrl+Alt+H",
++  historyModifiers: isMac ? "accel,shift" : "accel,alt",
++  historyOptions: { accelKey: true, shiftKey: isMac, altKey: !isMac },
+   // key_openDownloads
+   downloadsDisplay: (isMac && "⌘J") || (isLinux && "Ctrl+Shift+Y") || "Ctrl+J",
+   // key_newNavigator
+--- a/browser/components/places/content/places-commands.js
++++ b/browser/components/places/content/places-commands.js
+@@ -15,11 +15,7 @@
+       PlacesCommandHook.showPlacesOrganizer("UnfiledBookmarks");
+       break;
+     case "Browser:ShowAllHistory":
+-      if (AIWindow.isAIWindowActive(window)) {
+-        FirefoxViewHandler.openTab("history");
+-      } else {
+-        PlacesCommandHook.showPlacesOrganizer("History");
+-      }
++      PlacesCommandHook.showPlacesOrganizer("History");
+       break;
+
+     case "placesCmd_open":
+--- a/browser/components/places/jar.mn
++++ b/browser/components/places/jar.mn
+@@ -3,6 +3,10 @@
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+ browser.jar:
++    content/browser/places/history.html                  (content/history.html)
++    content/browser/places/history.css                   (content/history.css)
++    content/browser/places/history.mjs                   (content/history.mjs)
++    content/browser/places/historySearch.js              (content/historySearch.js)
+ # Provide another URI for the bookmarkProperties dialog so we can persist the
+ # attributes separately
+ *   content/browser/places/places.xhtml                  (content/places.xhtml)
+--- a/toolkit/themes/shared/desktop-jar.inc.mn
++++ b/toolkit/themes/shared/desktop-jar.inc.mn
+@@ -60,6 +60,7 @@
+   skin/classic/global/dirListing/up.png                    (../../shared/dirListing/up.png)
+ #endif
+   skin/classic/global/in-content/common-shared.css         (../../shared/in-content/common-shared.css)
++  skin/classic/global/in-content/tasteful-radii.css         (../../shared/in-content/tasteful-radii.css)
+   skin/classic/global/in-content/info-pages.css            (../../shared/in-content/info-pages.css)
+   skin/classic/global/in-content/wifi.svg                  (../../shared/in-content/wifi.svg)
+   skin/classic/global/icons/arrow-left.svg                 (../../shared/icons/arrow-left.svg)
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -4,6 +4,8 @@
+
+ @import url("chrome://global/skin/design-system/tokens-brand.css");
+ @import url("chrome://global/skin/design-system/text-and-typography.css");
++
++@import url("chrome://global/skin/in-content/tasteful-radii.css");
+
+ @namespace html "http://www.w3.org/1999/xhtml";
+ @namespace xul "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul";
+@@ -1129,20 +1131,6 @@
+
+ :root,
+ :host(.anonymous-content-host) {
+-  --border-radius-xsmall: 5px;
+-  --border-radius-small: 8px;
+-  --border-radius-medium: 11px;
+-  --border-radius-large: 14px;
+-  --border-radius-xlarge: 16px;
+-  --button-border-radius: 8px;
+-  --card-border-radius: 16px;
+-  --card-border-radius-compact: 12px;
+-  --input-border-radius: 8px;
+-  --input-search-border-radius: 11px;
+-  --popup-border-radius: 14px;
+-  --panel-border-radius: 14px;
+-  --panel-menuitem-border-radius: 8px;
+-  --page-nav-button-border-radius: 9px;
+   --button-background-color-menu: transparent;
+   --button-background-color-menu-disabled: transparent;
+ }
+@@ -1175,7 +1163,7 @@
+ panel-list,
+ panel-item,
+ content-search-handoff-ui {
+-  corner-shape: squircle;
++  corner-shape: var(--tb-corner-shape, squircle);
+ }
+
+ button,
+--- /dev/null
++++ b/toolkit/themes/shared/in-content/tasteful-radii.css
+@@ -0,0 +1,23 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* Shared by Preferences and standalone browser pages. */
++:root,
++:host(.anonymous-content-host) {
++  --border-radius-xsmall: 5px;
++  --border-radius-small: 8px;
++  --border-radius-medium: 11px;
++  --border-radius-large: 14px;
++  --border-radius-xlarge: 16px;
++  --button-border-radius: 8px;
++  --card-border-radius: 16px;
++  --card-border-radius-compact: 12px;
++  --input-border-radius: 8px;
++  --input-search-border-radius: 11px;
++  --popup-border-radius: 14px;
++  --panel-border-radius: 14px;
++  --panel-menuitem-border-radius: 8px;
++  --page-nav-button-border-radius: 9px;
++  --tb-corner-shape: squircle;
++}

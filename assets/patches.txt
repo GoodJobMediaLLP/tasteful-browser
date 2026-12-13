@@ -129,3 +129,4 @@ patches/ai-multi-session.patch
 patches/ui-patches/tasteful-ai-controls.patch
 patches/tasteful-favicons.patch
 patches/ui-patches/tasteful-extension-palette.patch
+patches/ui-patches/tasteful-history-tab.patch

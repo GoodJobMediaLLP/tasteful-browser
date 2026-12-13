@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src chrome: resource:; style-src chrome: 'unsafe-inline'; img-src chrome: page-icon:; object-src 'none'; base-uri 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>History</title>
+    <link rel="icon" href="chrome://browser/skin/history.svg" />
+    <link rel="stylesheet" href="chrome://browser/content/places/history.css?v=11" />
+    <script type="module" src="chrome://browser/content/places/history.mjs?v=10"></script>
+  </head>
+  <body>
+    <header>
+      <h1><span class="icon history"></span>History</h1>
+      <div class="toolbar">
+        <div class="search" role="search">
+          <span class="icon magnify"></span>
+          <input id="query" type="text" role="searchbox" placeholder="Search history" aria-label="Search history" autocomplete="off" spellcheck="false" />
+          <button id="reset" class="square" aria-label="Clear search" data-tooltip hidden><span class="icon close"></span></button>
+          <div class="searchModes" role="group" aria-label="Search options">
+            <button id="fuzzy" aria-pressed="true" aria-description="Match typos and skipped letters" data-tooltip>Fuzzy</button>
+            <button id="regex" aria-pressed="false" aria-label="Regular expression" aria-description="Use a pattern or /pattern/flags" data-tooltip>.*</button>
+          </div>
+          <button id="period" value="all" popovertarget="dates" aria-haspopup="menu" aria-controls="dates" aria-expanded="false" aria-label="Filter history by date, All time">
+            <span class="icon calendar"></span>
+            <span id="periodLabel">All time</span>
+            <span class="icon down"></span>
+          </button>
+        </div>
+        <div id="selection" hidden>
+          <button id="cancel" class="square" aria-label="Cancel selection" data-tooltip><span class="icon close"></span></button>
+          <span id="count" aria-live="polite"></span>
+          <button id="remove" class="slide" aria-label="Slide to delete selected history" aria-describedby="slideHint"></button>
+        </div>
+      </div>
+      <button id="clear" aria-haspopup="dialog" aria-label="Delete browsing data" data-tooltip>
+        <span class="icon trash"></span><span class="label">Delete browsing data</span>
+      </button>
+    </header>
+    <div id="toolbarHint" aria-hidden="true" hidden></div>
+    <main>
+      <div id="summary" role="status"></div>
+      <div id="searchError" role="alert" hidden></div>
+      <div id="results"></div>
+      <div id="empty" hidden>
+        <span class="icon history"></span>
+        <h2 id="message"></h2>
+        <button id="showAll">Show all history</button>
+      </div>
+      <div id="listEnd" aria-hidden="true" hidden></div>
+    </main>
+    <template id="row">
+      <li>
+        <label class="tick"><input type="checkbox" /></label>
+        <time></time>
+        <button class="visit">
+          <img width="18" height="18" alt="" loading="lazy" />
+          <span class="details">
+            <bdi class="title"></bdi>
+            <bdi class="url" dir="ltr"></bdi>
+          </span>
+        </button>
+        <button class="square actions" popovertarget="actions" aria-haspopup="true" aria-expanded="false" title="More actions">
+          <span class="icon more"></span>
+        </button>
+      </li>
+    </template>
+    <div id="dates" popover="auto" role="menu" aria-label="Filter history by date">
+      <button role="menuitemradio" tabindex="-1" aria-checked="true" value="all">All time</button>
+      <button role="menuitemradio" tabindex="-1" aria-checked="false" value="today">Today</button>
+      <button role="menuitemradio" tabindex="-1" aria-checked="false" value="yesterday">Yesterday</button>
+      <button role="menuitemradio" tabindex="-1" aria-checked="false" value="week">Last 7 days</button>
+      <button role="menuitemradio" tabindex="-1" aria-checked="false" value="month">Last 30 days</button>
+    </div>
+    <div id="actions" popover="auto" role="group" aria-label="Page actions">
+      <button id="newTab">Open in new tab</button>
+      <button id="newWindow">Open in new window</button>
+      <button id="copy">Copy link</button>
+      <hr />
+      <button id="matchSite">More from this site</button>
+      <hr />
+      <button id="forget" class="slide" aria-label="Slide to delete this history entry" aria-describedby="slideHint"></button>
+    </div>
+    <template id="slider">
+      <span class="thumb"><span class="icon trash"></span></span>
+      <span class="slideLabel">Slide to delete</span>
+      <span class="holdLabel">Hold Space</span>
+      <span class="destination" aria-hidden="true"></span>
+      <span class="progress" aria-hidden="true"></span>
+      <span class="release" aria-live="polite"></span>
+    </template>
+    <span id="slideHint" hidden>Drag the trash icon right until the checkmark appears, then release. Slide back to cancel. You can also hold Space for one second. This deletes all visits to each page on its listed date.</span>
+    <div id="notice" role="status"></div>
+  </body>
+</html>
