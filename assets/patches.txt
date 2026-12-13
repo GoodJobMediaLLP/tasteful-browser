@@ -133,3 +133,4 @@ patches/ui-patches/tasteful-history-tab.patch
 patches/ui-patches/tasteful-preferences-copy.patch
 patches/ui-patches/tasteful-autoscroll-zoom.patch
 patches/ui-patches/tasteful-favicon-contrast.patch
+patches/tasteful-page-icon-fallback.patch

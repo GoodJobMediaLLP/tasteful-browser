@@ -1,0 +1,234 @@
+--- a/toolkit/components/places/FaviconHelpers.cpp
++++ b/toolkit/components/places/FaviconHelpers.cpp
+@@ -299,31 +299,8 @@
+   return NS_OK;
+ }
+
+-nsresult FetchMostFrecentSubPageIcon(const UniquePtr<ConnectionAdapter>& aConn,
+-                                     const nsACString& aPageRoot,
+-                                     const nsACString& aPageHost,
+-                                     IconData& aIconData) {
+-  // width is a uint16, so packing it under frecency makes the single max()
+-  // rank rows exactly like ORDER BY frecency DESC, width DESC, without a sort.
+-  // The HAVING avoids the all-NULL row a bare aggregate returns on no match.
+-  nsCOMPtr<mozIStorageStatement> stmt = aConn->GetStatement(
+-      "SELECT i.icon_url, i.id, i.expire_ms, i.data, i.width, i.root, "
+-      "max(p.frecency * 65536 + i.width) "
+-      "FROM moz_pages_w_icons pwi "
+-      "JOIN moz_icons_to_pages itp ON itp.page_id = pwi.id "
+-      "JOIN moz_icons i ON i.id = itp.icon_id "
+-      "JOIN moz_places p ON p.url_hash = pwi.page_url_hash "
+-      "WHERE p.rev_host = get_unreversed_host(:pageHost || '.') || '.' "
+-      "AND p.url BETWEEN :pageRoot || '/' AND :pageRoot || '/'  || X'FFFF' "
+-      "HAVING count(*) > 0"_ns);
+-  NS_ENSURE_STATE(stmt);
+-  mozStorageStatementScoper scoperFallback(stmt);
+-
+-  nsresult rv = stmt->BindUTF8StringByName("pageRoot"_ns, aPageRoot);
+-  NS_ENSURE_SUCCESS(rv, rv);
+-  rv = stmt->BindUTF8StringByName("pageHost"_ns, aPageHost);
+-  NS_ENSURE_SUCCESS(rv, rv);
+-
++nsresult ReadFallbackIcon(mozIStorageStatement* stmt, IconData& aIconData) {
++  nsresult rv;
+   bool hasResult;
+
+   if (NS_SUCCEEDED(stmt->ExecuteStep(&hasResult)) && hasResult) {
+@@ -369,6 +346,65 @@
+   return NS_OK;
+ }
+
++nsresult FetchMostFrecentSubPageIcon(const UniquePtr<ConnectionAdapter>& aConn,
++                                     const nsACString& aPageRoot,
++                                     const nsACString& aPageHost,
++                                     IconData& aIconData) {
++  // width is a uint16, so packing it under frecency makes the single max()
++  // rank rows exactly like ORDER BY frecency DESC, width DESC, without a sort.
++  // The HAVING avoids the all-NULL row a bare aggregate returns on no match.
++  nsCOMPtr<mozIStorageStatement> stmt = aConn->GetStatement(
++      "SELECT i.icon_url, i.id, i.expire_ms, i.data, i.width, i.root, "
++      "max(p.frecency * 65536 + i.width) "
++      "FROM moz_pages_w_icons pwi "
++      "JOIN moz_icons_to_pages itp ON itp.page_id = pwi.id "
++      "JOIN moz_icons i ON i.id = itp.icon_id "
++      "JOIN moz_places p ON p.url_hash = pwi.page_url_hash "
++      "WHERE p.rev_host = get_unreversed_host(:pageHost || '.') || '.' "
++      "AND p.url BETWEEN :pageRoot || '/' AND :pageRoot || '/'  || X'FFFF' "
++      "HAVING count(*) > 0"_ns);
++  NS_ENSURE_STATE(stmt);
++  mozStorageStatementScoper scoperFallback(stmt);
++
++  nsresult rv = stmt->BindUTF8StringByName("pageRoot"_ns, aPageRoot);
++  NS_ENSURE_SUCCESS(rv, rv);
++  rv = stmt->BindUTF8StringByName("pageHost"_ns, aPageHost);
++  NS_ENSURE_SUCCESS(rv, rv);
++
++  return ReadFallbackIcon(stmt, aIconData);
++}
++
++// A touch or launcher icon often includes an opaque square background. For
++// compact browser UI, try the regular favicon associated with the exact
++// origin's homepage before falling back to that tile. Never visit the site.
++nsresult FetchHomepageFavicon(const UniquePtr<ConnectionAdapter>& aConn,
++                              nsIURI* aPageURI, IconData& aIconData) {
++  if (!aPageURI->SchemeIs("https") && !aPageURI->SchemeIs("http")) {
++    return NS_OK;
++  }
++
++  nsAutoCString home;
++  nsresult rv = aPageURI->GetPrePath(home);
++  NS_ENSURE_SUCCESS(rv, rv);
++  home.Append('/');
++
++  nsCOMPtr<mozIStorageStatement> stmt = aConn->GetStatement(
++      "SELECT i.icon_url, i.id, i.expire_ms, i.data, i.width, i.root "
++      "FROM moz_pages_w_icons p "
++      "JOIN moz_icons_to_pages m ON m.page_id = p.id "
++      "JOIN moz_icons i ON i.id = m.icon_id "
++      "WHERE p.page_url_hash = hash(:home) AND p.page_url = :home "
++      "AND (i.flags & :rich) = 0 "
++      "ORDER BY i.width DESC, i.expire_ms DESC LIMIT 1"_ns);
++  NS_ENSURE_STATE(stmt);
++  mozStorageStatementScoper scoper(stmt);
++  rv = stmt->BindUTF8StringByName("home"_ns, home);
++  NS_ENSURE_SUCCESS(rv, rv);
++  rv = stmt->BindInt32ByName("rich"_ns, nsIFaviconService::ICONDATA_FLAGS_RICH);
++  NS_ENSURE_SUCCESS(rv, rv);
++  return ReadFallbackIcon(stmt, aIconData);
++}
++
+ /**
+  * Fetches icon information for the given page from the database.
+  *
+@@ -383,7 +419,8 @@
+  */
+ nsresult FetchIconInfo(const UniquePtr<ConnectionAdapter>& aConn,
+                        const nsCOMPtr<nsIURI>& aPageURI,
+-                       uint16_t aPreferredWidth, IconData& _icon) {
++                       uint16_t aPreferredWidth, IconData& _icon,
++                       bool aForPageIcon = false) {
+   if (_icon.status & ICON_STATUS_CACHED) {
+     // The icon data has already been set by ReplaceFaviconData.
+     MOZ_ASSERT(_icon.spec.Length(), "Must have a non-empty spec!");
+@@ -403,13 +440,16 @@
+   (void)aPageURI->GetHostPort(pageHostAndPort);
+
+   const uint16_t THRESHOLD_WIDTH = 64;
++  // Tasteful requests the largest available resolution for page-icon: by
++  // default. That should not give launcher tiles priority over favicons.
++  const bool compact = aForPageIcon && (aPreferredWidth == UINT16_MAX ||
++                                        aPreferredWidth <= THRESHOLD_WIDTH);
++  const bool preferNonRichIcons = compact || aPreferredWidth <= THRESHOLD_WIDTH;
+
+   // This selects both associated and root domain icons, ordered by width,
+   // where an associated icon has priority over a root domain icon.
+-  // If the preferred width is less than or equal to THRESHOLD_WIDTH, non-rich
+-  // icons are prioritized over rich icons by ordering first by `isRich ASC`,
+-  // then by width. If the preferred width is greater than THRESHOLD_WIDTH, the
+-  // sorting prioritizes width, with no preference for rich or non-rich icons.
++  // Compact UI and small sizes prioritize non-rich icons, then width.
++  // Explicit large requests continue to prioritize width alone.
+   // Regardless, note that while this way we are far more efficient, we lost
+   // associations with root domain icons, so it's possible we'll return one for
+   // a specific size when an associated icon for that size doesn't exist.
+@@ -433,8 +473,7 @@
+       "ORDER BY %s width DESC, root ASC",
+       nsIFaviconService::ICONDATA_FLAGS_RICH,
+       nsIFaviconService::ICONDATA_FLAGS_RICH,
+-      // Prefer non-rich icons for small sizes (<= 64px).
+-      aPreferredWidth <= THRESHOLD_WIDTH ? "isRich ASC, " : "");
++      preferNonRichIcons ? "isRich ASC, " : "");
+
+   nsCOMPtr<mozIStorageStatement> stmt = aConn->GetStatement(query);
+
+@@ -491,8 +530,6 @@
+   UniquePtr<IconInfo> bestAssociatedIcon;
+   uint16_t lastIconWidth = 0;
+
+-  bool preferNonRichIcons = aPreferredWidth <= THRESHOLD_WIDTH;
+-
+   while (NS_SUCCEEDED(stmt->ExecuteStep(&hasResult)) && hasResult) {
+     int32_t width = stmt->AsInt32(3);
+     if (lastIconWidth == width) {
+@@ -596,6 +633,13 @@
+     }
+   }
+
++  if (compact && selectedIcon && selectedIcon->isRich) {
++    rv = FetchHomepageFavicon(aConn, aPageURI, _icon);
++    if (NS_SUCCEEDED(rv) && !_icon.payloads.IsEmpty()) {
++      return NS_OK;
++    }
++  }
++
+   if (selectedIcon) {
+     _icon.expiration = selectedIcon->expiration;
+     _icon.rootIcon = selectedIcon->rootIcon;
+@@ -1002,7 +1046,10 @@
+     return (rv = NS_ERROR_UNEXPECTED);
+   }
+
+-  rv = FetchIconInfo(adapter, mPageURI, mPreferredWidth, iconData);
++  // Only page-icon: lookups use the concurrent reader. Keep the favicon
++  // service and icon-copy operations independent of display fallbacks.
++  rv = FetchIconInfo(adapter, mPageURI, mPreferredWidth, iconData,
++                     /* aForPageIcon = */ mOnConcurrentConn);
+   NS_ENSURE_SUCCESS(rv, rv);
+
+   return NS_OK;
+--- a/toolkit/components/places/tests/favicons/test_page-icon_protocol.js
++++ b/toolkit/components/places/tests/favicons/test_page-icon_protocol.js
+@@ -150,6 +150,53 @@
+   Assert.deepEqual(svgIcon.data, pageIcon.data, "Got the root favicon data");
+ });
+
++add_task(async function prefer_regular_homepage_icon_over_touch_tile() {
++  const uri = spec => Services.io.newURI(spec);
++  const home = uri("https://tile.test/");
++  const page = uri("https://tile.test/article");
++  const other = uri("https://tile.test:8443/article");
++  const touch = uri("https://assets.test/touch.png");
++  const png = uri(ICON_DATAURL);
++
++  for (const url of [home, page, other]) {
++    await PlacesTestUtils.addVisits(url);
++  }
++  for (const url of [page, other]) {
++    await PlacesUtils.favicons.setFaviconForPage(url, touch, png, 0, true);
++  }
++  const tile = await fetchIconForSpec("page-icon:" + page.spec);
++  Assert.equal(tile.contentType, "image/png", "Keep the only available icon");
++
++  await PlacesUtils.favicons.setFaviconForPage(
++    home,
++    uri("https://assets.test/brand.svg"),
++    SMALLSVG_DATA_URI
++  );
++  const regular = await fetchIconForSpec("page-icon:" + home.spec);
++  Assert.equal(regular.contentType, "image/svg+xml");
++  Assert.deepEqual(await fetchIconForSpec("page-icon:" + page.spec), regular);
++  Assert.deepEqual(await fetchIconForSpec("page-icon:" + other.spec), tile);
++  Assert.deepEqual(
++    await fetchIconForSpec("page-icon:" + page.spec + "#size=128"),
++    tile
++  );
++  Assert.equal(
++    (await PlacesUtils.favicons.getFaviconForPage(page)).uri.spec,
++    touch.spec
++  );
++
++  await PlacesUtils.favicons.setFaviconForPage(
++    page,
++    uri("https://assets.test/page.png"),
++    png
++  );
++  Assert.deepEqual(
++    await fetchIconForSpec("page-icon:" + page.spec),
++    tile,
++    "A page-specific regular icon takes priority over the homepage"
++  );
++});
++
+ add_task(async function page_with_ref() {
+   for (let url of [
+     "http://places.test.ref/#myref",
