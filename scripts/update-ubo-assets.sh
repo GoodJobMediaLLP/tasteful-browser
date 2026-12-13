@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 
 set -e
 echo "update-ubo-assets.sh"
@@ -8,11 +8,11 @@ echo
 echo "-> Downloading original assets.json"
 assets=$(curl https://raw.githubusercontent.com/gorhill/uBlock/master/assets/assets.json)
 
-# Overwrite the contentURL of assets.json so that uBO will always use the LW provided version
+# Point refreshes of the custom catalog at the raw JSON in our repository.
 echo "-> Overwriting assets.json update location"
 assets=$(echo "$assets" | jq '
   del(.["assets.json"].cdnURLs) |
-  .["assets.json"].contentURL = "https://librewolf.dev/librewolf/source/src/branch/main/assets/uBOAssets.json"
+  .["assets.json"].contentURL = "https://raw.githubusercontent.com/GoodJobMediaLLP/tasteful-browser/main/assets/uBOAssets.json"
 ')
 
 # Enable some filter lists that are disabled by default

@@ -2,7 +2,7 @@
   "assets.json": {
     "content": "internal",
     "updateAfter": 13,
-    "contentURL": "https://librewolf.dev/librewolf/source/raw/branch/main/assets/uBOAssets.json"
+    "contentURL": "https://raw.githubusercontent.com/GoodJobMediaLLP/tasteful-browser/main/assets/uBOAssets.json"
   },
   "public_suffix_list.dat": {
     "content": "internal",
