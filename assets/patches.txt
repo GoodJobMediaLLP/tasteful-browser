@@ -128,3 +128,4 @@ patches/tasteful-bidi-parent-setfiles.patch
 patches/ai-multi-session.patch
 patches/ui-patches/tasteful-ai-controls.patch
 patches/tasteful-favicons.patch
+patches/ui-patches/tasteful-extension-palette.patch

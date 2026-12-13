@@ -1,0 +1,689 @@
+--- a/toolkit/components/extensions/ExtensionPageChild.sys.mjs
++++ b/toolkit/components/extensions/ExtensionPageChild.sys.mjs
+@@ -292,6 +292,161 @@
+   }
+ }
+
++// Some extensions ship a copy of Firefox's colors instead of opting in to
++// extension.css. Match a complete palette in one scope. Replacing
++// only those colors keeps the original selector, layer and media query, so
++// a custom theme can still override it and light/dark changes need no observer.
++const FIREFOX_PALETTES = [
++  {
++    canvas: ["#1c1b22", "#000000"],
++    surface: ["#23222b", "#0e0e0e"],
++    text: ["#fbfbfe", "#ededed"],
++    accent: ["oklch(76% 0.14 205)", "#e5e5e5", "#00ddff", "#0df"],
++    secondary: ["#bfbfc9", "#999999"],
++    border: ["#4e4d54", "#333333"],
++  },
++  {
++    canvas: ["#f9f9fb", "#ffffff"],
++    surface: ["white", "#f5f5f5", "#fff", "#ffffff"],
++    text: ["#1f1f1f", "#141414", "#15141a"],
++    accent: ["oklch(55% 0.24 260)", "#1a1a1a", "#0060df"],
++    secondary: ["#5b5b66", "#595959"],
++    border: ["#d7d7db", "#d7d7d7"],
++  },
++];
++
++function paletteColor(value) {
++  let color = value.trim().toLowerCase();
++  let rgb = /^rgb\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)\s*\)$/.exec(color);
++  if (rgb) {
++    return (
++      "#" +
++      rgb
++        .slice(1)
++        .map((c) => Number(c).toString(16).padStart(2, "0"))
++        .join("")
++    );
++  }
++  return color.replace(/\s+/g, " ");
++}
++
++// Require all four roles in the same scope. Matching a single gray or a
++// Firefox-like accent on a custom theme isn't enough to opt it in.
++const PALETTE_ROLES = {
++  canvas: /^(?:canvas|background|bg|page-background|background-color-canvas)$/,
++  surface:
++    /^(?:card|box|panel|group|surface)(?:-bg|-background)?$|^background-color-box$/,
++  text: /^(?:fg|foreground|text|text-primary|text-color|primary-text)$/,
++  accent:
++    /^(?:accent|accent-color|primary|control-accent|color-accent-primary)$/,
++  secondary: /^(?:text-secondary|secondary-text|text-color-deemphasized)$/,
++  border: /^(?:border|border-color)$/,
++};
++
++function replaceFirefoxColors(tokens) {
++  for (let palette of FIREFOX_PALETTES) {
++    let changes = new Map();
++    for (let [role, [style, name]] of tokens) {
++      let [original, replacement, ...aliases] = palette[role];
++      let value = paletteColor(style.getPropertyValue(name));
++      if (value == original || aliases.includes(value)) {
++        changes.set(role, [style, name, replacement]);
++      }
++    }
++    if (
++      ["canvas", "surface", "text", "accent"].every((role) => changes.has(role))
++    ) {
++      for (let [style, name, value] of changes.values()) {
++        style.setProperty(name, value, style.getPropertyPriority(name));
++      }
++      return;
++    }
++  }
++}
++
++function adaptExtensionPalette(doc) {
++  let seen = new Set();
++  function visit(sheet) {
++    if (
++      !sheet ||
++      seen.has(sheet) ||
++      (sheet.href && !sheet.href.startsWith(doc.location.origin + "/"))
++    ) {
++      return;
++    }
++    seen.add(sheet);
++    try {
++      visitRules(sheet.cssRules);
++    } catch (error) {
++      // Pending and cross-origin stylesheets are deliberately left alone.
++      if (error.name != "SecurityError" && error.name != "InvalidAccessError") {
++        Cu.reportError(error);
++      }
++    }
++  }
++
++  function visitRules(rules) {
++    // Also recognize literal colors on standard UI selectors within a
++    // single stylesheet/media block. Never gather colors across subthemes.
++    let literals = new Map();
++    for (let rule of rules) {
++      if (rule.styleSheet) {
++        visit(rule.styleSheet);
++      }
++      let { style, selectorText } = rule;
++      if (style?.length >= 4) {
++        let tokens = new Map();
++        for (let name of style) {
++          if (!name.startsWith("--")) {
++            continue;
++          }
++          let role = Object.keys(PALETTE_ROLES).find((key) =>
++            PALETTE_ROLES[key].test(name.slice(2))
++          );
++          if (role) {
++            tokens.set(role, [style, name]);
++          }
++        }
++        if (tokens.size >= 4) {
++          replaceFirefoxColors(tokens);
++        }
++      }
++      if (style && selectorText) {
++        if ([":root", "html", "body"].includes(selectorText)) {
++          if (style.backgroundColor) {
++            literals.set("canvas", [style, "background-color"]);
++          }
++          if (style.color) {
++            literals.set("text", [style, "color"]);
++          }
++        }
++        if (
++          /^\.(card|group|panel|surface)$/.test(selectorText) &&
++          style.backgroundColor
++        ) {
++          literals.set("surface", [style, "background-color"]);
++        }
++        if (
++          /^(:root|html|body|input|button)$/.test(selectorText) &&
++          style.accentColor
++        ) {
++          literals.set("accent", [style, "accent-color"]);
++        }
++      }
++      if (rule.cssRules?.length) {
++        visitRules(rule.cssRules);
++      }
++    }
++    if (literals.size == 4) {
++      replaceFirefoxColors(literals);
++    }
++  }
++
++  for (let sheet of doc.styleSheets) {
++    visit(sheet);
++  }
++}
++
+ export var ExtensionPageChild = {
+   initialized: false,
+
+@@ -402,6 +557,21 @@
+     }
+
+     this.extensionContexts.set(windowId, context);
++
++    // Only privileged, visible extension documents. Do not touch content
++    // scripts, websites, background pages, DevTools or inherited about:blank.
++    if (
++      uri.schemeIs("moz-extension") &&
++      !devtoolsToolboxInfo &&
++      viewType != "background" &&
++      contentWindow.document.contentType == "text/html"
++    ) {
++      let doc = contentWindow.document;
++      doc.addEventListener("DOMContentLoaded", () => adaptExtensionPalette(doc), {
++        once: true,
++        capture: true,
++      });
++    }
+   },
+
+   /**
+--- a/browser/components/extensions/extension.css
++++ b/browser/components/extensions/extension.css
+@@ -13,6 +13,12 @@
+  * browser_style: false or by switching to MV3.
+ */
+ @layer {
++  /* Only native browser_style widgets opt in. Extension styles override
++     this layer, including an explicit light or dark color scheme. */
++  :root:has(.browser-style, .panel-section) {
++    color-scheme: light dark;
++  }
++
+   /* Global */
+   html,
+   body {
+@@ -42,8 +48,9 @@
+   /* Buttons */
+   button.browser-style,
+   select.browser-style {
+-    background-color: #fbfbfb;
+-    border: 1px solid #b1b1b1;
++    color: light-dark(#141414, #ededed);
++    background-color: light-dark(#efefef, #1e1e1e);
++    border: 1px solid light-dark(#b1b1b1, #494949);
+     box-shadow: 0 0 0 0 transparent;
+     font: caption;
+     height: 24px;
+@@ -67,8 +74,9 @@
+
+   /* Dropdowns */
+   select.browser-style {
+-    background-color: #fbfbfb;
+-    border: 1px solid #b1b1b1;
++    color: light-dark(#141414, #ededed);
++    background-color: light-dark(#efefef, #1e1e1e);
++    border: 1px solid light-dark(#b1b1b1, #494949);
+     box-shadow: 0 0 0 0 transparent;
+     font: caption;
+     height: 24px;
+@@ -88,24 +96,24 @@
+
+   select.browser-style:-moz-focusring {
+     color: transparent;
+-    text-shadow: 0 0 0 #000;
++    text-shadow: 0 0 0 light-dark(#141414, #ededed);
+   }
+
+   select.browser-style:-moz-focusring * {
+-    color: #000;
++    color: light-dark(#141414, #ededed);
+     text-shadow: none;
+   }
+
+   button.browser-style.hover,
+   select.browser-style.hover {
+-    background-color: #ebebeb;
+-    border: 1px solid #b1b1b1;
++    background-color: light-dark(#e4e4e4, #2a2a2a);
++    border: 1px solid light-dark(#b1b1b1, #494949);
+   }
+
+   button.browser-style.pressed,
+   select.browser-style.pressed {
+-    background-color: #d4d4d4;
+-    border: 1px solid #858585;
++    background-color: light-dark(#d8d8d8, #363636);
++    border: 1px solid light-dark(#858585, #737373);
+   }
+
+   button.browser-style:disabled,
+@@ -116,28 +124,28 @@
+
+   button.browser-style.focused,
+   select.browser-style.focused {
+-    border-color: #fff;
+-    box-shadow: 0 0 0 2px rgba(97, 181, 255, 0.75);
++    border-color: light-dark(#fff, #000);
++    box-shadow: 0 0 0 2px light-dark(rgb(0 0 0 / 35%), rgb(255 255 255 / 35%));
+   }
+
+   button.browser-style.default {
+-    background-color: #0996f8;
+-    border-color: #0670cc;
+-    color: #fff;
++    background-color: light-dark(#1a1a1a, #e5e5e5);
++    border-color: light-dark(#000, #fff);
++    color: light-dark(#fff, #000);
+   }
+
+   button.browser-style.default.hover {
+-    background-color: #0670cc;
+-    border-color: #005bab;
++    background-color: light-dark(#000, #fff);
++    border-color: light-dark(#333, #c8c8c8);
+   }
+
+   button.browser-style.default.pressed {
+-    background-color: #005bab;
+-    border-color: #004480;
++    background-color: light-dark(#333, #c8c8c8);
++    border-color: light-dark(#444, #b8b8b8);
+   }
+
+   button.browser-style.default.focused {
+-    border-color: #fff;
++    border-color: light-dark(#fff, #000);
+   }
+
+   .browser-style > label {
+@@ -152,7 +160,7 @@
+   /* Radio Buttons */
+   .browser-style > input[type="radio"] {
+     appearance: none;
+-    background-color: light-dark(#d2d5df, #26262a);
++    background-color: light-dark(#d7d7d7, #262626);
+     background-position: center;
+     background-repeat: no-repeat;
+     border: none;
+@@ -172,7 +180,7 @@
+
+   .browser-style > input[type="radio"]:hover,
+   .browser-style.hover > input[type="radio"]:not(:active) {
+-    background-color: light-dark(#c7cbd7, #303036);
++    background-color: light-dark(#c7c7c7, #303030);
+   }
+
+   .browser-style > input[type="radio"]:hover:active,
+@@ -181,45 +189,45 @@
+   }
+
+   .browser-style > input[type="radio"]:checked {
+-    background-color: #4a94fb;
++    background-color: light-dark(#1a1a1a, #e5e5e5);
+     background-image: radial-gradient(
+       circle,
+-      #ffffff 0%,
+-      #ffffff 37%,
+-      rgba(8, 35, 92, 0.28) 44%,
++      light-dark(white, black) 0%,
++      light-dark(white, black) 37%,
++      rgba(0, 0, 0, 0.28) 44%,
+       transparent 56%
+     );
+     background-size: 18px 18px;
+     box-shadow:
+       inset 0 1px 0 rgba(255, 255, 255, 0.16),
+-      inset 0 -1px 1.5px rgba(10, 55, 140, 0.14);
++      inset 0 -1px 1.5px rgba(0, 0, 0, 0.14);
+   }
+
+   .browser-style > input[type="radio"]:checked:hover,
+   .browser-style.hover > input[type="radio"]:checked:not(:active) {
+-    background-color: #589eff;
++    background-color: light-dark(#000, #fff);
+   }
+
+   .browser-style > input[type="radio"]:checked:hover:active,
+   .browser-style.pressed > input[type="radio"]:checked:not(:active) {
+-    background-color: #3d85ee;
++    background-color: light-dark(#333, #c8c8c8);
+   }
+
+   .browser-style.focused > input[type="radio"] {
+-    outline: 2px solid #4a94fb;
++    outline: 2px solid light-dark(#1a1a1a, #e5e5e5);
+     outline-offset: 2px;
+   }
+
+   .browser-style.focused > input[type="radio"]:checked {
+-    outline-color: #4a94fb;
++    outline-color: light-dark(#1a1a1a, #e5e5e5);
+   }
+
+   /* Checkboxes */
+   .browser-style > input[type="checkbox"] {
+     appearance: none;
+-    background-color: #fff;
++    background-color: light-dark(#fff, #1e1e1e);
+     background-position: center;
+-    border: 1px solid #b1b1b1;
++    border: 1px solid light-dark(#b1b1b1, #494949);
+     content: "";
+     display: inline-block;
+     height: 16px;
+@@ -230,41 +238,45 @@
+
+   .browser-style > input[type="checkbox"]:hover,
+   .browser-style.hover > input[type="checkbox"]:not(:active) {
+-    background-color: #fbfbfb;
+-    border-color: #b1b1b1;
++    background-color: light-dark(#efefef, #1e1e1e);
++    border-color: light-dark(#b1b1b1, #494949);
+   }
+
+   .browser-style > input[type="checkbox"]:hover:active,
+   .browser-style.pressed > input[type="checkbox"]:not(:active) {
+-    background-color: #ebebeb;
+-    border-color: #858585;
++    background-color: light-dark(#e4e4e4, #2a2a2a);
++    border-color: light-dark(#858585, #737373);
+   }
+
+   .browser-style > input[type="checkbox"]:checked {
+-    background-color: #0996f8;
++    background-color: light-dark(#1a1a1a, #e5e5e5);
+     background-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij4KICA8cGF0aCBkPSJNNy43LDEyLjkgQzcuNCwxMy4zIDYuOCwxMy40IDYuNCwxMyBMMy4yLDkuOCBDMi44LDkuNCAyLjgsOC42IDMuMiw4LjIgQzMuNiw3LjggNC40LDcuOCA0LjgsOC4yIEw2LjksMTAuMyBMMTEuMSw0LjQgQzExLjUsMy45IDEyLjIsMy44IDEyLjcsNC4xIEMxMy4yLDQuNSAxMy4zLDUuMiAxMyw1LjcgTDcuNywxMi45IEw3LjcsMTIuOSBaIiBmaWxsPSIjZmZmIiAvPgo8L3N2Zz4K);
+-    border-color: #0670cc;
++    border-color: light-dark(#000, #fff);
++
++    @media (prefers-color-scheme: dark) {
++      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.8 8.7 6.9 12 12.1 4.2' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='2'/%3E%3C/svg%3E");
++    }
+   }
+
+   .browser-style > input[type="checkbox"]:checked:hover,
+   .browser-style.hover > input[type="checkbox"]:checked:not(:active) {
+-    background-color: #0670cc;
+-    border-color: #005bab;
++    background-color: light-dark(#000, #fff);
++    border-color: light-dark(#333, #c8c8c8);
+   }
+
+   .browser-style > input[type="checkbox"]:checked:hover:active,
+   .browser-style.pressed > input[type="checkbox"]:checked:not(:active) {
+-    background-color: #005bab;
+-    border-color: #004480;
++    background-color: light-dark(#333, #c8c8c8);
++    border-color: light-dark(#444, #b8b8b8);
+   }
+
+   .browser-style.focused > input[type="checkbox"] {
+-    border-color: #0996f8;
+-    box-shadow: 0 0 0 2px rgba(97, 181, 255, 0.75);
++    border-color: light-dark(#1a1a1a, #e5e5e5);
++    box-shadow: 0 0 0 2px light-dark(rgb(0 0 0 / 35%), rgb(255 255 255 / 35%));
+   }
+
+   .browser-style.focused > input[type="checkbox"]:checked {
+-    border-color: #fff;
++    border-color: light-dark(#fff, #000);
+   }
+
+   /* Expander Button */
+@@ -280,37 +292,38 @@
+   /* Interactive States */
+   button.browser-style:enabled:hover:not(.pressed, .focused),
+   select.browser-style:enabled:hover:not(.pressed, .focused) {
+-    background-color: #ebebeb;
+-    border: 1px solid #b1b1b1;
++    background-color: light-dark(#e4e4e4, #2a2a2a);
++    border: 1px solid light-dark(#b1b1b1, #494949);
+   }
+
+   button.browser-style:enabled:hover:active:not(.hover, .focused),
+   select.browser-style:enabled:hover:active:not(.hover, .focused) {
+-    background-color: #d4d4d4;
+-    border: 1px solid #858585;
++    background-color: light-dark(#d8d8d8, #363636);
++    border: 1px solid light-dark(#858585, #737373);
+   }
+
+   button.browser-style.default:enabled:hover:not(.pressed, .focused) {
+-    background-color: #0670cc;
+-    border-color: #005bab;
++    background-color: light-dark(#000, #fff);
++    border-color: light-dark(#333, #c8c8c8);
+   }
+
+   button.browser-style.default:enabled:hover:active:not(.hover, .focused) {
+-    background-color: #005bab;
+-    border-color: #004480;
++    background-color: light-dark(#333, #c8c8c8);
++    border-color: light-dark(#444, #b8b8b8);
+   }
+
+   button.browser-style:focus:enabled {
+     border-color: #fff !important;
+-    box-shadow: 0 0 0 2px rgba(97, 181, 255, 0.75);
++    box-shadow: 0 0 0 2px light-dark(rgb(0 0 0 / 35%), rgb(255 255 255 / 35%));
+   }
+
+   /* Fields */
+   .browser-style > input[type="text"],
+   textarea.browser-style {
+-    background-color: #fff;
+-    border: 1px solid #b1b1b1;
+-    box-shadow: 0 0 0 0 rgba(97, 181, 255, 0);
++    color: light-dark(#141414, #ededed);
++    background-color: light-dark(#fff, #1e1e1e);
++    border: 1px solid light-dark(#b1b1b1, #494949);
++    box-shadow: 0 0 0 0 transparent;
+     font: caption;
+     padding: 0 6px 0;
+     transition-duration: 250ms;
+@@ -323,7 +336,7 @@
+
+   .browser-style > input[type="text"].hover,
+   textarea.browser-style.hover {
+-    border: 1px solid #858585;
++    border: 1px solid light-dark(#858585, #737373);
+   }
+
+   .browser-style > input[type="text"]:disabled,
+@@ -334,22 +347,22 @@
+
+   .browser-style > input[type="text"].focused,
+   textarea.browser-style.focused {
+-    border-color: #0996f8;
+-    box-shadow: 0 0 0 2px rgba(97, 181, 255, 0.75);
++    border-color: light-dark(#1a1a1a, #e5e5e5);
++    box-shadow: 0 0 0 2px light-dark(rgb(0 0 0 / 35%), rgb(255 255 255 / 35%));
+   }
+
+   /* Interactive States */
+   .browser-style > input[type="text"]:enabled:hover,
+   textarea.browser-style:enabled:hover {
+-    border: 1px solid #858585;
++    border: 1px solid light-dark(#858585, #737373);
+   }
+
+   .browser-style > input[type="text"]:focus,
+   .browser-style > input[type="text"]:focus:hover,
+   textarea.browser-style:focus,
+   textarea.browser-style:focus:hover {
+-    border-color: #0996f8;
+-    box-shadow: 0 0 0 2px rgba(97, 181, 255, 0.75);
++    border-color: light-dark(#1a1a1a, #e5e5e5);
++    box-shadow: 0 0 0 2px light-dark(rgb(0 0 0 / 35%), rgb(255 255 255 / 35%));
+   }
+
+   .browser-style > input[type="text"]:invalid:not(:focus),
+@@ -471,7 +484,7 @@
+   .panel-section-footer {
+     background-color: rgba(0, 0, 0, 0.06);
+     border-top: 1px solid rgba(0, 0, 0, 0.15);
+-    color: #1a1a1a;
++    color: light-dark(#141414, #ededed);
+     display: flex;
+     flex-direction: row;
+     height: 41px;
+@@ -502,19 +515,19 @@
+   }
+
+   .panel-section-footer-button.default {
+-    background-color: #0996f8;
+-    box-shadow: 0 1px 0 #0670cc inset;
+-    color: #fff;
++    background-color: light-dark(#1a1a1a, #e5e5e5);
++    box-shadow: 0 1px 0 light-dark(#000, #fff) inset;
++    color: light-dark(#fff, #000);
+   }
+
+   .panel-section-footer-button.default:hover {
+-    background-color: #0670cc;
+-    box-shadow: 0 1px 0 #005bab inset;
++    background-color: light-dark(#000, #fff);
++    box-shadow: 0 1px 0 light-dark(#333, #c8c8c8) inset;
+   }
+
+   .panel-section-footer-button.default:hover:active {
+-    background-color: #005bab;
+-    box-shadow: 0 1px 0 #004480 inset;
++    background-color: light-dark(#333, #c8c8c8);
++    box-shadow: 0 1px 0 light-dark(#444, #b8b8b8) inset;
+   }
+
+   .panel-section-footer-separator {
+@@ -525,7 +538,7 @@
+
+   /* Panel Section - Tabs */
+   .panel-section-tabs {
+-    color: #1a1a1a;
++    color: light-dark(#141414, #ededed);
+     display: flex;
+     flex-direction: row;
+     height: 41px;
+@@ -551,13 +564,13 @@
+
+   .panel-section-tabs-button.selected {
+     box-shadow:
+-      0 -1px 0 #0670cc inset,
+-      0 -4px 0 #0996f8 inset;
+-    color: #0996f8;
++      0 -1px 0 light-dark(#000, #fff) inset,
++      0 -4px 0 light-dark(#1a1a1a, #e5e5e5) inset;
++    color: light-dark(#1a1a1a, #e5e5e5);
+   }
+
+   .panel-section-tabs-button.selected:hover {
+-    color: #0670cc;
++    color: light-dark(#000, #fff);
+   }
+
+   .panel-section-tabs-separator {
+--- a/browser/components/extensions/test/browser/browser_ext_optionsPage_browser_style.js
++++ b/browser/components/extensions/test/browser/browser_ext_optionsPage_browser_style.js
+@@ -12,18 +12,21 @@
+       let browserStyle =
+         !("browser_style" in optionsUI) || optionsUI.browser_style;
+
++      let dark = matchMedia("(prefers-color-scheme: dark)").matches;
++      let accent = dark ? "rgb(229, 229, 229)" : "rgb(26, 26, 26)";
++
+       function verifyButton(buttonElement, expected) {
+         let buttonStyle = window.getComputedStyle(buttonElement);
+         let buttonBackgroundColor = buttonStyle.backgroundColor;
+         if (browserStyle && expected.hasBrowserStyleClass) {
+           browser.test.assertEq(
+-            "rgb(9, 150, 248)",
++            accent,
+             buttonBackgroundColor,
+             assertMessage
+           );
+         } else {
+           browser.test.assertTrue(
+-            buttonBackgroundColor !== "rgb(9, 150, 248)",
++            buttonBackgroundColor !== accent,
+             assertMessage
+           );
+         }
+@@ -31,9 +34,8 @@
+
+       function verifyCheckboxOrRadio(element, expected) {
+         let style = window.getComputedStyle(element);
+-        let styledBackground = element.checked
+-          ? "rgb(9, 150, 248)"
+-          : "rgb(255, 255, 255)";
++        let field = dark ? "rgb(30, 30, 30)" : "rgb(255, 255, 255)";
++        let styledBackground = element.checked ? accent : field;
+         if (browserStyle && expected.hasBrowserStyleClass) {
+           browser.test.assertEq(
+             styledBackground,
+@@ -71,6 +73,22 @@
+       verifyCheckboxOrRadio(normalRadio2, { hasBrowserStyleClass: false });
+       verifyCheckboxOrRadio(browserStyleRadio, { hasBrowserStyleClass: true });
+
++      let stock = getComputedStyle(document.getElementById("stock"));
++      let custom = getComputedStyle(document.getElementById("custom"));
++      browser.test.assertEq(
++        dark ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)",
++        stock.backgroundColor,
++        "Match a complete Firefox palette in either mode"
++      );
++      browser.test.assertEq(accent, stock.accentColor, "Theme the selected control");
++      browser.test.assertEq(
++        "rgb(28, 27, 34)",
++        custom.backgroundColor,
++        "A different accent keeps the entire custom palette intact"
++      );
++      browser.test.assertEq("rgb(255, 85, 0)", custom.accentColor, "Keep custom accents");
++      browser.test.assertEq("rgb(196, 0, 0)", stock.borderTopColor, "Keep errors");
++
+       browser.test.notifyPass("options-ui-browser_style");
+     });
+     browser.test.sendMessage("options-ui-ready");
+@@ -87,6 +105,34 @@
+       "options.html": `
+         <!DOCTYPE html>
+         <html>
++          <style>
++            #stock, #custom {
++              background-color: var(--background);
++              accent-color: var(--control-accent);
++              border: 1px solid var(--text-error, transparent);
++            }
++            #stock {
++              --background: rgb(249, 249, 251);
++              --group-background: white;
++              --text-primary: #1f1f1f;
++              --control-accent: oklch(55% 0.24 260);
++              --text-error: #c40000;
++              @media (prefers-color-scheme: dark) {
++                --background: #1c1b22;
++                --group-background: #23222b;
++                --text-primary: #fbfbfe;
++                --control-accent: oklch(76% 0.14 205);
++              }
++            }
++            #custom {
++              --background: #1c1b22;
++              --group-background: #23222b;
++              --text-primary: #fbfbfe;
++              --control-accent: #ff5500;
++            }
++          </style>
++          <div id="stock"></div>
++          <div id="custom"></div>
+           <button id="normalButton" name="button" class="default">Default</button>
+           <button id="browserStyleButton" name="button" class="browser-style default">Default</button>
+
+--- a/browser/components/extensions/test/browser/browser_ext_sidebarAction_browser_style.js
++++ b/browser/components/extensions/test/browser/browser_ext_sidebarAction_browser_style.js
+@@ -9,7 +9,9 @@
+
+       let style = window.getComputedStyle(document.getElementById("button"));
+       let buttonBackgroundColor = style.backgroundColor;
+-      let browserStyleBackgroundColor = "rgb(9, 150, 248)";
++      let browserStyleBackgroundColor = matchMedia("(prefers-color-scheme: dark)").matches
++        ? "rgb(229, 229, 229)"
++        : "rgb(26, 26, 26)";
+       if (!("browser_style" in info) || info.browser_style) {
+         browser.test.assertEq(
+           browserStyleBackgroundColor,
