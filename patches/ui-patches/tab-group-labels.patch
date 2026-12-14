@@ -1,0 +1,182 @@
+--- a/browser/themes/shared/tabbrowser/tabs.css
++++ b/browser/themes/shared/tabbrowser/tabs.css
+@@ -2068,7 +2068,8 @@
+   #tabbrowser-tabs[orient="horizontal"] &[collapsed] > .tabbrowser-tab:not([visuallyselected], [multiselected]) {
+     min-width: 0 !important;
+     max-width: 0 !important;
+-    padding: 0;
++    /* Override the custom tab padding so hidden tabs take up no space. */
++    padding: 0 !important;
+     overflow-clip-margin: 0;
+   }
+
+@@ -2275,10 +2276,6 @@
+      */
+     @media not -moz-pref("browser.nova.enabled") {
+       border-radius: calc(var(--tab-border-radius) - var(--tab-group-label-highlight-radius));
+-
+-      #tabbrowser-tabs[orient="horizontal"] & {
+-        padding-block: 4px;
+-      }
+     }
+   }
+
+@@ -2332,6 +2329,101 @@
+   }
+ }
+
++/* A group uses display: contents. Paint its tint in adjoining segments,
++ * inset like the tab backgrounds without shrinking the click targets. */
++#tabbrowser-tabs[orient="horizontal"] tab-group {
++  --tb-group-ink: color-mix(in srgb, var(--tab-group-color) 84%, light-dark(#111114, white));
++  --tb-group-label-height: clamp(24px, var(--tabstrip-min-height) - 10px, 26px);
++
++  > :is(.tab-group-label-container, .tabbrowser-tab, tab-split-view-wrapper, .tab-group-overflow-count-container)::before {
++    content: "";
++    position: absolute;
++    inset: var(--tb-tab-inset) 0;
++    background-color: color-mix(in srgb, var(--tab-group-color) 10%, transparent);
++    corner-shape: squircle;
++    pointer-events: none;
++  }
++
++  > tab-split-view-wrapper::before {
++    inset-block: calc(var(--tb-tab-inset) - var(--tab-margin-block));
++  }
++
++  > .tab-group-label-container::before {
++    border-start-start-radius: var(--tb-tab-radius);
++    border-end-start-radius: var(--tb-tab-radius);
++  }
++
++  /* The last visible segment depends on whether the selected tab stays
++   * visible and whether a count follows it. */
++  &:not([collapsed]) > [last-tab-or-split-view]::before,
++  &[collapsed]:not([hasactivetab]) > .tab-group-label-container::before,
++  &[collapsed]:not([hasmultipletabs]) > :is([visuallyselected], tab-split-view-wrapper[hasactivetab])::before,
++  > .tab-group-overflow-count-container::before {
++    border-start-end-radius: var(--tb-tab-radius);
++    border-end-end-radius: var(--tb-tab-radius);
++  }
++
++  > .tab-group-label-container::after,
++  > .tab-group-overflow-count-container::after,
++  .tab-group-line {
++    display: none !important;
++  }
++
++  > .tab-group-label-container {
++    margin-inline-start: 5px;
++    padding-inline-end: 2px;
++  }
++
++  .tab-group-label {
++    margin-block: 0;
++    min-width: var(--tb-group-label-height);
++    min-height: var(--tb-group-label-height);
++    line-height: var(--tb-group-label-height);
++    font-size: 0.875em;
++    font-weight: 500;
++    padding-inline: 10px;
++
++    &:not([dragover-groupTarget]) {
++      color: var(--tb-group-ink);
++      background-color: transparent;
++    }
++
++    /* Make the full preview anchor respond to label clicks and drags. */
++    &::before {
++      content: "";
++      position: absolute;
++      inset: 0;
++      -moz-window-dragging: no-drag;
++    }
++  }
++
++  &:is(:not([collapsed]), [hasactivetab]) .tab-group-label::after {
++    content: "";
++    position: absolute;
++    inset-block: 10px;
++    inset-inline-end: 1px;
++    width: 1px;
++    background-color: color-mix(in srgb, var(--tab-group-color) 35%, transparent);
++    pointer-events: none;
++  }
++
++  .tab-group-overflow-count {
++    font-size: 0.86em;
++    color: var(--tb-group-ink);
++    border-radius: 6px;
++    corner-shape: squircle;
++  }
++
++  /* Layer selection and hover over the same group tint. */
++  .tabbrowser-tab[selected] > .tab-stack > .tab-background {
++    background-color: color-mix(in srgb, var(--tab-group-color) 16%, transparent) !important;
++  }
++
++  .tabbrowser-tab:hover:not([selected]) > .tab-stack > .tab-background {
++    background-color: color-mix(in srgb, var(--tab-group-color) 7%, transparent) !important;
++  }
++}
++
+ .tab-group-label {
+   -moz-window-dragging: no-drag;
+   text-align: center;
+--- a/browser/themes/shared/browser-shared.css
++++ b/browser/themes/shared/browser-shared.css
+@@ -1857,6 +1857,8 @@
+   --button-border-radius: 8px;
+   --toolbarbutton-border-radius: 9px;
+   --tab-border-radius: 11px;
++  --tb-tab-radius: 8px;
++  --tb-tab-inset: 1px;
+   --urlbar-border-radius: 11px;
+   --urlbarview-border-radius: 11px;
+   --popup-border-radius: 14px;
+@@ -1940,9 +1942,9 @@
+
+ /* Concentric with 13px outer header radius minus 5px inset = 8px */
+ .tab-background {
+-  border-radius: 8px !important;
++  border-radius: var(--tb-tab-radius) !important;
+   corner-shape: squircle;
+-  margin-block: 1px !important;
++  margin-block: var(--tb-tab-inset) !important;
+   transition: background-color var(--tb-motion) !important;
+ }
+
+@@ -2562,6 +2564,8 @@
+   }
+
+   #tb-compact-tabs-slot #tabbrowser-tabs {
++    --tb-tab-radius: 9px;
++    --tb-tab-inset: 0px;
+     --tab-min-height: 32px;
+     --tab-margin-block: 0px;
+     --tabstrip-min-height: 32px;
+@@ -2577,10 +2581,8 @@
+   }
+
+   #tb-compact-tabs-slot .tab-background {
+-    margin-block: 0 !important;
+     min-height: 32px !important;
+     height: 32px !important;
+-    border-radius: 9px !important;
+   }
+
+   /* Keep tab dragging interactive while TabsToolbar lives inside nav-bar */
+--- a/browser/themes/shared/tabbrowser/tab-hover-preview.css
++++ b/browser/themes/shared/tabbrowser/tab-hover-preview.css
+@@ -270,4 +270,11 @@
+ }
+
++/* The transparent popup margin can intercept clicks on the group label.
++ * Keep this interactive preview's bounds flush with its visible border. */
++#tabgroup-preview-panel {
++  --panel-box-shadow-margin: 0px;
++  --panel-box-shadow: none;
++}
++
+ #tabgroup-panel-content {
+   max-width: var(--menuitem-max-width);

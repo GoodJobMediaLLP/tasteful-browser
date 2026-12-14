@@ -135,3 +135,4 @@ patches/ui-patches/tasteful-autoscroll-zoom.patch
 patches/ui-patches/tasteful-favicon-contrast.patch
 patches/tasteful-page-icon-fallback.patch
 patches/ui-patches/download-media-previews.patch
+patches/ui-patches/tab-group-labels.patch

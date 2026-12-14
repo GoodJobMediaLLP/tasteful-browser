@@ -2313,7 +2313,7 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
        </hbox>
 --- a/browser/themes/shared/tabbrowser/tabs.css
 +++ b/browser/themes/shared/tabbrowser/tabs.css
-@@ -3709,3 +3709,72 @@
+@@ -3709,3 +3709,44 @@
    white-space: nowrap;
    width: 100%;
  }
@@ -2337,34 +2337,6 @@ Tasteful Browser: Add AI Control (WebDriver BiDi & Marionette) toolbar dropdown 
 +  width: 6px;
 +  height: 6px;
 +  border-radius: 999px;
-+  background-color: #4a94fb;
-+}
-+
-+tab-group[ai-control-group] {
-+  --tab-group-color: #4a94fb;
-+  --tab-group-color-pale: #7cb4ff;
-+  --tab-group-color-invert: #2b6ed4;
-+  --tab-group-background-color: #4a94fb;
-+  --tab-group-background-color-hover: #589eff;
-+  --tab-group-text-color: #ffffff;
-+}
-+
-+tab-group[ai-control-group] .tab-group-label-hover-highlight {
-+  border-radius: 7px !important;
-+  corner-shape: squircle;
-+}
-+
-+tab-group[ai-control-group] .tab-group-label {
-+  min-height: 22px;
-+  height: 22px;
-+  line-height: 22px;
-+  min-width: 26px;
-+  padding-inline: 8px;
-+  font-size: 11px;
-+  letter-spacing: 0.02em;
-+  border-radius: 6px !important;
-+  corner-shape: squircle;
-+  color: #ffffff;
 +  background-color: #4a94fb;
 +}
 +
