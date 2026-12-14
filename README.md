@@ -25,6 +25,8 @@ Prebuilt binaries for Linux (`.AppImage`, `.deb`, `.rpm`, `.tar.xz`, Arch `PKGBU
 
 See [goodjob.media/tasteful-browser/#download](https://goodjob.media/tasteful-browser/#download) for per-OS install commands, and [docs/RELEASING.md](./docs/RELEASING.md) for automated release publishing.
 
+![Code activity](./docs/activity.svg)
+
 ## Project Structure
 
 - `assets/` — Build configuration (`mozconfig.new`), branding SVGs, patch icons, search configs, desktop entry, and patch list

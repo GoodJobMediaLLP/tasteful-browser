@@ -1,0 +1,38 @@
+name: Update README activity
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: [docs/activity.svg]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-activity
+  cancel-in-progress: true
+
+jobs:
+  chart:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+      - name: Test and regenerate the chart
+        run: |
+          python3 -B -m unittest discover -s scripts/activity
+          python3 scripts/activity/generate.py
+      - name: Commit only a changed chart
+        run: |
+          git add -- docs/activity.svg
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: refresh author activity chart" -- docs/activity.svg
+          git push origin HEAD:main

@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 294" width="960" height="294" role="img" aria-labelledby="title desc">
+<title id="title">Code activity for @SilentScreamer67 · 9–14 Dec 2026</title>
+<desc id="desc">64,624 code words added and 6,363 removed across 60 commits. Weekly totals show words added in blue, removed in orange and the net change.</desc>
+<style>
+  text {font-family:system-ui,-apple-system,"Inter Variable","Segoe UI",sans-serif; font-variant-numeric:tabular-nums; fill:#ededed; font-weight:450}
+  .canvas {fill:#000}
+  .muted {fill:#a2a2a2}
+  .surface {fill:#101010}
+  .track {fill:#222}
+  .added {fill:#7aa8ff}
+  .removed {fill:#f07143}
+  .title {font-weight:350;letter-spacing:-0.024em}
+  .number {letter-spacing:-0.028em}
+  @media (prefers-color-scheme:light) {
+    text {fill:#171717}
+    .canvas {fill:#fff}
+    .surface {fill:#f6f6f6}
+    .track {fill:#e5e5e5}
+    .muted {fill:#646464}
+    .added {fill:#3b6fe0}
+    .removed {fill:#c54920}
+  }
+</style>
+<rect class="canvas" width="960" height="294"/>
+<linearGradient id="blue" x1="8%" y1="90%" x2="92%" y2="10%">
+  <stop stop-color="#0c46ff"/><stop offset=".54" stop-color="#4a94fb"/><stop offset="1" stop-color="#00dbff"/>
+</linearGradient>
+<rect x="30" y="21" width="44" height="44" fill="url(#blue)"/>
+<path transform="translate(36 27) scale(.16)" d="M 84.06 100.00
+       C 55.74 100.00, 36.32 89.13, 24.70 79.17
+       C 13.08 69.21, 0.40 52.56, 0.40 28.29
+       C 0.40 15.71, 0.42 8.87, 4.64 4.64
+       C 8.87 0.42, 15.71 0.40, 28.29 0.40
+       C 48.85 -0.13, 69.48 -0.13, 90.04 0.40
+       C 94.70 0.40, 96.86 0.43, 98.42 1.98
+       C 99.97 3.54, 100.00 5.70, 100.00 10.36
+       L 100.00 84.06
+       C 100.00 55.74, 110.87 36.32, 120.83 24.70
+       C 130.79 13.08, 147.44 0.40, 171.71 0.40
+       C 184.29 0.40, 191.13 0.42, 195.36 4.64
+       C 199.58 8.87, 199.60 15.71, 199.60 28.29
+       C 200.13 48.85, 200.13 69.48, 199.60 90.04
+       C 199.60 94.70, 199.57 96.86, 198.02 98.42
+       C 196.46 99.97, 194.30 100.00, 189.64 100.00
+       L 115.94 100.00
+       C 144.26 100.00, 163.68 110.87, 175.30 120.83
+       C 186.92 130.79, 199.60 147.44, 199.60 171.71
+       C 199.60 184.29, 199.58 191.13, 195.36 195.36
+       C 191.13 199.58, 184.29 199.60, 171.71 199.60
+       C 151.15 200.13, 130.52 200.13, 109.96 199.60
+       C 105.30 199.60, 103.14 199.57, 101.58 198.02
+       C 100.03 196.46, 100.00 194.30, 100.00 189.64
+       L 100.00 115.94
+       C 100.00 144.26, 89.13 163.68, 79.17 175.30
+       C 69.21 186.92, 52.56 199.60, 28.29 199.60
+       C 15.71 199.60, 8.87 199.58, 4.64 195.36
+       C 0.42 191.13, 0.40 184.29, 0.40 171.71
+       C -0.13 151.15, -0.13 130.52, 0.40 109.96
+       C 0.40 105.30, 0.43 103.14, 1.98 101.58
+       C 3.54 100.03, 5.70 100.00, 10.36 100.00
+       L 84.06 100.00
+       Z" fill="#ffef2e"/>
+<text x="89" y="40" class="title" text-anchor="start" font-size="25">Code activity</text>
+<text x="90" y="61" class="muted" text-anchor="start" font-size="14">@SilentScreamer67   ·   60 commits</text>
+<text x="925" y="49" class="muted" text-anchor="end" font-size="16">Weekly  ·  9–14 Dec 2026</text>
+<rect x="28" y="84" width="904" height="110" shape-rendering="crispEdges" class="surface"/>
+<text x="52" y="111" class="muted" text-anchor="start" font-size="14">Week of</text>
+<text x="214" y="111" class="muted" text-anchor="end" font-size="14">Removed</text>
+<text x="776" y="111" class="muted" text-anchor="end" font-size="14">Added</text>
+<text x="904" y="111" class="muted" text-anchor="end" font-size="14">Net words</text>
+<g><title>7 Dec · 51,324 added · 5,189 removed · 46 commits</title>
+<text x="52" y="143" class="" text-anchor="start" font-size="15">7 Dec</text>
+<text x="214" y="143" class="removed number" text-anchor="end" font-size="15">−5,189</text>
+<text x="776" y="143" class="added number" text-anchor="end" font-size="15">+51,324</text>
+<rect x="242" y="134" width="440" height="8" shape-rendering="crispEdges" class="track"/>
+<rect x="242" y="134" width="40" height="8" shape-rendering="crispEdges" class="removed"/>
+<rect x="282" y="134" width="400" height="8" shape-rendering="crispEdges" class="added"/>
+<text x="904" y="143" class="number" text-anchor="end" font-size="16">+46,135</text>
+</g>
+<g><title>14 Dec · 13,300 added · 1,174 removed · 14 commits</title>
+<text x="52" y="177" class="" text-anchor="start" font-size="15">14 Dec</text>
+<text x="214" y="177" class="removed number" text-anchor="end" font-size="15">−1,174</text>
+<text x="776" y="177" class="added number" text-anchor="end" font-size="15">+13,300</text>
+<rect x="242" y="168" width="440" height="8" shape-rendering="crispEdges" class="track"/>
+<rect x="273" y="168" width="9" height="8" shape-rendering="crispEdges" class="removed"/>
+<rect x="282" y="168" width="104" height="8" shape-rendering="crispEdges" class="added"/>
+<text x="904" y="177" class="number" text-anchor="end" font-size="16">+12,126</text>
+</g>
+<text x="52" y="244" class="added number" text-anchor="start" font-size="28">64,624</text>
+<text x="52" y="267" class="muted" text-anchor="start" font-size="13.5">Words added  ·  377,885 characters</text>
+<text x="355" y="244" class="removed number" text-anchor="start" font-size="28">6,363</text>
+<text x="355" y="267" class="muted" text-anchor="start" font-size="13.5">Words removed  ·  35,840 characters</text>
+<text x="656" y="244" class=" number" text-anchor="start" font-size="28">+58,261</text>
+<text x="656" y="267" class="muted" text-anchor="start" font-size="13.5">Net words  ·  +342,045 characters</text>
+</svg>
