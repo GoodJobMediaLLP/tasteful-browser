@@ -1,0 +1,90 @@
+--- a/browser/components/downloads/content/contentAreaDownloadsView.css
++++ b/browser/components/downloads/content/contentAreaDownloadsView.css
+@@ -17,3 +17,25 @@
+ #contentAreaDownloadsView[data-no-matches="true"] #downloadsNoMatchesState {
+   display: flex !important;
+ }
++
++/* Use the regular icon slot without changing the card layout on hover. */
++#contentAreaDownloadsView .downloadMainArea > .downloadTypeIcon,
++.downloadMediaPreview {
++  width: 40px;
++  height: 40px;
++  flex: none;
++}
++
++.downloadMediaPreview {
++  border-radius: 6px;
++  pointer-events: none;
++}
++
++#contentAreaDownloadsView #downloadsListBox .downloadMainArea[data-format] {
++  --icon-center: 20px;
++}
++
++#contentAreaDownloadsView .downloadMainArea:has(.downloadMediaPreview)::before,
++.downloadMediaPreview + .downloadTypeIcon {
++  display: none;
++}
+--- a/browser/components/downloads/content/contentAreaDownloadsView.js
++++ b/browser/components/downloads/content/contentAreaDownloadsView.js
+@@ -3,6 +3,7 @@
+  * You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+ /* import-globals-from allDownloadsView.js */
++/* import-globals-from downloadMediaPreviews.js */
+
+ const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
+   "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
+@@ -23,6 +24,7 @@
+
+   init() {
+     let box = (this._listBox = document.getElementById("downloadsListBox"));
++    this._previews = new DownloadMediaPreviews(box);
+     let suppressionFlag = DownloadsCommon.SUPPRESS_CONTENT_AREA_DOWNLOADS_OPEN;
+     box.addEventListener(
+       "InitialDownloadsLoaded",
+@@ -103,6 +105,7 @@
+
+     let origRemoved = view.onDownloadRemoved.bind(view);
+     view.onDownloadRemoved = function (download) {
++      self._previews.remove(view._viewItemsForDownloads.get(download).element);
+       origRemoved(download);
+       if (!view.batchFragment) {
+         self._scheduleSummaryRefresh();
+@@ -352,6 +355,8 @@
+     if (!shell) {
+       return;
+     }
++
++    this._previews.update(element, shell.download);
+
+     // Inject secondary quick actions once per activated card.
+     if (!element.querySelector(".tbCardActions")) {
+--- a/browser/components/downloads/content/contentAreaDownloadsView.xhtml
++++ b/browser/components/downloads/content/contentAreaDownloadsView.xhtml
+@@ -4,7 +4,7 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+-<?csp default-src chrome:; img-src chrome: resource: moz-icon:; style-src chrome: 'unsafe-inline'; object-src 'none'; ?>
++<?csp default-src chrome:; img-src chrome: resource: moz-icon: blob:; media-src blob:; style-src chrome: 'unsafe-inline'; object-src 'none'; ?>
+
+ <!DOCTYPE window>
+
+@@ -38,6 +38,7 @@
+   </linkset>
+
+   <script src="chrome://global/content/globalOverlay.js"/>
++  <script src="chrome://browser/content/downloads/downloadMediaPreviews.js"/>
+   <script src="chrome://browser/content/downloads/contentAreaDownloadsView.js"/>
+   <script src="chrome://browser/content/downloads/allDownloadsView.js"/>
+   <script src="chrome://global/content/contentAreaUtils.js"/>
+--- a/browser/components/downloads/jar.mn
++++ b/browser/components/downloads/jar.mn
+@@ -11,4 +11,5 @@
+         content/browser/downloads/contentAreaDownloadsView.js  (content/contentAreaDownloadsView.js)
+         content/browser/downloads/contentAreaDownloadsView.css (content/contentAreaDownloadsView.css)
+         content/browser/downloads/downloadsCommands.js         (content/downloadsCommands.js)
++        content/browser/downloads/downloadMediaPreviews.js    (content/downloadMediaPreviews.js)
+         content/browser/downloads/file-icons/                  (file-icons/*.svg)
