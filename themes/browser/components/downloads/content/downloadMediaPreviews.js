@@ -96,26 +96,27 @@ class DownloadMediaPreviews {
       this.#stop();
     }
     item.load?.image?.removeAttribute("src");
+    item.load?.cancel?.();
     item.load = null;
     item.canvas?.remove();
     item.canvas = null;
   }
 
   #queue(item) {
-    if (!document.hidden && !item.video && !item.canvas && !item.load) {
+    if (!document.hidden && !item.canvas && !item.load) {
       this.#pending.add(item);
       this.#pump();
     }
   }
 
-  // Limit full-size image decodes. Only small canvas snapshots survive.
+  // Limit concurrent thumbnail decodes. Only small canvas snapshots survive.
   #pump() {
     while (this.#decoding < 2 && this.#pending.size) {
       let item = this.#pending.values().next().value;
       this.#pending.delete(item);
       this.#decoding++;
       let load = (item.load = {});
-      this.#loadImage(item, load).finally(() => {
+      this.#loadThumbnail(item, load).finally(() => {
         if (item.load === load) {
           item.load = null;
         }
@@ -125,22 +126,26 @@ class DownloadMediaPreviews {
     }
   }
 
-  async #loadImage(item, load) {
+  async #loadThumbnail(item, load) {
     let url;
     try {
       let file = await File.createFromFileName(item.path);
       if (item.load !== load) {
         return;
       }
-      let image = (load.image = new Image());
       url = URL.createObjectURL(file);
+      if (item.video) {
+        await this.#loadPoster(item, load, url);
+        return;
+      }
+      let image = (load.image = new Image());
       image.src = url;
       await image.decode();
       if (item.load === load) {
         this.#draw(item, image, image.naturalWidth, image.naturalHeight);
       }
     } catch {
-      // The file may have moved or may use an unsupported image codec.
+      // Keep the Material icon for missing files and unsupported codecs.
     } finally {
       if (url) {
         URL.revokeObjectURL(url);
@@ -148,12 +153,57 @@ class DownloadMediaPreviews {
     }
   }
 
-  #draw(item, source, width, height) {
+  #createVideo() {
+    let video = document.createElementNS("http://www.w3.org/1999/xhtml", "video");
+    video.muted = true;
+    video.preload = "auto";
+    return video;
+  }
+
+  #disposeVideo(video) {
+    video.onloadedmetadata = video.onloadeddata = video.onseeked = video.onerror = null;
+    video.removeAttribute("src");
+    video.load();
+  }
+
+  async #loadPoster(item, load, url) {
+    let video = this.#createVideo();
+    let { promise, resolve } = Promise.withResolvers();
+    // A stalled decoder must not hold up the rest of the visible cards.
+    let timeout = setTimeout(() => resolve(false), 8000);
+    try {
+      load.cancel = video.onerror = () => resolve(false);
+      video.onloadedmetadata = () => {
+        if (!video.videoWidth) {
+          resolve(false);
+          return;
+        }
+        // Skip the opening fade while staying near the start of long clips.
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          video.currentTime = Math.min(5, video.duration * 0.1);
+        }
+      };
+      video.onloadeddata = video.onseeked = () => {
+        if (!video.seeking && video.readyState >= 2) {
+          resolve(true);
+        }
+      };
+      video.src = url;
+      if ((await promise) && item.load === load) {
+        this.#draw(item, video, video.videoWidth, video.videoHeight);
+      }
+    } finally {
+      clearTimeout(timeout);
+      this.#disposeVideo(video);
+    }
+  }
+
+  #draw(item, source, width, height, target = item) {
     let side = Math.min(width, height);
     if (!side) {
       return;
     }
-    let canvas = item.canvas;
+    let canvas = target.canvas;
     if (!canvas) {
       canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
       canvas.className = "downloadMediaPreview";
@@ -164,9 +214,22 @@ class DownloadMediaPreviews {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(source, (width - side) / 2, (height - side) / 2, side, side,
                   0, 0, canvas.width, canvas.height);
-    if (!item.canvas) {
-      item.card.querySelector(".downloadTypeIcon").before(canvas);
-      item.canvas = canvas;
+    if (!target.canvas) {
+      target.canvas = canvas;
+      this.#showFrame(item);
+    }
+  }
+
+  // A poster can finish decoding while the pointer is already scrubbing.
+  #showFrame(item) {
+    let hover = this.#hover?.item === item ? this.#hover.canvas : null;
+    let frame = hover || item.canvas;
+    let current = item.card.querySelector(".downloadMediaPreview");
+    if (current !== frame) {
+      current?.remove();
+      if (frame) {
+        item.card.querySelector(".downloadTypeIcon").before(frame);
+      }
     }
   }
 
@@ -176,7 +239,7 @@ class DownloadMediaPreviews {
     }
     let card = event.target.closest("richlistitem");
     let item = this.#items.get(card);
-    if (!item?.video || !this.#visible.has(item) || document.hidden) {
+    if (!item?.video || item.scrubFailed || !this.#visible.has(item) || document.hidden) {
       return;
     }
     if (this.#hover?.item !== item) {
@@ -206,16 +269,13 @@ class DownloadMediaPreviews {
       if (this.#hover !== hover) {
         return;
       }
-      let video = document.createElementNS("http://www.w3.org/1999/xhtml", "video");
-      hover.video = video;
-      video.muted = true;
-      video.preload = "auto";
+      let video = (hover.video = this.#createVideo());
       video.onloadedmetadata = () => this.#seek(hover);
       video.onloadeddata = video.onseeked = () => {
         if (this.#hover !== hover || video.seeking || video.readyState < 2) {
           return;
         }
-        this.#draw(hover.item, video, video.videoWidth, video.videoHeight);
+        this.#draw(hover.item, video, video.videoWidth, video.videoHeight, hover);
         this.#seek(hover);
       };
       video.onerror = () => this.#fail(hover);
@@ -248,8 +308,7 @@ class DownloadMediaPreviews {
     if (this.#hover === hover) {
       this.#stop();
       // Avoid reopening an invalid file on every pointer move.
-      this.#observer.unobserve(hover.item.card);
-      this.#visible.delete(hover.item);
+      hover.item.scrubFailed = true;
     }
   }
 
@@ -262,14 +321,11 @@ class DownloadMediaPreviews {
     cancelAnimationFrame(hover.frame);
     let { item, video, url } = hover;
     if (video) {
-      video.onloadedmetadata = video.onloadeddata = video.onseeked = video.onerror = null;
-      video.removeAttribute("src");
-      video.load();
+      this.#disposeVideo(video);
     }
     if (url) {
       URL.revokeObjectURL(url);
     }
-    item.canvas?.remove();
-    item.canvas = null;
+    this.#showFrame(item);
   }
 }

@@ -76,16 +76,19 @@ def test_previews(driver, directory):
         actions.perform()
 
     image, clip = cards["image.png"], cards["clip.webm"]
-    assert snapshot(image) and not snapshot(cards["broken.jpg"])
-    move(clip, -300)
-    first = wait.until(lambda _: snapshot(clip))
+    wait.until(lambda _: snapshot(image))
+    assert not snapshot(cards["broken.jpg"])
+    poster = wait.until(lambda _: snapshot(clip))
+    move(clip, -200)
+    wait.until(lambda _: snapshot(clip) not in (None, poster))
+    first = snapshot(clip)
     move(clip, 120, -170, 200, -300, 300)
     wait.until(lambda _: snapshot(clip) not in (first, None))
     assert driver.execute_script(
         'return getComputedStyle(arguments[0], "::after").content', clip
     ) == "none"
     move(cards["broken.mp4"], 0)
-    wait.until(lambda _: not snapshot(clip))
+    wait.until(lambda _: snapshot(clip) == poster)
     assert not snapshot(cards["broken.mp4"])
 
     search = driver.find_element(By.ID, "downloadsSearchInput")
@@ -93,7 +96,10 @@ def test_previews(driver, directory):
     wait.until(lambda _: not snapshot(image))
     search.clear()
     search.send_keys("image")
-    wait.until(lambda _: snapshot(image))
+    wait.until(lambda _: snapshot(image) and not snapshot(clip))
+    search.clear()
+    search.send_keys("clip")
+    wait.until(lambda _: snapshot(clip) == poster)
 
 
 if __name__ == "__main__":
