@@ -62,7 +62,7 @@ SOFTWARE.
 - **Website:** https://marketplace.visualstudio.com/items?itemName=PKief.material-icon-theme
 - **Source:** https://github.com/material-extensions/vscode-material-icon-theme
 - **License:** MIT License
-- **Usage:** File type icons for the Download Manager, Downloads Panel popup, and file-open dialogs (`assets/material-file-icons/`, `patches/ui-patches/material-download-file-icons.patch`).
+- **Usage:** File and folder icons for the Download Manager and Downloads Panel popup, plus file icons for file-open dialogs (`assets/material-file-icons/`, `patches/ui-patches/material-download-file-icons.patch`).
 
 ```text
 MIT License

@@ -15,7 +15,7 @@ This project builds on and adapts open-source work from:
 - **[LibreWolf](https://librewolf.net/)** (MPL-2.0) — Privacy/security patches, hardened defaults, and build pipeline
 - **[Zen Browser](https://github.com/zen-browser/desktop)** (MPL-2.0) — Selected UX, Gecko/Servo, and build optimization patches
 - **[Phosphor Icons](https://phosphoricons.com/)** (MIT License) — UI iconography
-- **[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)** (MIT License) — Download Manager & popup file icons
+- **[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)** (MIT License) — File and folder icons in Downloads
 
 See [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) for full license notices and attributions.
 

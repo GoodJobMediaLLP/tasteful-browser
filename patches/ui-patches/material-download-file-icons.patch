@@ -1,24 +1,5 @@
-Tasteful Browser: Wire Material Icon Theme (VS Code, MIT) file icons into Download Manager and download popups
+Tasteful Browser: Use Material Icon Theme in the download manager, panel, and open dialog
 ---
-diff --git a/browser/components/downloads/moz.build b/browser/components/downloads/moz.build
---- a/browser/components/downloads/moz.build
-+++ b/browser/components/downloads/moz.build
-@@ -13,6 +13,7 @@
-     "DownloadsTaskbar.sys.mjs",
-     "DownloadsViewableInternally.sys.mjs",
-     "DownloadsViewUI.sys.mjs",
-+    "MaterialFileIcons.sys.mjs",
- ]
- 
- toolkit = CONFIG["MOZ_WIDGET_TOOLKIT"]
-diff --git a/browser/components/downloads/jar.mn b/browser/components/downloads/jar.mn
---- a/browser/components/downloads/jar.mn
-+++ b/browser/components/downloads/jar.mn
-@@ -11,3 +11,4 @@
-         content/browser/downloads/contentAreaDownloadsView.js  (content/contentAreaDownloadsView.js)
-         content/browser/downloads/contentAreaDownloadsView.css (content/contentAreaDownloadsView.css)
-         content/browser/downloads/downloadsCommands.js         (content/downloadsCommands.js)
-+        content/browser/downloads/file-icons/                  (file-icons/*.svg)
 diff --git a/browser/components/downloads/DownloadsViewUI.sys.mjs b/browser/components/downloads/DownloadsViewUI.sys.mjs
 --- a/browser/components/downloads/DownloadsViewUI.sys.mjs
 +++ b/browser/components/downloads/DownloadsViewUI.sys.mjs
@@ -31,14 +12,14 @@ diff --git a/browser/components/downloads/DownloadsViewUI.sys.mjs b/browser/comp
    TastefulDownloadManager:
      "resource://gre/modules/TastefulDownloadManager.sys.mjs",
    UrlbarShared: "chrome://browser/content/urlbar/UrlbarShared.mjs",
-@@ -622,25 +624,13 @@
+@@ -621,29 +623,6 @@
+     segBar.replaceChildren(frag);
    }
- 
-   /**
+
+-  /**
 -   * URI string for the file type icon displayed in the download element.
-+   * URI string for the Material Design file type icon displayed in the download element.
-    */
-   get image() {
+-   */
+-  get image() {
 -    if (!this.download.target.path) {
 -      // Old history downloads may not have a target path.
 -      return "moz-icon://.unknown?size=32";
@@ -55,29 +36,183 @@ diff --git a/browser/components/downloads/DownloadsViewUI.sys.mjs b/browser/comp
 -      this.download.target.path +
 -      "?size=32" +
 -      (this.download.succeeded ? "&state=normal" : "")
-+    let target = this.download.target?.path || this.download.source?.url || "";
-+    return lazy.MaterialFileIcons.getIconURLForFile(
-+      target,
-+      this.download.contentType || ""
-     );
+-    );
+-  }
+-
+   get browserWindow() {
+     return lazy.BrowserWindowTracker.getTopWindow({
+       allowFromInactiveWorkspace: true,
+@@ -797,6 +776,8 @@
+       );
+     }
+     this._downloadButton.setAttribute("class", "downloadButton " + iconClass);
++    // Other actions, including blocked-file prompts, can share iconClass.
++    this._downloadButton.classList.toggle("showDownloadFolder", type === "show");
+     this._downloadButton.removeAttribute("hidden");
    }
- 
+
+@@ -811,10 +792,24 @@
+    * called for every progress update in order to improve performance.
+    */
+   _updateState() {
++    let path = this.download.target?.path;
++    let light = this.element.ownerDocument.defaultView.matchMedia(
++      "(prefers-color-scheme: light)"
++    ).matches;
++    let icon = lazy.MaterialFileIcons.getFileIcon(
++      path || this.download.source?.url,
++      this.download.contentType,
++      light
++    );
+     this.showDisplayNameAndIcon(
+       DownloadsViewUI.getDisplayName(this.download),
+-      this.image
++      icon.url
+     );
++    this._downloadTypeIcon.parentNode.dataset.format = icon.format;
++    let folder = lazy.MaterialFileIcons.getFolderIconsForFile(path, light);
++    let style = this._downloadButton.style;
++    style.setProperty("--folder-closed", `url("${folder.closed}")`);
++    style.setProperty("--folder-open", `url("${folder.open}")`);
+     this.element.setAttribute(
+       "state",
+       lazy.DownloadsCommon.stateOfDownload(this.download)
+diff --git a/browser/components/downloads/content/downloads.css b/browser/components/downloads/content/downloads.css
+--- a/browser/components/downloads/content/downloads.css
++++ b/browser/components/downloads/content/downloads.css
+@@ -1,6 +1,48 @@
+ /* This Source Code Form is subject to the terms of the Mozilla Public
+  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
+  * You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* File format labels distinguish downloads that share a Material icon. */
++.downloadMainArea[data-format]:not([data-format=""]) {
++  position: relative;
++  --icon-center: calc(var(--space-large) + var(--icon-size-xlarge) / 2);
++}
++
++#downloadsPanel .downloadMainArea[data-format] {
++  --icon-center: calc(var(--space-xsmall) + var(--size-item-large) / 2);
++}
++
++#contentAreaDownloadsView .downloadMainArea[data-format] {
++  --icon-center: 18px;
++}
++
++.downloadMainArea[data-format]:not([data-format=""])::before {
++  content: attr(data-format);
++  position: absolute;
++  inset-block-start: calc(50% + 7px);
++  inset-inline-start: var(--icon-center);
++  transform: translateX(-50%);
++  z-index: 1;
++  padding: 1px 3px;
++  border-radius: 3px;
++  background-color: light-dark(#30343a, #eceef2);
++  color: light-dark(white, #16181a);
++  font: 700 9px/11px system-ui;
++  letter-spacing: 0.02em;
++  pointer-events: none;
++}
++
++.downloadMainArea[data-format]:dir(rtl)::before {
++  transform: translateX(50%);
++}
++
++.downloadButton.showDownloadFolder > .button-box > .button-icon {
++  list-style-image: var(--folder-closed);
++}
++
++.downloadButton.showDownloadFolder:is(:hover, :focus-visible) > .button-box > .button-icon {
++  list-style-image: var(--folder-open);
++}
+
+ /*** Downloads Panel ***/
+
+diff --git a/browser/components/downloads/jar.mn b/browser/components/downloads/jar.mn
+--- a/browser/components/downloads/jar.mn
++++ b/browser/components/downloads/jar.mn
+@@ -11,3 +11,4 @@
+         content/browser/downloads/contentAreaDownloadsView.js  (content/contentAreaDownloadsView.js)
+         content/browser/downloads/contentAreaDownloadsView.css (content/contentAreaDownloadsView.css)
+         content/browser/downloads/downloadsCommands.js         (content/downloadsCommands.js)
++        content/browser/downloads/file-icons/                  (file-icons/*.svg)
+diff --git a/browser/components/downloads/moz.build b/browser/components/downloads/moz.build
+--- a/browser/components/downloads/moz.build
++++ b/browser/components/downloads/moz.build
+@@ -13,6 +13,7 @@
+     "DownloadsTaskbar.sys.mjs",
+     "DownloadsViewableInternally.sys.mjs",
+     "DownloadsViewUI.sys.mjs",
++    "MaterialFileIcons.sys.mjs",
+ ]
+
+ toolkit = CONFIG["MOZ_WIDGET_TOOLKIT"]
 diff --git a/browser/themes/shared/downloads/contentAreaDownloadsView.css b/browser/themes/shared/downloads/contentAreaDownloadsView.css
 --- a/browser/themes/shared/downloads/contentAreaDownloadsView.css
 +++ b/browser/themes/shared/downloads/contentAreaDownloadsView.css
-@@ -473,7 +473,7 @@
+@@ -192,7 +192,17 @@
+ }
+
+ .tbIconFolder {
+-  background-image: url("chrome://global/skin/icons/folder.svg");
++  width: 18px;
++  height: 18px;
++  background-size: contain;
++  background-image: url("chrome://browser/content/downloads/file-icons/folder-download.svg");
++}
++
++button:is(:hover, :focus-visible) > .tbIconFolder {
++  width: 18px;
++  height: 18px;
++  background-size: contain;
++  background-image: url("chrome://browser/content/downloads/file-icons/folder-download-open.svg");
+ }
+
+ .tbIconTrash {
+@@ -463,7 +473,7 @@
+   outline-offset: 2px;
+ }
+
+-/* File icon inside concentric squircle well */
++/* File icon and download details */
+ #contentAreaDownloadsView .downloadMainArea {
+   gap: 14px;
+   align-items: center;
+@@ -471,14 +481,9 @@
+ }
+
  #contentAreaDownloadsView .downloadTypeIcon {
-   width: 42px;
-   height: 42px;
+-  width: 42px;
+-  height: 42px;
 -  padding: 9px;
-+  padding: 7px;
-   margin: 0;
-   box-sizing: border-box;
-   border-radius: 10px;
+-  margin: 0;
+-  box-sizing: border-box;
+-  border-radius: 10px;
+-  corner-shape: squircle;
+-  background-color: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.055));
++  width: 36px;
++  height: 36px;
++  margin: 0;
+   flex-shrink: 0;
+ }
+
+@@ -559,6 +564,11 @@
+ #contentAreaDownloadsView .downloadButton > .button-box > .button-icon {
+   width: 15px;
+   height: 15px;
++}
++
++#contentAreaDownloadsView .showDownloadFolder > .button-box > .button-icon {
++  width: 19px;
++  height: 19px;
+ }
+
+ /* Secondary Quick Action Buttons (Pause/Resume + More Actions) */
 diff --git a/toolkit/mozapps/downloads/HelperAppDlg.sys.mjs b/toolkit/mozapps/downloads/HelperAppDlg.sys.mjs
 --- a/toolkit/mozapps/downloads/HelperAppDlg.sys.mjs
 +++ b/toolkit/mozapps/downloads/HelperAppDlg.sys.mjs
-@@ -593,6 +593,15 @@
+@@ -593,6 +593,16 @@
        iconPath +
        "?size=16&contentType=" +
        this.mLauncher.MIMEInfo.MIMEType;
@@ -87,11 +222,12 @@ diff --git a/toolkit/mozapps/downloads/HelperAppDlg.sys.mjs b/toolkit/mozapps/do
 +      );
 +      iconString = MaterialFileIcons.getIconURLForFile(
 +        fname || iconPath,
-+        this.mLauncher.MIMEInfo?.MIMEType || ""
++        this.mLauncher.MIMEInfo?.MIMEType || "",
++        this.mDialog.matchMedia("(prefers-color-scheme: light)").matches
 +      );
 +    } catch {}
      this.dialogElement("contentTypeImage").setAttribute("src", iconString);
- 
+
      let dialog = this.mDialog.document.getElementById("unknownContentType");
 diff --git a/toolkit/mozapps/downloads/content/unknownContentType.xhtml b/toolkit/mozapps/downloads/content/unknownContentType.xhtml
 --- a/toolkit/mozapps/downloads/content/unknownContentType.xhtml
@@ -99,9 +235,9 @@ diff --git a/toolkit/mozapps/downloads/content/unknownContentType.xhtml b/toolki
 @@ -3,7 +3,7 @@
  # License, v. 2.0. If a copy of the MPL was not distributed with this
  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
- 
+
 -<?csp default-src chrome:; img-src moz-icon:; style-src chrome: 'unsafe-inline'; ?>
 +<?csp default-src chrome:; img-src chrome: moz-icon:; style-src chrome: 'unsafe-inline'; ?>
- 
+
  <window id="unknownContentTypeWindow"
          xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
