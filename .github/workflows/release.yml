@@ -332,11 +332,7 @@ jobs:
             linux64-cctools-port linux64-binutils linux64-nasm sysroot-x86_64-linux-gnu \
             linux64-hfsplus linux64-node-24
           mkdir -p "$HOME/.mozbuild"
-          readarray -t SDK_ARGS < <(python3 -c "import re; txt=open('taskcluster/kinds/toolchain/macos-sdk.yml').read(); m=re.search(r'macosx64-sdk-[^:]+:.*?arguments:\s*\n\s*-\s*(\S+)\s*\n\s*-\s*(\S+)\s*\n\s*-\s*(\S+)', txt, re.S); assert m; print('\n'.join(m.groups()))")
-          ./mach --no-interactive python --virtualenv build \
-            taskcluster/scripts/misc/unpack-sdk.py \
-            "${SDK_ARGS[0]}" "${SDK_ARGS[1]}" "${SDK_ARGS[2]}" \
-            "$HOME/.mozbuild/MacOSX.sdk"
+          ../scripts/packaging/fetch-macos-sdk.sh "$HOME/.mozbuild/MacOSX.sdk"
           mv clang sysroot-wasm32-wasi cbindgen dmg hfsplus cctools binutils nasm \
             sysroot-x86_64-linux-gnu node "$HOME/.mozbuild/"
           rm -rf "$HOME/.mozbuild/toolchains" "$HOME/.cache"
